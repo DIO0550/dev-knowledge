@@ -1,11 +1,13 @@
 ---
-title: Spring のドメインオブジェクトは new するか Bean にするかを状態の有無で決める
-tags: [java, spring-boot, ddd, thread-safety, memory, testing]
+title: Spring のドメインオブジェクトは new するか Bean にするかを状態と外部依存の有無で決める
+tags: [java, spring-boot, ddd, parse-dont-validate, thread-safety, testing]
 ---
 
 ## TL;DR
 
-- 決め手は「new か DI か」ではなく、そのオブジェクトが可変な状態を持つかどうかだ。値オブジェクト（`Point` など）は不変の record にして都度 `new` する。状態を持たないロジックは singleton Bean で共有してよい。リクエストごとの可変な作業データは Bean のフィールドに置かない。
+- 今どきのドメイン型はデータだけの入れ物ではない。`ValidatedPlan` のように、生成時に不変条件を検証し、振る舞いも持つ不変の型だ。こうした型は値ごとに都度 `new`（またはファクトリメソッド）で作る。ロジックを持つかどうかは Bean にする理由にならない。
+- Bean にするのは、判断に外部依存（リポジトリ・設定値・時刻・外部 API）が要る部分だけだ。それも状態を持たない協調者として作り、検証済みの型を返す側に回す。外部から読んだ値を引数で渡し、型の生成自体は純粋に保つのが第一候補になる。
+- 決め手は「new か DI か」ではなく、そのオブジェクトが可変な状態を持つか、外部依存が要るかだ。リクエストごとの可変な作業データは Bean のフィールドに置かない。
 - メモリ：小さなオブジェクトの `new` は TLAB のポインタを進めるだけの十数命令で、2 つの int を持つオブジェクトは 16〜24 バイト程度だ。すぐ死ぬオブジェクトは若い世代の GC でほぼコストなしに回収される。リクエストごとの `new` がメモリを食う心配はほぼ要らず、小さなオブジェクトをプールや singleton で使い回す方が逆効果になりうる。
 - スレッド安全：singleton Bean は全リクエストスレッドで共有されるので、フィールドに利用者ごとの値を入れると別ユーザーに漏れる。不変オブジェクトと状態のないオブジェクトは共有しても安全だ。
 - テスト：Bean にしてもコンストラクタ注入なら素の Java オブジェクトのままで、テストでは `new` するだけで Spring は起動しない。テストが重くなる原因は `@SpringBootTest` などでコンテキストを起動することであり、Bean であること自体ではない。
@@ -21,17 +23,88 @@ tags: [java, spring-boot, ddd, thread-safety, memory, testing]
 
 ## 判断軸・比較
 
-### 3 種類に分けて考える
+### 4 種類に分けて考える
 
-| 種類 | 例 | 状態 | 作り方 |
+| 種類 | 例 | ロジック | 作り方 |
 | --- | --- | --- | --- |
-| 値オブジェクト・エンティティ | `Point`、`Money`、`Order` | 値そのもの（不変、またはエンティティ内で閉じた可変状態） | 都度 `new`（ファクトリやリポジトリが生成） |
-| 状態を持たないドメインロジック | 料金計算ポリシー、距離計算 | なし（入力は引数、出力は戻り値） | `new` でも singleton Bean でもよい |
-| 利用ごとの可変な作業オブジェクト | 集計途中のバッファ、ビルダー | リクエストごとに変わる | 都度 `new`。Bean のフィールドには置かない |
+| 検証済みの値型 | `Point`、`Money`、`ValidatedPlan` | 生成時の不変条件チェックと、値に閉じた計算・変換 | 都度 `new` かファクトリメソッド。Bean にしない |
+| エンティティ・集約 | `Order`、`Plan` | 状態遷移と、それに伴う不変条件 | ファクトリやリポジトリが生成。Bean にしない |
+| 外部依存が要る判断の協調者 | 重複チェック付きのファクトリ、税率を設定から読むポリシー | 外部から値を取ってきて、検証済みの型を返す | 状態を持たない singleton Bean |
+| 利用ごとの可変な作業オブジェクト | 集計途中のバッファ、ビルダー | 一時的な組み立て | メソッド内で `new`。Bean のフィールドには置かない |
+
+ロジックの大半は上の 2 行（値型とエンティティ）にあり、これらは都度 `new` する。Bean になるのは 3 行目だけで、そこにも可変なフィールドは置かない。
 
 Spring のリファレンスは Bean にするものとして service・リポジトリ／DAO・コントローラ・インフラを挙げ、ドメインオブジェクトについては次のように書いている。
 
 > Typically, one does not configure fine-grained domain objects in the container, because it is usually the responsibility of repositories and business logic to create and load domain objects.
+
+### 検証とロジックを型に閉じ込める
+
+- 境界で検証して、その結果を型で表す設計（Alexis King の「Parse, don't validate」）が主流になっている。検証済みであることを型名（`ValidatedPlan` など）で表し、その型の値が存在すること自体を「検証を通った証拠」にする。命名の系統は「境界を表す型の命名パターン全体マップ」にまとめてある。
+- Khorikov の always-valid の考え方も同じで、ドメインのクラスはどの文脈でも不正な状態にならないよう自分を守るべきだとしている。
+- Java では record のコンパクトコンストラクタで不変条件を検証できる（JEP 395）。失敗を例外ではなく値で返したいなら、静的ファクトリメソッド（スマートコンストラクタ）を入口にする。record の正準コンストラクタは record と同じ可視性になり隠せないので、コンストラクタは最後の防衛線として残す。生成経路を完全に絞りたいなら、private コンストラクタを持つ普通の final クラスにする。
+
+```java
+// 外部依存なしで完結する検証とロジックは型に入れる。都度 new してよい
+public record ValidatedPlan(PlanName name, Period period, Money budget) {
+    public ValidatedPlan {
+        Objects.requireNonNull(name);
+        if (budget.isNegative()) {
+            throw new IllegalArgumentException("予算は 0 以上");
+        }
+    }
+
+    // 入口をここに絞り、失敗を値で返すスマートコンストラクタ（Result は自作の型）
+    // 外部から読んだ事実（nameTaken）は引数で受け取る
+    public static Result<ValidatedPlan, PlanError> parse(PlanDraft draft, boolean nameTaken) {
+        if (nameTaken) {
+            return Result.err(PlanError.NAME_TAKEN);
+        }
+        if (!draft.period().fitsIn(Period.ofMonths(12))) {
+            return Result.err(PlanError.PERIOD_TOO_LONG);
+        }
+        return Result.ok(new ValidatedPlan(draft.name(), draft.period(), draft.budget()));
+    }
+
+    public Money monthlyBudget() {
+        return budget.divide(period.months());
+    }
+}
+```
+
+`ValidatedPlan` は検証も振る舞いも持つが、状態は不変で外部依存もない。リクエストごとに `new` しても、メモリとスレッド安全の両面で問題がない（後の節を参照）。テストも `ValidatedPlan.parse(draft, false)` を呼ぶだけで済む。
+
+### 検証に外部依存が要るとき
+
+「同じ名前のプランがすでにないか」のように、検証に DB などの外部の値が要る場合がある。Khorikov はこれを「ドメインモデルの完全性・純粋性・性能の 3 つは同時に満たせない」というトリレンマとして整理し、次の 3 案を挙げている。
+
+| 案 | やり方 | 失うもの |
+| --- | --- | --- |
+| 外部 I/O を処理の両端に寄せる | 必要な値を先に全部読み、ドメインに引数で渡す | 性能（読む量が多いと現実的でない） |
+| 外部依存をドメインに注入する | ドメインの型やドメインサービスがリポジトリを呼ぶ | 純粋性（テストにモックが要る） |
+| 判断をドメインとアプリケーション層に分ける | 重複チェックはアプリケーションサービスで行い、残りをドメインに任せる | 完全性（ルールが 2 か所に分かれる） |
+
+Khorikov は、ルールが分かれるのは外部依存との通信と混ざるよりましだとして、純粋性を優先する（1 案か 3 案）ことを勧めている。Spring に当てはめると次の形になる。
+
+```java
+// 外部の値を読むのは Bean（状態を持たないので共有して安全）
+@Service
+public class CreatePlanService {
+    private final PlanRepository plans;
+
+    public CreatePlanService(PlanRepository plans) {
+        this.plans = plans;
+    }
+
+    public Result<PlanId, PlanError> create(PlanDraft draft) {
+        boolean nameTaken = plans.existsByName(draft.name());          // 外部の値を取る
+        return ValidatedPlan.parse(draft, nameTaken)                    // 判断は純粋な型の中で
+            .map(plan -> plans.save(Plan.from(plan)));
+    }
+}
+```
+
+`parse` が `nameTaken` を引数で受け取るので、型の側は相変わらず `new` で作れて素の JUnit でテストできる。外部依存を持つのは Bean の側だけで、その Bean も状態を持たない。
 
 ### メモリ：都度 new のコスト
 
@@ -120,16 +193,17 @@ class PricingConfig {
 
 ## 指針
 
-- `Point` のような値オブジェクトは record（または全フィールド `final` のクラス）にして、使う場所で `new` する。Bean にもプールにもしない。メモリの心配はほぼ要らない。
+- ドメインのロジックと検証は、まず検証済みの値型やエンティティの中に置く。record のコンパクトコンストラクタやスマートコンストラクタで不変条件を守り、使う場所で `new` する。Bean にもプールにもしない。メモリの心配はほぼ要らない。
 - エンティティはリポジトリやファクトリが生成する。Bean にしない。
-- 状態を持たないドメインロジック（ポリシー、計算）は、設定値や他の協調者を受け取るなら singleton Bean にしてよい。何も受け取らないなら static メソッドや値オブジェクトのメソッドで足りる。どちらの場合も、引数で受け取り戻り値で返す形にし、フィールドはコンストラクタで受け取る `final` のものだけにする。
+- 判断に外部の値（重複の有無・設定値・時刻）が要るときは、Bean 側でその値を読み、型のファクトリに引数で渡す。型の生成は純粋なまま保つ。
+- それでもドメインサービスやファクトリを Bean にするなら、状態を持たせない。フィールドはコンストラクタで受け取る `final` の協調者だけにし、リクエストの値は引数と戻り値で流す。
 - Bean にするクラスはコンストラクタ注入にし、テストでは `new` で組み立てる。Spring を起動するテストは結線の確認に限る。
 - ドメインを Spring から完全に切り離したいなら、アノテーションを付けずに `@Configuration` の `@Bean` で登録する。
 - ThreadLocal を自作で使う場面は避け、使うなら `finally` で `remove` する。
 
 ## まとめ
 
-都度 `new` のメモリコストは無視できるほど小さく、singleton 共有の危険は可変なフィールドからしか生まれず、Bean でもコンストラクタ注入なら素の Java としてテストできる。値は不変にして `new`、ロジックは状態を持たずに共有、と分ければ 3 つの懸念は同時に解ける。
+都度 `new` のメモリコストは無視できるほど小さく、singleton 共有の危険は可変なフィールドからしか生まれず、Bean でもコンストラクタ注入なら素の Java としてテストできる。検証とロジックは不変のドメイン型に入れて都度 `new` し、外部依存が要る部分だけを状態を持たない Bean にして値を引数で渡す、と分ければ 3 つの懸念は同時に解ける。
 
 ## 参考（参照日: 2026-12-07）
 
@@ -157,8 +231,15 @@ class PricingConfig {
 - [Brian Goetz「Urban performance legends, revisited」（2005、引用経由で確認）](https://almaer.com/blog/urban-performance-legends-revisited)
 - [Joshua Bloch『Effective Java』Creating and Destroying Java Objects 抜粋（Dr. Dobb's）](https://drdobbs.com/jvm/creating-and-destroying-java-objects-par/210602264?pgno=2)
 
+### 検証済みの型
+
+- [Alexis King「Parse, don't validate」（2019-11-05）](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/)
+- [Vladimir Khorikov「Always-Valid Domain Model」（2021-01-12）](https://enterprisecraftsmanship.com/posts/always-valid-domain-model/)
+- [Vladimir Khorikov「Domain model purity vs. domain model completeness (DDD Trilemma)」（2020-08-04）](https://enterprisecraftsmanship.com/posts/domain-model-purity-completeness/)
+
 ### スレッド安全
 
 - [JEP 506: Scoped Values](https://openjdk.org/jeps/506)
+- [JEP 395: Records（コンパクトコンストラクタでの検証）](https://openjdk.org/jeps/395)
 - [JLS SE 21 §17.5 final Field Semantics](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html)
 - [JDK 21 API — SimpleDateFormat（スレッドごとに作るよう推奨）](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/text/SimpleDateFormat.html)
