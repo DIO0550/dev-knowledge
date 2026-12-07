@@ -1,0 +1,7 @@
+{
+  "label": "Design",
+  "link": {
+    "type": "generated-index",
+    "description": "Java / Spring Boot の設計（レイヤー・ドメインモデル・依存の向き）に関する知見。"
+  }
+}
