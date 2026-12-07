@@ -82,6 +82,18 @@ React 界隈の公式・準公式で「mapper 層を必ず敷け」と言って�
 
 ドメイン → UI の変換（ViewModel / UI state）も同じ構図になる。Flutter は ViewModel を機能（多くは画面）ごとに持ち、リポジトリのデータを画面用の形に変換させる。React では、この役割をコンポーネントのレンダー中の派生や `select` が担うことが多い。props がそのまま UI state になるので、ViewModel クラスを別に立てなくても成り立つ。ただし変換ロジックが重くなったら、画面ごとの純粋関数として切り出して UI なしでテストする。これは画面ごとに文言や見せ方が違うという前提とも合う（文言の置き場所は [文言は UI 側で持ちドメインと API は安定したコードを返す](./ui-copy-lives-in-ui-domain-returns-codes.md) を参照）。
 
+### React でドメイン層派は増えているか（2026-12 時点）
+
+「増えている」と言い切れるデータはない。言える範囲と言えない範囲を分けておく。
+
+- **伸びているもの：FSD のツール**。npm の月間ダウンロードで、`@feature-sliced/eslint-config` と FSD 公式 linter の `steiger` の合計を react 本体の数で割った比率は、2022-11 の約 0.005% から 2026-10 の約 0.1% へ、約 20 倍になった。ただし FSD 公式は DTO をそのまま使ってよい場合があるとしており、mapper を必須にしていない。FSD の伸びは「層を切る人が増えた」ことを示すが、「mapper を挟む人が増えた」ことまでは示さない。
+- **日本の記事は絶対数が増えたが比率は横ばい**。Zenn の `ddd` トピックでタイトルがフロントエンド系の記事は、2021 年 2 件、2024 年 5 件、2025 年 約 10 件と増えた。ただしトピック全体も 53 件から 215 件に増えており、フロント系の比率は 2〜5% で上下している。2026 年はほぼゼロである。
+- **発信自体は昔からある**。DeNA の「FrontEnd:DDD」（2017）、Stemmler の立場変更（2019 年の「基本的に不要」から 2022 年の「フロントにも属する」へ）、JSConf JP 2022 の「宣言的 UI 時代のクライアントサイド DDD 大考察」、martinfowler.com の Juntao Qiu（2023）、Kettmann（2024）と、数年おきに繰り返し出ている。2025〜2026 年は FSD と「AI コーディングには層構造が効く」という文脈の記事が増え、目に付きやすくなった。
+- **反対方向の潮流のほうが規模は大きい**。型を共有・生成する `@trpc/server`、`openapi-typescript`、`orval` のダウンロードは FSD 系の数十〜百倍で、react 比でも伸びている。RSC 系では Next.js が Data Access Layer でクライアントに渡す DTO を作る設計を推奨しており、変換の置き場所がサーバー側に移っている。
+- **主要な開発者調査には設問がない**。State of React、State of JS、State of Frontend のいずれにも FSD・Clean Architecture・DDD の採用を問う設問がなく、採用率を直接示すデータは存在しない。
+
+まとめると、「一部の層では根強く、FSD を入口に層を切る人は増えている。ただし React 全体で mapper 派が主流になりつつあるとまでは言えない」が、データで支えられる範囲である。
+
 ## 指針
 
 まず「フロントにドメイン層を持つか」を決め、そこから分岐する。
@@ -121,5 +133,10 @@ React の多数派が mapper を置かないのは、フロントにドメイン
 - [Data layer（Android Developers）](https://developer.android.com/topic/architecture/data-layer)
 - [Guide to app architecture（Flutter）](https://docs.flutter.dev/app-architecture/guide)
 - [Client-Side Architecture: Layers（Khalil Stemmler）](https://khalilstemmler.com/articles/client-side-architecture/layers/)
+- [Does DDD Belong on the Frontend?（Khalil Stemmler）](https://khalilstemmler.com/articles/typescript-domain-driven-design/ddd-frontend)
+- [FrontEnd:DDD（Takepepe, 2017）](https://speakerdeck.com/takefumiyoshii/frontend-ddd)
+- [宣言的 UI 時代のクライアントサイド DDD 大考察（JSConf JP 2022）](https://speakerdeck.com/guvalif/client-side-ddd-in-the-age-of-declarative-ui)
+- [How to Think About Security in Next.js（Next.js Blog）](https://nextjs.org/blog/security-nextjs-server-components-actions)
+- [npm downloads API](https://github.com/npm/registry/blob/main/docs/download-counts.md)
 - [Hydration Errors（TanStack Start）](https://tanstack.com/start/latest/docs/framework/react/guide/hydration-errors)
 - [mastodon/mastodon](https://github.com/mastodon/mastodon)、[bluesky-social/social-app](https://github.com/bluesky-social/social-app)、[twentyhq/twenty](https://github.com/twentyhq/twenty)、[backstage/backstage](https://github.com/backstage/backstage)、[getsentry/sentry](https://github.com/getsentry/sentry)、[calcom/cal.com](https://github.com/calcom/cal.com)、[supabase/supabase](https://github.com/supabase/supabase)
