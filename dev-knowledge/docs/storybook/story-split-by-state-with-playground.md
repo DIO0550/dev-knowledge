@@ -7,7 +7,7 @@ tags: [storybook, story-design, controls, design-system]
 
 - 主要 OSS デザインシステムで最も多いのは「Controls で全 props を触れる Default / Playground 1 本 ＋ 見た目が変わる状態ごとの固定 Story」の併用で、Playground 1 本だけで済ませている例は見つからなかった。
 - 通常・無効・エラー・ロード中・空・長文など、到達したい状態はサイドバーから 1 クリックで開ける固定 Story にする。Controls で手動切り替えさせない。
-- prop の値違い（size・variant など）は「値ごとに Story を分ける」流派と「1 Story にグリッドで並べる」流派がある。公式の AI 向けガイドは 1 Story = 1 コンセプトを推し、多数の OSS はグリッドを VRT 用に持つ。
+- prop の値違い（size・variant など）は「1 Story に複数の値を並べる」のが多数派（確認した 13 件中 10 件）で、値ごとに Story を分けるのは Primer・Carbon など少数。公式の AI 向けガイドが避けるべきとするのは「サイズとバリアントのように別コンセプトを 1 Story に詰めること」で、同じコンセプトの値を並べるのは問題ないとしている。
 - 迷ったら「ドキュメントとして読ませる Story は 1 コンセプトずつ」「全組み合わせのグリッドはテスト用に別枠」と役割で分けると、両方の流派と矛盾しない。
 
 ## 背景・射程
@@ -79,7 +79,7 @@ export const Disabled: Story = { args: { disabled: true } };
 
 - 入口として Controls 付きの Playground（または Default）を 1 本置く。
 - 見た目や構成が変わる状態（エラー、無効、ロード中、空、長文、データ多数）は固定 Story にする。サイドバーの名前だけで状態がわかるよう `With*` や状態名で命名する（`Story1` や `Test` は避ける）。
-- 値違いは「説明すべき使い分けがあるなら Story を分ける」「比較したいだけならグリッド」「差がないなら Controls」の順で判断する。グリッドは AI 参照例としては不向きなので、manifest から外す（`tags: ['!manifest']`）か、テスト用 Story として分ける（[ドキュメント用 Story とテスト用 Story を分ける](./docs-stories-vs-test-stories.md)）。
+- 値違いは「比較したいなら 1 Story に並べる（多数派）」「値ごとに説明すべき使い分けがあるなら Story を分ける」「差がないなら Controls」で判断する。複数の軸（size × variant など）を総当たりしたグリッドは AI 参照例としては不向きなので、manifest から外す（`tags: ['!manifest']`）か、テスト用 Story として分ける（[ドキュメント用 Story とテスト用 Story を分ける](./docs-stories-vs-test-stories.md)）。
 - ダミーデータは「テスト」「aaa」ではなく実際に出る文言・桁数・件数に寄せる。Primer の DataTable は実在しそうなリポジトリ名と相対時刻で行データを組み、`WithNoContent` / `WithLoading` / `WithNetworkError` を固定 Story にしている。
 
 ## 参考
