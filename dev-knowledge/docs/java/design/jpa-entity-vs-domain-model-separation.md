@@ -13,7 +13,7 @@ tags: [java, spring-boot, jpa, ddd, hexagonal-architecture, architecture]
 ## 背景・射程
 
 - 対象：Spring Boot 3〜4 系 ＋ Spring Data JPA（Jakarta Persistence 3.x / Hibernate）。
-- ドメインに業務ルールを持たせる方針（「Spring のドメインクラスは Service に依存させず業務ルールを持たせる」）を採ると、次に「そのドメインクラスは `@Entity` と同じでよいのか」が問題になる。
+- ドメイン型に不変条件と振る舞いを持たせる方針（「Java のドメイン型は不変条件を持つのが流派を問わない合意で、分かれるのは振る舞いの置き場所だけ」）を採ると、次に「そのドメインクラスは `@Entity` と同じでよいのか」が問題になる。
 
 ## 判断軸・比較
 
