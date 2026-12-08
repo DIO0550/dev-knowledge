@@ -1,0 +1,7 @@
+{
+  "label": "Config",
+  "link": {
+    "type": "generated-index",
+    "description": "Java / Spring Boot の設定（@ConfigurationProperties・@Configuration・プロファイル・application.yml）に関する知見。"
+  }
+}
