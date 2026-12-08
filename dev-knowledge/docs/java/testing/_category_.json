@@ -2,6 +2,6 @@
   "label": "Testing",
   "link": {
     "type": "generated-index",
-    "description": "Java / Spring Boot のテスト（ユニットテスト・スライステスト・統合テスト）に関する知見。"
+    "description": "Java / Spring Boot のテスト（ユニットテスト・スライステスト・統合テスト・E2E テスト）に関する知見。"
   }
 }
