@@ -1,0 +1,7 @@
+{
+  "label": "Transaction",
+  "link": {
+    "type": "generated-index",
+    "description": "Spring の @Transactional とトランザクション境界の設計・落とし穴に関する知見。"
+  }
+}
