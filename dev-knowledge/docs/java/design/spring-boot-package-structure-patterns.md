@@ -9,6 +9,7 @@ tags: [java, spring-boot, project-structure, architecture, spring-modulith, hexa
 - 違いは 2 つの軸に集約される。1 階層目を技術の役割（controller、adapter など）で切るか業務（order、customer など）で切るかと、境界を何で守るか（なし、package-private、Spring Modulith／ArchUnit のテスト、Maven／Gradle のモジュール）だ。
 - Spring Boot 公式リファレンスの典型例は機能別で、ドメイン単位の構造を強制したいなら Spring Modulith を使うよう案内している。Spring チームのサンプルもすべて 1 階層目が業務で、レイヤー別を推す一次資料は見つからなかった。
 - 実在 OSS で一番多いのは「1 階層目が業務、内側でレイヤーや役割に分ける」形だ。最上位がレイヤー別のままなのは、コード生成ツールの出力や、Service と Mapper が中心の管理画面・EC 系に多い。
+- 業務の中をさらにネストする形も実在し、順序は「業務 → サブ業務 → 役割」「業務 → 役割 → サブ業務」「業務 → 役割 → ユースケース」の 3 通りある。深さは業務・サブ業務・役割の 3 段前後が上限で、サブ業務の境界まで守るなら Spring Modulith の nested module を使う。
 - 迷ったら、小さいうちは機能別フラット、育ったら機能 × レイヤーか業務 × ヘキサゴナルにして Spring Modulith の `verify()` で境界を守る。ビルドの分離が必要になってからマルチモジュールにする。
 
 ## 背景・射程
@@ -186,6 +187,52 @@ shop/                        業務で分ける例
 - メリット：境界違反がコンパイルエラーになる。業務単位で別チームが持つ、一部モジュールだけ別アプリで再利用する、といった運用ができる。
 - デメリット：ビルド設定とモジュール間の依存管理の手間が大きい。境界を後から動かすコストが高いので、境界が固まる前に分けると苦しくなる。
 - 採用例：thingsboard（`application` `common` `dao` `rule-engine` `transport` など技術・部品で分割）、ruoyi-vue-pro（`yudao-module-member` `yudao-module-trade` `yudao-module-pay` など業務で分割し、`yudao-server` で束ねる）、buckpal の 2019 年版（`buckpal-application` `adapters/buckpal-web` `adapters/buckpal-persistence`）、FTGO（サービスごとに `*-service` と `*-service-api` を分ける）。
+
+### さらにネストするときの 3 つの順序
+
+パターン 3・6・7 の内側は、さらに深くできる。実在 OSS には、ネストする順序で次の 3 通りがあった。
+
+```text
+A. 業務 → サブ業務 → 役割（レイヤー）
+billing/
+├─ invoice/
+│  ├─ web/          InvoiceController
+│  ├─ application/  IssueInvoiceService
+│  └─ domain/       Invoice
+└─ address/
+   ├─ web/
+   └─ domain/       BillingAddress
+
+B. 業務 → 役割 → サブ業務
+billing/
+├─ controller/
+│  ├─ invoice/
+│  └─ address/
+├─ service/
+│  ├─ invoice/
+│  └─ address/
+└─ dal/
+   ├─ invoice/
+   └─ address/
+
+C. 業務 → 役割 → ユースケース（vertical slice 寄り）
+billing/
+├─ application/
+│  ├─ issueinvoice/   IssueInvoiceCommand, IssuingInvoice
+│  └─ changeaddress/
+└─ domain/
+```
+
+| 順序 | 採用例 | 向く場面 | 注意点 |
+| --- | --- | --- | --- |
+| A：業務 → サブ業務 → 役割 | ddd-by-examples/library（`lending/patron/{model,application,infrastructure}`、`lending/book/...`）、Spring Modulith の nested module | サブ業務ごとにルールや担当が分かれる大きな業務 | サブ業務同士の参照のために `public` が増える。サブ業務の境界も守りたいなら nested module にする |
+| B：業務 → 役割 → サブ業務 | ruoyi-vue-pro の取引モジュール（`trade/controller/admin/order`、`trade/service/order`、`trade/dal/...`）、eladmin（`modules/<業務>/service/impl`） | 業務の中身が CRUD 中心で、レイヤー別に慣れたチーム | 1 つのサブ業務の変更が役割パッケージをまたいで散る。業務の中で「レイヤー別」の問題が再発する |
+| C：業務 → 役割 → ユースケース | ddd-by-examples/library（`lending/patron/application/hold`、`.../checkout`）、clean-architecture-example（`core/usecase/exchange/getcapacity`） | ユースケースごとに入出力の型が多いアプリケーション層 | ユースケースが増えると兄弟パッケージが大量に並ぶ |
+
+- ネストの深さ（ルートパッケージから一番深いクラスまでの階層数）は、Spring 公式サンプルで 1〜2（petclinic は最大 1、spring-restbucks は最大 2）、DDD サンプルや大きな管理画面系で 3〜4（library・eladmin は最大 4）だった。ruoyi-vue-pro は Maven モジュールのパッケージからさらに最大 6 階層ある。業務・サブ業務・役割の 3 段（＋ DTO などの 1 段）あたりが実用上の上限と見てよい。
+- Java のパッケージは階層構造ではない。`billing.invoice` と `billing` は言語上は無関係な別パッケージなので、1 段ネストするたびに、親や兄弟から使う型を `public` にする必要がある。深くするほど、コンパイラで守れる範囲は減る。
+- Spring Modulith は既定では 1 階層目だけをモジュールとして扱い、その下はすべてモジュールの「内部」になる。内部同士（`billing.invoice` と `billing.address`）の参照は検証の対象外だ。サブ業務の境界も守りたいなら、Spring Modulith 1.3 以降の nested module を使う。サブ業務のパッケージの `package-info.java` に `@ApplicationModule` を付けると、そのパッケージはネストしたモジュールになり、親モジュールとその中の兄弟からしか使えなくなる。親モジュールの外へ見せたいサブパッケージは `@NamedInterface` で公開する。
+- 指針としては、まず 1 階層目の業務でフラットに置き、クラスが増えて見通しが悪くなった業務だけ A の順序でサブ業務に分ける。B は既存のレイヤー別に慣れたチームの妥協案として現実に多いが、業務の中にレイヤー別を持ち込む形なので、新しく作るなら A を選ぶ。
 
 ### 何が主流か
 
