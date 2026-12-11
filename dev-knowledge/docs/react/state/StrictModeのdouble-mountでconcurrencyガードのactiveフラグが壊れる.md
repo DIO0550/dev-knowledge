@@ -47,6 +47,35 @@ cleanup  → 世代 = 2（進めるだけ、無効化フラグは持たない）
 remount  → 世代 = 3 で通常どおり動作
 ```
 
+次は Effect の setup ごとに名前の読み込みを 1 回始める例である。`loadName` は親から渡し、対象が同じ間は関数の参照を保つ。
+
+```ts
+import { useEffect, useRef, useState } from 'react';
+
+function useProjectName(loadName: () => Promise<string>) {
+  const current = useRef(0);
+  const [name, setName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const generation = ++current.current;
+    function publish(value: string | null) {
+      if (generation === current.current) {
+        setName(value);
+      }
+    }
+
+    loadName().then(publish, () => publish(null));
+    return () => {
+      current.current += 1;
+    };
+  }, [loadName]);
+
+  return name;
+}
+```
+
+最初の読み込みが世代 1、cleanup 後の読み込みが世代 3 だとする。世代 3 が先に成功してから世代 1 が完了しても、古い `publish` は `1 === 3` を満たさず、表示名を上書きしない。
+
 ## 4. 判断のポイント
 
 - 「生きている / 死んでいる」の boolean フラグは、**同じインスタンスが cleanup→remount で復活する**ケース（StrictMode / 高速な再マウント）を表現できない。

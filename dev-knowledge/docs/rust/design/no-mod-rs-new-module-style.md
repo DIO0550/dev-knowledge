@@ -40,6 +40,31 @@ src/
 
 どちらのスタイルもモジュールパス（`crate::foo::bar`）は同じで、機能的な差はない。差は「ファイル名から中身が分かるか」「エディタ上の見やすさ」といった可読性の面にある。
 
+新スタイルでは、親ファイルに子を宣言する。次の 3 ファイルを置いたバイナリ crate で `cargo run` を実行すると `ready` と表示される。
+
+```rust
+// src/main.rs
+mod foo;
+
+fn main() {
+    println!("{}", crate::foo::bar::status());
+}
+```
+
+```rust
+// src/foo.rs
+pub(crate) mod bar;
+```
+
+```rust
+// src/foo/bar.rs
+pub(crate) fn status() -> &'static str {
+    "ready"
+}
+```
+
+旧スタイルへ移すなら、子の宣言を書いた `src/foo.rs` を `src/foo/mod.rs` に移す。`main.rs` の宣言と呼び出し、子の `bar.rs` はそのままでよい。
+
 ## 指針
 
 新規・既存を問わず `mod.rs` を使わず、新スタイル（`foo.rs` + `foo/`）に統一する。

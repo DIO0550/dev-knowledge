@@ -68,6 +68,33 @@ tags: [react, custom-hooks, domain-modeling, functional-core-imperative-shell, a
 5. **UI ローカルな振る舞い（開閉、フォーカス、行移動）はフック内に直接書いてよい**。ここはプレゼンター派の主張が最も成り立つ領域で、外に出す利益が小さい。
 6. **迷ったら「このフックから業務ロジックを抜いても、フックとして意味が残るか」で判定する**。残るなら接着として健全で、抜いたら空になるならロジックの置き場所を見直す。
 
+### 在庫の引き当てを React の外で試す
+
+在庫が 0 なら引き当てを拒む。この規則を関数に置くと、最後の 1 個を引き当てた結果も、在庫が尽きた場合も、コンポーネントを描画せずに確かめられる。
+
+```ts
+// stock.ts
+export function reserveOne(available: number): number {
+  if (available === 0) {
+    return 0;
+  }
+  return available - 1;
+}
+```
+
+```ts
+// useStock.ts
+import { useState } from 'react';
+import { reserveOne } from './stock';
+
+export function useStock(initialStock: number) {
+  const [available, setAvailable] = useState(initialStock);
+  return { available, reserve: () => setAvailable(reserveOne) };
+}
+```
+
+在庫数には 0 以上の整数を渡す。ボタンを 2 回押すと、React は更新関数に直前の在庫を順に渡す。初期値が 1 なら `reserveOne(1)` は 0、次の `reserveOne(0)` も 0 になる。
+
 ## まとめ
 
 カスタムフックの責務は「React に接着すること」であり、ドメインの計算はフックの外に置くのが一次資料と大規模 OSS の多数派である。ただし公式が禁止しているわけではなく、UI ローカルな振る舞いや小さな画面ではフック内に書く実例も多い。

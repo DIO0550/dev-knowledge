@@ -44,13 +44,24 @@ Spring Framework 7 からは、使われていないキャッシュ済みコン�
 ### 安定させる: flaky の扱い
 
 - 再実行は「記録が残る形」で使う。
-  - Maven Surefire / Failsafe の `rerunFailingTestsCount`（JUnit 5 対応は 3.0.0-M4 から）は、再実行で通ったテストを「Flakes」として数え、XML レポートに `flakyFailure` を残す。`failOnFlakeCount`（3.0.0-M6 から）で flaky が一定数を超えたら失敗にもできる。
+  - Maven Surefire / Failsafe の `rerunFailingTestsCount`（JUnit 5 対応は 3.0.0-M4 から）は、再実行で通ったテストを「Flakes」として数え、XML レポートに `flakyFailure` を残す。`failOnFlakeCount`（3.0.0-M6 から）で flaky が指定件数に達したら失敗にもできる。
   - Gradle は公式の `org.gradle.test-retry` プラグインで `maxRetries`・`maxFailures`・`failOnPassedAfterRetry` を設定する。
   - OSS の実例: keycloak は CI 全体に `-Dsurefire.rerunFailingTestsCount=2`、thingsboard は TestNG の `RetryAnalyzer` で 2 回、jhipster は Cypress の `retries: 2`、camunda と keycloak の Playwright は CI だけ `retries: 1`。
 - 黙って再実行するだけにしない。Google は再実行に加えて、連続 3 回失敗するまで失敗扱いにしない運用や自動隔離（quarantine）を組み合わせている。再実行で通ったテストは一覧化して修正対象にする。
 - 起動待ちは固定 sleep ではなくヘルスチェックで待つ。Testcontainers の `Wait.forHealthcheck()`（dolphinscheduler は 300 秒のタイムアウト）、非同期処理の結果は Awaitility で待つ（seatunnel、camunda、conductor）。
 - 失敗時の証拠を残す。Selenium なら Testcontainers の録画（`RECORD_FAILING`）、Playwright ならトレース、加えてアプリとコンテナのログを `if: always()` でアーティファクトにアップロードする（dolphinscheduler は録画を常にアップロードしている）。
 - RANDOM_PORT の E2E ではテストの `@Transactional` がロールバックしないので、データの後片付け漏れが順序依存の flaky を生む。テストごとに一意なデータを使う。
+
+たとえば Maven Failsafe で E2E（`*IT`）を実行している場合、既存の `maven-failsafe-plugin` の `configuration` に次の 2 項目を置く（3.0.0-M6 以降）。
+
+```xml
+<configuration>
+  <rerunFailingTestsCount>1</rerunFailingTestsCount>
+  <failOnFlakeCount>1</failOnFlakeCount>
+</configuration>
+```
+
+`mvn verify` で初回に失敗したテストは 1 回だけ再実行される。再実行で通った場合も Flakes が 1 件に達するため、この設定ではビルドが失敗する。`target/failsafe-reports/TEST-*.xml` で初回の失敗を追える。
 
 ## 指針
 
@@ -71,6 +82,7 @@ Spring Framework 7 からは、使われていないキャッシュ済みコン�
 - [Testcontainers for Java — Reusable Containers](https://java.testcontainers.org/features/reuse/)
 - [Docker Blog — Running Testcontainers tests using GitHub Actions](https://www.docker.com/blog/running-testcontainers-tests-using-github-actions/)
 - [Maven Failsafe Plugin — Rerun Failing Tests](https://maven.apache.org/plugins/maven-failsafe-plugin/examples/rerun-failing-tests.html)
+- [Maven Failsafe Plugin — verify の failOnFlakeCount](https://maven.apache.org/surefire/maven-failsafe-plugin/verify-mojo.html#failOnFlakeCount)
 - [Gradle — test-retry-gradle-plugin](https://github.com/gradle/test-retry-gradle-plugin)
 - [Google Testing Blog — Flaky Tests at Google and How We Mitigate Them（2016）](https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html)
 - OSS の CI 設定: apache/dolphinscheduler `.github/workflows/e2e.yml`、keycloak/keycloak `.github/workflows/ci.yml`、apache/seatunnel `.github/workflows/backend.yml`、apache/shardingsphere `.github/workflows/e2e-sql.yml`、apereo/cas `.github/workflows/functional-tests.yml`

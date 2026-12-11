@@ -32,6 +32,30 @@ fetch 成功
 - fresh / stale と active / inactive は独立した軸である。「stale だが active」（表示中だが次のトリガーで取り直す）も「fresh だが inactive」もありうる。
 - v5 で `cacheTime` が `gcTime` に改名された理由は、公式の移行ガイドの通り「クエリが使われている間は何もしない」ため。キャッシュ期間ではなく GC までの猶予である。
 
+### 同じ画面に戻ったときの通信を予測する
+
+```ts
+import { queryOptions } from '@tanstack/react-query';
+
+// fetchTodos は一覧を取得する既存の API 関数
+import { fetchTodos } from './api';
+
+export const todosOptions = queryOptions({
+  queryKey: ['todos'],
+  queryFn: fetchTodos,
+  staleTime: 60_000,
+  gcTime: 5 * 60_000,
+});
+```
+
+`useQuery(todosOptions)` の取得成功直後に画面を離れ、ほかに購読者がいない場合を考える。下の各行は別々のケースで、途中の再取得や無効化はないものとする。
+
+| 戻る時刻 | 最初に表示できるもの | マウント時の通信（既定設定） |
+| --- | --- | --- |
+| 30 秒後 | fresh な一覧 | なし |
+| 2 分後 | stale な一覧 | 一覧を表示しながら再取得 |
+| 6 分後 | キャッシュが消えているので初回と同じ待機表示 | 新規取得 |
+
 ### デフォルト値
 
 | オプション | デフォルト | 取りうる値 |

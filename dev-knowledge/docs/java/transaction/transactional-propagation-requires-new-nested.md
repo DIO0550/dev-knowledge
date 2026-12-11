@@ -63,6 +63,22 @@ OSS での `REQUIRES_NEW` の使い方は次のとおりで、どれも「外側
 
 `NESTED` は 1 つの物理トランザクションの中にセーブポイントを置き、内側の失敗時にはセーブポイントまで戻して外側を続けられる。接続は 1 本なのでプール枯渇は起きないが、公式は「JDBC のリソーストランザクションでしか動かない」としている。JPA の `JpaTransactionManager` でも JDBC 接続のセーブポイントを使えるが、永続化コンテキストは巻き戻らないので、Hibernate のエンティティの状態と DB がずれる。JPA では、失敗しうる単位ごとに別トランザクションにする方が素直である。
 
+たとえば取込ジョブの開始を外側で記録し、任意の明細だけ取り消す。JDBC の `NESTED` で内側だけをロールバックしたときの DB 操作は、次の SQL に相当する。空の `import_log(message)` テーブルを前提とする。
+
+```sql
+BEGIN;
+INSERT INTO import_log (message) VALUES ('取込開始');
+SAVEPOINT optional_detail;
+INSERT INTO import_log (message) VALUES ('任意の明細');
+ROLLBACK TO SAVEPOINT optional_detail;
+COMMIT;
+
+SELECT message FROM import_log;
+-- 取込開始
+```
+
+Spring 側では外側の `@Transactional` メソッドから、別 Bean の `@Transactional(propagation = Propagation.NESTED)` メソッドを呼ぶ。内側から送出された実行時例外を外側で処理して正常終了すると、開始記録だけが残る。逆に内側が成功しても、外側がロールバックすれば両方消える。`REQUIRES_NEW` で内側がコミット済みなら、その記録は外側を取り消しても残る。
+
 ### NOT_SUPPORTED と MANDATORY
 
 - thingsboard は、パーティション作成の DDL が失敗しても呼び出し元のトランザクションが中断されないよう、`NOT_SUPPORTED` を 6 箇所で使っている（コメントに理由が書かれている）。
