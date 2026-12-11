@@ -110,7 +110,439 @@ Spring に絞ると、「分離がまだ広まっていない」というより�
 | --- | --- | --- | --- |
 | 単一モデル | `@Entity` に業務メソッドを書き、そのままドメインとして使う | 変換コードが要らない。ORM の変更追跡・遅延ロードをそのまま使える | JPA の制約・アノテーション・遅延ロードの都合がドメインに入る |
 | 単一モデル ＋ マッピング外出し | `orm.xml`（JPA 標準）や jMolecules でドメインのソースから JPA を消す | ソースは純 Java に見え、クラスは 1 つで済む | 仕様上の制約（引数なしコンストラクタ・非 `final`）自体は残る。XML は保守されにくい |
-| 分離モデル | 純 Java の `Account` と `AccountJpaEntity`（または jOOQ のレコード）を分け、リポジトリ実装で相互変換する | ドメインが外向きの依存を持たない。スキーマ変更がドメインに波及しない | 集約ごとにマッパーが増える。JPA の場合は関連・差分更新・楽観ロックのバージョンを自前で引き回す |
+| 分離モデル | 純 Java の `Order` と `OrderJpaEntity`（または jOOQ のレコード）を分け、リポジトリ実装で相互変換する | ドメインが外向きの依存を持たない。スキーマ変更がドメインに波及しない | 集約ごとにマッパーが増える。JPA の場合は関連・差分更新・楽観ロックのバージョンを自前で引き回す |
+
+### コードで比べる（注文 `Order` を題材に）
+
+以下では同じ題材で各方式を書き比べる。業務ルールは次の 3 つだけにしている。
+
+- 注文は顧客と注文日時を持ち、下書き（`DRAFT`）で始まる。
+- 明細は下書きのあいだだけ追加でき、数量は 1 以上である。
+- 明細が 1 件もない注文は確定（`CONFIRMED`）できない。
+
+#### ユースケース（どの方式でも共通）
+
+アプリケーション層はどの方式でもほぼ同じ形になる。下のコードは方式 2・4 のドメイン（`OrderId` などの値オブジェクトを使う版）を前提にしており、方式 1 では ID が `UUID` に、方式 3 では `Order.place` がコンストラクタに、リポジトリが `Orders` に変わる程度の違いしかない。
+
+```java
+@Service
+public class PlaceOrderService {
+    private final OrderRepository orders;
+    private final Clock clock;
+
+    public PlaceOrderService(OrderRepository orders, Clock clock) {
+        this.orders = orders;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public OrderId place(CustomerId customerId, List<OrderLine> lines) {
+        Order order = Order.place(customerId, clock);
+        lines.forEach(line -> order.addLine(line.productId(), line.quantity()));
+        order.confirm();
+        orders.save(order);
+        return order.id();
+    }
+}
+```
+
+#### 方式 1：単一モデル（`@Entity` をそのままドメインにする）
+
+```java
+@Entity
+@Table(name = "orders")
+public class Order {
+    @Id
+    private UUID id;
+    private UUID customerId;
+    private Instant orderedAt;
+
+    @Enumerated(EnumType.STRING)
+    private OrderStatus status;
+
+    @ElementCollection
+    @CollectionTable(name = "order_lines", joinColumns = @JoinColumn(name = "order_id"))
+    private List<OrderLine> lines = new ArrayList<>();
+
+    @Version
+    private Long version;
+
+    protected Order() {} // JPA の仕様で必要。業務上は使わない
+
+    public static Order place(UUID customerId, Clock clock) {
+        Order order = new Order();
+        order.id = UUID.randomUUID();
+        order.customerId = customerId;
+        order.orderedAt = Instant.now(clock);
+        order.status = OrderStatus.DRAFT;
+        return order;
+    }
+
+    public void addLine(UUID productId, int quantity) {
+        if (status != OrderStatus.DRAFT) {
+            throw new IllegalStateException("確定済みの注文には明細を追加できない");
+        }
+        lines.add(new OrderLine(productId, quantity));
+    }
+
+    public void confirm() {
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("明細のない注文は確定できない");
+        }
+        status = OrderStatus.CONFIRMED;
+    }
+}
+
+@Embeddable
+public class OrderLine {
+    private UUID productId;
+    private int quantity;
+
+    protected OrderLine() {} // これも JPA 用
+
+    public OrderLine(UUID productId, int quantity) {
+        if (quantity < 1) {
+            throw new IllegalArgumentException("数量は 1 以上");
+        }
+        this.productId = productId;
+        this.quantity = quantity;
+    }
+}
+
+public interface OrderRepository extends JpaRepository<Order, UUID> {}
+```
+
+業務ルールはきちんとドメインのメソッドに書けている。そのうえで、次の点が JPA の都合である。
+
+- `protected Order()` と、`final` にできないフィールド。
+- `@Table`・`@CollectionTable`・`@JoinColumn` のようなテーブル構造の知識。
+- `@Version` のような永続化のための状態。
+- `OrderRepository` が `JpaRepository` を継承しているため、`flush()` や `deleteAllInBatch()` のような永続化の操作がドメインのリポジトリから見えている。
+
+#### 方式 2：分離モデル（ドメイン ＋ `OrderJpaEntity` ＋ 変換）
+
+ドメイン側は Spring も JPA も import しない純 Java にする。
+
+```java
+// domain
+public record OrderId(UUID value) {
+    public static OrderId newId() {
+        return new OrderId(UUID.randomUUID());
+    }
+}
+
+public record CustomerId(UUID value) {}
+
+public record ProductId(UUID value) {}
+
+public record OrderLine(ProductId productId, int quantity) {
+    public OrderLine {
+        if (quantity < 1) {
+            throw new IllegalArgumentException("数量は 1 以上");
+        }
+    }
+}
+
+public final class Order {
+    private final OrderId id;
+    private final CustomerId customerId;
+    private final Instant orderedAt;
+    private final List<OrderLine> lines;
+    private OrderStatus status;
+
+    private Order(OrderId id, CustomerId customerId, Instant orderedAt,
+                  List<OrderLine> lines, OrderStatus status) {
+        this.id = id;
+        this.customerId = customerId;
+        this.orderedAt = orderedAt;
+        this.lines = new ArrayList<>(lines);
+        this.status = status;
+    }
+
+    /** 新規作成：業務ルールに沿って初期状態を作る */
+    public static Order place(CustomerId customerId, Clock clock) {
+        return new Order(OrderId.newId(), customerId, Instant.now(clock), List.of(), OrderStatus.DRAFT);
+    }
+
+    /** 再構成：保存済みの値から組み立てる。リポジトリ実装からだけ呼ぶ */
+    public static Order reconstruct(OrderId id, CustomerId customerId, Instant orderedAt,
+                                    List<OrderLine> lines, OrderStatus status) {
+        return new Order(id, customerId, orderedAt, lines, status);
+    }
+
+    public void addLine(ProductId productId, int quantity) {
+        if (status != OrderStatus.DRAFT) {
+            throw new IllegalStateException("確定済みの注文には明細を追加できない");
+        }
+        lines.add(new OrderLine(productId, quantity));
+    }
+
+    public void confirm() {
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("明細のない注文は確定できない");
+        }
+        status = OrderStatus.CONFIRMED;
+    }
+
+    public OrderId id() { return id; }
+    public CustomerId customerId() { return customerId; }
+    public Instant orderedAt() { return orderedAt; }
+    public List<OrderLine> lines() { return List.copyOf(lines); }
+    public OrderStatus status() { return status; }
+}
+
+/** ドメインが必要とする操作だけを持つ出力ポート */
+public interface OrderRepository {
+    Optional<Order> findById(OrderId id);
+    void save(Order order);
+}
+```
+
+永続化側（アダプタ）に JPA の都合をすべて寄せる。
+
+```java
+// infrastructure.persistence
+@Entity
+@Table(name = "orders")
+@EntityListeners(AuditingEntityListener.class)
+class OrderJpaEntity {
+    @Id
+    UUID id;
+    UUID customerId;
+    Instant orderedAt;
+    String status;
+
+    @ElementCollection
+    @CollectionTable(name = "order_lines", joinColumns = @JoinColumn(name = "order_id"))
+    List<OrderLineEmbeddable> lines = new ArrayList<>();
+
+    @Version
+    Long version;
+
+    @CreatedDate
+    Instant createdAt; // 監査カラムは永続化側にだけある
+
+    @LastModifiedDate
+    Instant updatedAt;
+
+    protected OrderJpaEntity() {}
+}
+
+@Embeddable
+class OrderLineEmbeddable {
+    UUID productId;
+    int quantity;
+
+    protected OrderLineEmbeddable() {}
+
+    OrderLineEmbeddable(UUID productId, int quantity) {
+        this.productId = productId;
+        this.quantity = quantity;
+    }
+}
+
+interface OrderJpaRepository extends JpaRepository<OrderJpaEntity, UUID> {}
+
+@Repository
+class JpaOrderRepository implements OrderRepository {
+    private final OrderJpaRepository jpa;
+
+    JpaOrderRepository(OrderJpaRepository jpa) {
+        this.jpa = jpa;
+    }
+
+    @Override
+    public Optional<Order> findById(OrderId id) {
+        return jpa.findById(id.value()).map(this::toDomain);
+    }
+
+    @Override
+    public void save(Order order) {
+        // 既存行を読んでから上書きする。新しい JpaEntity を毎回作ると
+        // @Version と監査カラムが失われ、明細も全削除・全挿入になる
+        OrderJpaEntity entity = jpa.findById(order.id().value()).orElseGet(OrderJpaEntity::new);
+        entity.id = order.id().value();
+        entity.customerId = order.customerId().value();
+        entity.orderedAt = order.orderedAt();
+        entity.status = order.status().name();
+        entity.lines.clear();
+        order.lines().forEach(line ->
+            entity.lines.add(new OrderLineEmbeddable(line.productId().value(), line.quantity())));
+        jpa.save(entity);
+    }
+
+    private Order toDomain(OrderJpaEntity e) {
+        return Order.reconstruct(
+            new OrderId(e.id),
+            new CustomerId(e.customerId),
+            e.orderedAt,
+            e.lines.stream().map(l -> new OrderLine(new ProductId(l.productId), l.quantity)).toList(),
+            OrderStatus.valueOf(e.status));
+    }
+}
+```
+
+ドメインは不変条件だけに集中でき、`final` も record も使える。代わりに次のコストを払う。
+
+- フィールドを 1 つ足すたびに、ドメイン・`OrderJpaEntity`・2 方向の変換の 4 か所を直す。
+- `save` で既存行を読み直すぶん、クエリが 1 本増える。
+- 画面をまたぐ楽観ロック（読んだときのバージョンで更新する）が必要なら、ドメインか DTO にバージョンを持たせて引き回す必要がある。上の実装は同一トランザクション内の競合しか検出しない。
+
+#### 方式 3：jMolecules（単一モデルのままソースから JPA を消す）
+
+ドメインは jMolecules の型だけを実装し、`@Entity`・`@Id`・引数なしコンストラクタは ByteBuddy のビルドプラグインがコンパイル後に付与する。
+
+```java
+import org.jmolecules.ddd.types.AggregateRoot;
+import org.jmolecules.ddd.types.Identifier;
+
+public class Order implements AggregateRoot<Order, OrderId> {
+    private final OrderId id;
+    private final CustomerId customerId;
+    private final Instant orderedAt;
+    private final List<OrderLine> lines = new ArrayList<>();
+    private OrderStatus status;
+
+    public record OrderId(UUID value) implements Identifier {}
+
+    public Order(CustomerId customerId, Clock clock) {
+        this.id = new OrderId(UUID.randomUUID());
+        this.customerId = customerId;
+        this.orderedAt = Instant.now(clock);
+        this.status = OrderStatus.DRAFT;
+    }
+
+    // addLine / confirm は方式 2 と同じ
+}
+
+// Spring Data のリポジトリをそのまま集約のリポジトリとして使う
+public interface Orders extends CrudRepository<Order, Order.OrderId> {}
+```
+
+```xml
+<dependency>
+  <groupId>org.jmolecules.integrations</groupId>
+  <artifactId>jmolecules-starter-ddd</artifactId>
+</dependency>
+<dependency>
+  <groupId>org.jmolecules.integrations</groupId>
+  <artifactId>jmolecules-jpa</artifactId>
+  <scope>runtime</scope>
+</dependency>
+
+<plugin>
+  <groupId>net.bytebuddy</groupId>
+  <artifactId>byte-buddy-maven-plugin</artifactId>
+  <executions>
+    <execution>
+      <goals>
+        <goal>transform-extended</goal>
+      </goals>
+    </execution>
+  </executions>
+  <configuration>
+    <classPathDiscovery>true</classPathDiscovery>
+  </configuration>
+</plugin>
+```
+
+クラスは 1 つのまま、ソースから JPA の定型は消える。ただし spring-restbucks の `Order` でも `@Table(name = "RBOrder")`・`@Version`・`@OrderColumn` は残っており、テーブル名の調整や楽観ロックのような細かい指定まで消えるわけではない。またリポジトリが `CrudRepository` を継承するので、Spring Data への依存はドメイン側に残る。
+
+#### 方式 4：分離モデルを jOOQ・MyBatis で書く
+
+SQL 寄りの技術にはドメインと兼用できるエンティティがないので、ドメインは方式 2 と同じものを使い、リポジトリ実装で行から `reconstruct` する。
+
+```java
+@Repository
+class JooqOrderRepository implements OrderRepository {
+    private final DSLContext dsl;
+
+    JooqOrderRepository(DSLContext dsl) {
+        this.dsl = dsl;
+    }
+
+    @Override
+    public Optional<Order> findById(OrderId id) {
+        OrdersRecord row = dsl.selectFrom(ORDERS).where(ORDERS.ID.eq(id.value())).fetchOne();
+        if (row == null) {
+            return Optional.empty();
+        }
+        List<OrderLine> lines = dsl.selectFrom(ORDER_LINES)
+            .where(ORDER_LINES.ORDER_ID.eq(row.getId()))
+            .fetch(l -> new OrderLine(new ProductId(l.getProductId()), l.getQuantity()));
+        return Optional.of(Order.reconstruct(
+            new OrderId(row.getId()),
+            new CustomerId(row.getCustomerId()),
+            row.getOrderedAt().toInstant(), // TIMESTAMP WITH TIME ZONE を OffsetDateTime で生成した前提
+            lines,
+            OrderStatus.valueOf(row.getStatus())));
+    }
+
+    @Override
+    public void save(Order order) {
+        UUID orderId = order.id().value();
+        dsl.insertInto(ORDERS)
+            .set(ORDERS.ID, orderId)
+            .set(ORDERS.CUSTOMER_ID, order.customerId().value())
+            .set(ORDERS.ORDERED_AT, order.orderedAt().atOffset(ZoneOffset.UTC))
+            .set(ORDERS.STATUS, order.status().name())
+            .onDuplicateKeyUpdate()
+            .set(ORDERS.STATUS, order.status().name())
+            .execute();
+        // 集約単位で保存する：明細は消して入れ直す
+        dsl.deleteFrom(ORDER_LINES).where(ORDER_LINES.ORDER_ID.eq(orderId)).execute();
+        order.lines().forEach(line -> dsl.insertInto(ORDER_LINES)
+            .set(ORDER_LINES.ORDER_ID, orderId)
+            .set(ORDER_LINES.PRODUCT_ID, line.productId().value())
+            .set(ORDER_LINES.QUANTITY, line.quantity())
+            .execute());
+    }
+}
+```
+
+MyBatis でも形は同じで、Mapper が返す行用の型からリポジトリ実装で組み立てる。
+
+```java
+// 行をそのまま受ける型（DB の形）
+record OrderRow(UUID id, UUID customerId, Instant orderedAt, String status) {}
+record OrderLineRow(UUID productId, int quantity) {}
+
+@Mapper
+interface OrderMapper {
+    @Select("SELECT id, customer_id, ordered_at, status FROM orders WHERE id = #{id}")
+    OrderRow findOrder(UUID id);
+
+    @Select("SELECT product_id, quantity FROM order_lines WHERE order_id = #{orderId}")
+    List<OrderLineRow> findLines(UUID orderId);
+}
+
+@Repository
+class MyBatisOrderRepository implements OrderRepository {
+    private final OrderMapper mapper;
+
+    MyBatisOrderRepository(OrderMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    @Override
+    public Optional<Order> findById(OrderId id) {
+        OrderRow row = mapper.findOrder(id.value());
+        if (row == null) {
+            return Optional.empty();
+        }
+        List<OrderLine> lines = mapper.findLines(row.id()).stream()
+            .map(l -> new OrderLine(new ProductId(l.productId()), l.quantity()))
+            .toList();
+        return Optional.of(Order.reconstruct(
+            new OrderId(row.id()), new CustomerId(row.customerId()),
+            row.orderedAt(), lines, OrderStatus.valueOf(row.status())));
+    }
+
+    // save は INSERT / UPDATE の Mapper メソッドを呼ぶだけなので省略
+}
+```
+
+JPA の分離モデルと比べると、「変更追跡を自前で再実装する」問題がそもそも起きない。もともと SQL を明示的に書く技術なので、分離のコストは「行の型からドメインを組み立てる数行」に収まる。
 
 ### 単一モデルでドメインに入り込むもの
 
@@ -142,6 +574,56 @@ Spring に絞ると、「分離がまだ広まっていない」というより�
 - 分離モデル：監査カラムは永続化側（`OrderJpaEntity` や jOOQ のレコード）にだけ置き、ドメインには出さない。最も素直である。
 - 単一モデル：エンティティにマッピングしない（DB のデフォルト値やトリガーに任せる）か、埋め込み型に切り出して業務メソッドから触らないようにする。`@MappedSuperclass` の基底クラスで全エンティティに継承させると、ドメインの型階層が永続化の都合で決まる点に注意する。
 
+コードにすると次のようになる。分離モデルでは前述の `OrderJpaEntity` のとおり、`@CreatedDate` / `@LastModifiedDate` を永続化側にだけ置き、設定クラスで Auditing を有効にする。
+
+```java
+@Configuration
+@EnableJpaAuditing
+class JpaAuditingConfig {}
+```
+
+単一モデルで監査カラムをドメインに出したくないなら、エンティティにはマッピングせず DB に任せる（PostgreSQL の例）。
+
+```sql
+CREATE TABLE orders (
+    id          uuid        PRIMARY KEY,
+    customer_id uuid        NOT NULL,
+    ordered_at  timestamptz NOT NULL,          -- 業務上の日時：ドメインが決める
+    status      varchar(20) NOT NULL,
+    version     bigint      NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(), -- 監査カラム：DB が決める
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION touch_updated_at() RETURNS trigger AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER orders_touch_updated_at
+    BEFORE UPDATE ON orders
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+```
+
+`created_at` / `updated_at` を `Order` のフィールドにしなければ、JPA はこれらの列を読み書きしない。MySQL なら `ON UPDATE CURRENT_TIMESTAMP` でトリガーなしに同じことができる。
+
+業務上の日時（`orderedAt`）は、ドメインのメソッドが `Clock` から決める。テストでは時刻を固定できる。
+
+```java
+@Test
+void 注文日時は注文した時刻になる() {
+    Clock clock = Clock.fixed(Instant.parse("2026-12-11T00:00:00Z"), ZoneOffset.UTC);
+
+    Order order = Order.place(new CustomerId(UUID.randomUUID()), clock);
+
+    assertThat(order.orderedAt()).isEqualTo(Instant.parse("2026-12-11T00:00:00Z"));
+}
+```
+
+監査カラムを ORM に任せた場合、この種のテストは DB を通さないと書けない。業務上の日時をドメインに持たせる理由の 1 つはここにある。
+
 ### 境界での変換（ポート＆アダプタと ACL）
 
 - Cockburn のヘキサゴナルアーキテクチャでは、DB はアプリの外側にあり、アダプタが DB API との結合を抱える。2025 年の講演資料でも、ドメインのコードはドメインの概念だけでサービスを要求せよ、アダプタは外側に置け、としている。外部の表現を境界で変換して内部に入れる、という考え方はここから来ている。
@@ -149,6 +631,56 @@ Spring に絞ると、「分離がまだ広まっていない」というより�
 - 腐敗防止層（Anticorruption Layer）は、上流の別システム・別コンテキストのモデルが自分のモデルを汚さないように、相手のインターフェースを使って双方向に翻訳する隔離層である。対象は「他人のモデル」で、自分のコンテキストが所有する DB スキーマとの変換に ACL という名前は使わない。外部 API・レガシー DB・他チームのスキーマを読む場合が ACL の出番である。
 
 つまり「境界で変換して内部ドメインにする」はヘキサゴナル／DDD の文献上は標準の考え方である。ただし変換をどこで物理的に行うかは前述のとおり永続化技術で変わり、JPA の単一モデルでは ORM 自身がアダプタ（Data Mapper）としてその変換を担っている、と見ることもできる。
+
+自前の DB との変換は方式 2・方式 4 の `JpaOrderRepository` / `JooqOrderRepository` がそれに当たる。他人のモデルを訳す ACL は、たとえば外部の決済サービスを呼ぶ場面で次のようになる。
+
+```java
+// domain：自分の言葉で書いたポート
+public interface PaymentGateway {
+    PaymentResult charge(OrderId orderId, int amountYen);
+}
+
+public sealed interface PaymentResult {
+    record Succeeded(PaymentId paymentId) implements PaymentResult {}
+    record Declined(DeclineReason reason) implements PaymentResult {}
+}
+
+public record PaymentId(String value) {}
+
+public enum DeclineReason { INSUFFICIENT_FUNDS, EXPIRED_CARD, OTHER }
+```
+
+```java
+// infrastructure.payment：相手のモデルはこのパッケージから出さない
+record ChargeResponse(String txn_id, String result_code) {} // 決済サービスの JSON そのまま
+
+@Component
+class ExternalPaymentGateway implements PaymentGateway {
+    private final RestClient client;
+
+    ExternalPaymentGateway(RestClient paymentRestClient) {
+        this.client = paymentRestClient;
+    }
+
+    @Override
+    public PaymentResult charge(OrderId orderId, int amountYen) {
+        ChargeResponse res = client.post()
+            .uri("/v1/charges")
+            .body(Map.of("merchant_ref", orderId.value().toString(), "amount", amountYen))
+            .retrieve()
+            .body(ChargeResponse.class);
+        // 相手のコード体系を自分のモデルに翻訳する
+        return switch (res.result_code()) {
+            case "00" -> new PaymentResult.Succeeded(new PaymentId(res.txn_id()));
+            case "51" -> new PaymentResult.Declined(DeclineReason.INSUFFICIENT_FUNDS);
+            case "54" -> new PaymentResult.Declined(DeclineReason.EXPIRED_CARD);
+            default -> new PaymentResult.Declined(DeclineReason.OTHER);
+        };
+    }
+}
+```
+
+相手の `result_code` や `txn_id` という命名はアダプタの中で止まり、ドメインとユースケースは `PaymentResult` だけを見る。決済サービスを乗り換えても、変わるのはこのクラスだけである。
 
 ## 指針
 
