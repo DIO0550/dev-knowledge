@@ -25,6 +25,29 @@ Board → Column → TaskCard の DnD 系 6 props が全部バケツリレーに
 
 真の素通しは `onTaskDragStart` / `onTaskDragEnd` の **2 props のみ**。最初の「6 props 全部素通し」という分析は不正確で、`dragState` の所有者（＝ state の起点）や、Column が実際に消費している props まで「素通し」に含めて数えていた。
 
+次の抜粋では 2 つのコールバックの行き先を追える。
+
+```tsx
+type ColumnProps = {
+  onColumnDrop: () => void;
+  onTaskDragStart: () => void;
+};
+
+function Column({ onColumnDrop, onTaskDragStart }: ColumnProps) {
+  return (
+    <section onDragOver={event => event.preventDefault()} onDrop={onColumnDrop}>
+      <TaskCard onTaskDragStart={onTaskDragStart} />
+    </section>
+  );
+}
+
+function TaskCard({ onTaskDragStart }: { onTaskDragStart: () => void }) {
+  return <article draggable onDragStart={onTaskDragStart}>タスク</article>;
+}
+```
+
+列にドロップすると `section` で `onColumnDrop` が呼ばれる。一方、`Column` は `onTaskDragStart` を子に渡すだけで、ドラッグ開始イベントに結び付けるのは `TaskCard` である。
+
 ## 解決
 
 Provider 分割で整理する方針は維持しつつ、スコープを「真の素通し 2 props + 関連 state（`dragState`）の Context 化」に修正した。消費されている props まで Context に巻き込むと、責務が曖昧になり、かえって見通しが悪くなる。

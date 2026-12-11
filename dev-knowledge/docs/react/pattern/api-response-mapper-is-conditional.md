@@ -104,6 +104,34 @@ React 界隈の公式・準公式で「mapper 層を必ず敷け」と言って�
 2. **ドメイン → UI の変換は画面（機能）ごとに置く**。軽ければレンダー中か `select`、重ければ画面ごとの純粋関数にする。
 3. **ドメイン層を持つべきサイン**：クライアント側で強制すべき不変条件や業務ルールがある、API を自分で制御できないか頻繁に変わる、同じ判定（権限、モデレーションなど）を複数画面で使う、API の形が UI と大きく違う。
 
+たとえば予約画面で「取消期限ちょうどに受付終了」という判定を共有する。API が返す UTC の日時文字列は境界で変換し、ドメインは期限と現在時刻を同じ単位で比較する。
+
+```ts
+// domain/reservation.ts
+export type Reservation = { cancelUntilMs: number };
+
+export function canCancel(reservation: Reservation, nowMs: number): boolean {
+  return nowMs < reservation.cancelUntilMs;
+}
+```
+
+```ts
+// api/reservation.ts
+import type { Reservation } from '../domain/reservation';
+
+type ReservationResponse = { cancel_until: string };
+
+export function toReservation(response: ReservationResponse): Reservation {
+  const cancelUntilMs = Date.parse(response.cancel_until);
+  if (Number.isNaN(cancelUntilMs)) {
+    throw new Error('Invalid cancel_until');
+  }
+  return { cancelUntilMs };
+}
+```
+
+`cancel_until` が `"2026-04-01T09:00:00Z"` なら、その 1 ミリ秒前は取消可能、同時刻は取消不可になる。日本時間を使う画面では、表示時にだけタイムゾーンを適用し、同じ期限を「18:00」と表示する。
+
 ### ドメイン層を持たない場合（サーバー状態のキャッシュとして扱う）
 
 1. **API 型をそのまま使う**。OpenAPI 生成型や tRPC で型を共有する。

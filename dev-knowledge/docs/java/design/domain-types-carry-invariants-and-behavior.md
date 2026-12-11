@@ -65,6 +65,29 @@ tags: [java, spring-boot, ddd, domain-modeling, parse-dont-validate, anti-patter
 - `@Service` は外部とのやり取りと段取り（読み込み、ドメインへの委譲、保存、イベント配信）に留める。データだけのエンティティと太い Service は、コード生成で始めた CRUD などロジックが薄い部分でだけ許容し、ルールが増えた箇所からドメインへ移す。
 - ドメイン型は Bean にしない。生成とテストは `new` で行う（詳しくは「Spring のドメインオブジェクトは new するか Bean にするかを状態と外部依存の有無で決める」）。
 
+### 残席の生成と予約をドメイン型で試す
+
+残席は 0 以上で、満席になったら次の予約を受け付けない。この 2 つのルールを Java の record で表せる。
+
+```java
+record Seats(int available) {
+    Seats {
+        if (available < 0) {
+            throw new IllegalArgumentException("残席は 0 以上");
+        }
+    }
+
+    Seats reserveOne() {
+        if (available == 0) {
+            throw new IllegalStateException("満席");
+        }
+        return new Seats(available - 1);
+    }
+}
+```
+
+`new Seats(-1)` は生成時に失敗する。`new Seats(1).reserveOne()` は残席 0 の新しい値を返し、その値でもう一度 `reserveOne()` を呼ぶと「満席」の例外が出る。サービス側は予約後の値を保存するだけでよく、残席を再判定する必要がない。
+
 ## まとめ
 
 主流は「ドメイン型が不変条件を守り、振る舞いもドメインの中に置く」で、残る違いはメソッドか関数かという置き方だけだ。データだけのエンティティと太い Service は現場でよく見るが、推奨される形ではなく、ロジックが薄いあいだだけの妥協として扱われている。

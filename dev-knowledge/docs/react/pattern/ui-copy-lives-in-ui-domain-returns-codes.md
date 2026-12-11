@@ -76,6 +76,44 @@ Arpit Bhayani は「フロントにエラー文言をハードコードするの
 5. **開いた集合（ユーザー定義・第三者定義）はサーバーがロケール付きで返す**。これは UI 側管理の例外として割り切る。
 6. **i18n をしないアプリでも置き場所は feature の近く**。グローバルな `constants/messages.ts` に全文言を集める形は、調べた OSS には見当たらなかった。
 
+### タグ件数の上限をフォームに表示する
+
+記事の公開ルールが返す失敗理由に、上限の件数を含める。フォームはその値を使って文を組み立てる。
+
+```ts
+// domain/publish.ts
+export type PublishError =
+  | { code: 'TITLE_REQUIRED' }
+  | { code: 'TOO_MANY_TAGS'; limit: number };
+
+export function checkDraft(title: string, tags: string[]): PublishError | null {
+  if (title.trim() === '') {
+    return { code: 'TITLE_REQUIRED' };
+  }
+  const limit = 3;
+  if (tags.length > limit) {
+    return { code: 'TOO_MANY_TAGS', limit };
+  }
+  return null;
+}
+```
+
+```ts
+// ui/publishForm.ts
+import type { PublishError } from '../domain/publish';
+
+export function errorText(error: PublishError): string {
+  switch (error.code) {
+    case 'TITLE_REQUIRED':
+      return 'タイトルを入力してください。';
+    case 'TOO_MANY_TAGS':
+      return `タグは${error.limit}件まで選べます。`;
+  }
+}
+```
+
+タイトルを入力してタグを 4 件選ぶと、フォームには「タグは3件まで選べます。」と出る。`strictNullChecks` が有効なら、`PublishError` に理由を増やして `switch` への追加を忘れた時点で、戻り値が `string` にならない経路をコンパイラが指摘する。
+
 ## まとめ
 
 「文言は UI 側で管理すべき」は、「ドメインは文言を持たず、UI が既知のコードを文言化する。ただしサーバー文言はフォールバックとして受け取る」と条件を付けると、一次資料と OSS の実態に一致する。

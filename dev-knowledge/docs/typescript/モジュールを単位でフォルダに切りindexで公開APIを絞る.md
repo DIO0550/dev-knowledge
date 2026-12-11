@@ -53,6 +53,38 @@ tags: [typescript, project-structure, folder-convention, barrel, public-api, col
 
 とするのが、可読性の利点を取りつつ barrel の弊害（循環・遅さ）を避けるバランスになる。
 
+たとえば送料の計算だけを公開する。次の各コメントはファイルの位置を表す。
+
+```ts
+// shipping/freeShipping.ts
+export function qualifiesForFreeShipping(subtotalYen: number): boolean {
+  return subtotalYen >= 5_000;
+}
+```
+
+```ts
+// shipping/fee.ts
+import { qualifiesForFreeShipping } from './freeShipping';
+
+export function shippingFee(subtotalYen: number): number {
+  return qualifiesForFreeShipping(subtotalYen) ? 0 : 500;
+}
+```
+
+```ts
+// shipping/index.ts
+export { shippingFee } from './fee';
+```
+
+```ts
+// checkout.ts
+import { shippingFee } from './shipping';
+
+const fee = shippingFee(4_000); // 500 円
+```
+
+`fee.ts` は内部の判定を直接 import し、購入画面は `shipping/index.ts` が公開した計算だけを使う。`index.ts` から判定関数を import しようとすると型エラーになる。内部ファイルのパスを直接指定する import まで制限するには、別途 lint などで境界を検査する。
+
 ## 原則 3：テストはコードの隣に置く（colocation）
 
 `__tests__/` を対象コードと同じフォルダに置く（colocation）のは、モダンな JS/TS では一般的なプラクティスとして定着している。
