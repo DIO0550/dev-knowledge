@@ -8,6 +8,8 @@ tags: [java, spring-boot, jpa, ddd, hexagonal-architecture, architecture]
 - 概念としては別物である。DDD のエンティティは「同一性で追跡される業務上の存在」、JPA の `@Entity` は「テーブルへのマッピング単位」で、問いも責務も違う。
 - 「分けるのが主流か」は界隈で答えが変わる。DDD／クリーンアーキテクチャを明示的に採る現場、特に日本の書籍・テックブログと jOOQ・MyBatis・Exposed を使う構成では分離が標準である。一方、Spring ＋ JPA のエコシステム全体（公式サンプル・JHipster・Spring Data リードの提案）と .NET の代表的なクリーンアーキテクチャテンプレートは単一モデルが標準である。
 - 「DB は外部の詳細」（Uncle Bob）という立場は正しいが、そこから直接導かれるのは「ドメインが DB を知らないこと」であって「クラスを二重にすること」ではない。マッピングを外に出せる技術（EF Core の Fluent API、jMolecules）では単一モデルでもこれを満たせる。
+- 登録日時・更新日時のような監査カラムは「行がいつ書き換わったか」という永続化のメタデータで、ドメイン知識ではない。注文日時や申込日のように業務上の意味を持つ日時とは別物として扱う。
+- 「境界で外部の表現を内部ドメインに変換する」はポート＆アダプタの考え方そのもので、DDD／ヘキサゴナルの文献では標準である。ただし自前の DB との変換はリポジトリ（アダプタ）の仕事で、Evans の腐敗防止層（ACL）は他システム・他コンテキストのモデルを訳すためのものなので区別する。
 - Java ＋ JPA ではアノテーションがドメインのソースに入るため、クリーンアーキテクチャを厳密に守るなら分離か jMolecules を選ぶことになる。分離のコスト（集約ごとのマッパー、変更追跡の自前化）を払う価値があるかで決める。
 
 ## 背景・射程
@@ -107,6 +109,36 @@ DDD の値オブジェクトが JPA では `@Embeddable` になったり、1 つ
 
 逆に JPA で分離すると、ORM が肩代わりしていたもの（関連の差分反映、変更追跡、`@Version` による楽観ロック、ドメインイベントの発行タイミング）をマッパー側で扱う必要がある。Khorikov や Rentea が問題にするのはこの部分で、jOOQ や Spring Data JDBC のように最初から変更追跡を持たない技術では、このコストは小さくなる。
 
+### 監査カラムはドメイン知識ではない
+
+登録日時・更新日時・作成者・更新者（`created_at` / `updated_at` / `created_by` / `updated_by`）は、ほぼすべてのテーブルに機械的に付く「行の変更履歴」である。業務の言葉（ユビキタス言語）にも不変条件にも現れないので、ドメイン知識ではないと言ってよい。
+
+- Spring Data の Auditing は `@CreatedDate` / `@LastModifiedDate` / `@CreatedBy` / `@LastModifiedBy` をエンティティに付け、JPA では `AuditingEntityListener` が保存時に値を埋める。リファレンスは監査情報を埋め込み型（`AuditMetadata` のようなクラス）に切り出す書き方も示している。
+- JHipster はこれを `@MappedSuperclass` ＋ `@EntityListeners(AuditingEntityListener.class)` の `AbstractAuditingEntity` にまとめ、`domain` パッケージの `User` などが継承している。単一モデルでは、こうして永続化の都合が継承階層ごとドメインに入る。
+- ORM が保存時に値を入れる方式では、保存前のオブジェクトは日時が `null` の状態で存在する。松岡『ドメイン駆動設計 サンプルコード&FAQ』の読書メモでも、これが「正しいインスタンスしか存在させない」原則に反する点として挙げられている。
+
+一方、次のような日時は業務上の意味を持つので、ドメインのフィールドとして明示的に持つ。
+
+| 種類 | 例 | 誰が値を決めるか |
+| --- | --- | --- |
+| 監査カラム | `created_at`・`updated_at`・`created_by` | ORM・DB（`DEFAULT CURRENT_TIMESTAMP`・トリガー）・Auditing |
+| 業務上の日時 | 注文日時・申込日・承認日時・有効期限 | ドメインのメソッド（`Clock` を受け取って設定する） |
+
+「たまたま `created_at` と注文日時が同じ値になる」ことはあるが、意味が違うので兼用しない。兼用すると、データ移行や再登録で `created_at` が変わったときに業務上の日付まで変わってしまう。
+
+監査カラムの置き場所は方式ごとに次のようになる。
+
+- 分離モデル：監査カラムは永続化側（`OrderJpaEntity` や jOOQ のレコード）にだけ置き、ドメインには出さない。最も素直である。
+- 単一モデル：エンティティにマッピングしない（DB のデフォルト値やトリガーに任せる）か、埋め込み型に切り出して業務メソッドから触らないようにする。`@MappedSuperclass` の基底クラスで全エンティティに継承させると、ドメインの型階層が永続化の都合で決まる点に注意する。
+
+### 境界での変換（ポート＆アダプタと ACL）
+
+- Cockburn のヘキサゴナルアーキテクチャでは、DB はアプリの外側にあり、アダプタが DB API との結合を抱える。2025 年の講演資料でも、ドメインのコードはドメインの概念だけでサービスを要求せよ、アダプタは外側に置け、としている。外部の表現を境界で変換して内部に入れる、という考え方はここから来ている。
+- Evans の DDD Reference の Repository は「データストアへの挿入・削除と、保存・問い合わせの技術をカプセル化し、組み立て済みのオブジェクトを返す」役割である。自前の DB との変換はリポジトリ（＝出力ポートの実装アダプタ）の中で行う。
+- 腐敗防止層（Anticorruption Layer）は、上流の別システム・別コンテキストのモデルが自分のモデルを汚さないように、相手のインターフェースを使って双方向に翻訳する隔離層である。対象は「他人のモデル」で、自分のコンテキストが所有する DB スキーマとの変換に ACL という名前は使わない。外部 API・レガシー DB・他チームのスキーマを読む場合が ACL の出番である。
+
+つまり「境界で変換して内部ドメインにする」はヘキサゴナル／DDD の文献上は標準の考え方である。ただし変換をどこで物理的に行うかは前述のとおり永続化技術で変わり、JPA の単一モデルでは ORM 自身がアダプタ（Data Mapper）としてその変換を担っている、と見ることもできる。
+
 ## 指針
 
 - 「概念として別物」「DB は外部の詳細」という認識はどちらも正しい。そのうえで、クラスを分けるかは永続化技術と流派で決める。
@@ -118,6 +150,8 @@ DDD の値オブジェクトが JPA では `@Embeddable` になったり、1 つ
   - 不変条件を守るために不変オブジェクトや `final` を使いたいが、JPA の制約とぶつかる。
   - 既存スキーマや正規化の都合で、テーブルの形とドメインの形が大きくずれる。
   - スキーマを別チームや他システムが握っていて、ドメインと別々に変わる。
+- 監査カラムはどの方式でもドメインの業務メソッドから触らせない。業務上の日時が必要なら、監査カラムとは別のフィールドとしてドメインに持たせる。
+- 外部 API や他チームのスキーマなど「他人のモデル」を読むときは、方式を問わず ACL として変換層を置く。
 - DB を「単なるファイル」とまで扱うと、制約・インデックス・集計クエリといった DB の強みを使いにくくなる。書き込みは集約単位でリポジトリを通し、読み取り（一覧・検索）は DB に直接クエリして DTO を返す、という CQRS 寄りの分け方と組み合わせると、分離のコストを書き込み側だけに抑えられる。
 - どちらを選んでも、依存の向きはテストで固定する。
 
@@ -144,6 +178,9 @@ DB エンティティとドメインモデルは概念上は別物で、「DB �
 
 - [Robert C. Martin『Clean Architecture』30 章 The Database Is a Detail（O'Reilly）](https://www.oreilly.com/library/view/clean-architecture-a/9780134494272/ch30.xhtml)
 - [Tom Hombergs『Get Your Hands Dirty on Clean Architecture』第 2 版 When to use which mapping strategy（Packt）](https://packt-plus-non-live.prod.packtpub.com/en-cz/product/get-your-hands-dirty-on-clean-architecture-9781805128373/chapter/chapter-9-mapping-between-boundaries-9/section/when-to-use-which-mapping-strategy-ch09lvl1sec65)
+- [Eric Evans「Domain-Driven Design Reference」（2015-03）](https://domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf)
+- [Alistair Cockburn「Hexagonal Architecture」講演資料（2025-11）](https://alistaircockburn.com/Talk%202025-11%20Hexagonal.pdf)
+- [Spring Data Commons リファレンス Auditing（ソース）](https://github.com/spring-projects/spring-data-commons/blob/main/src/main/antora/modules/ROOT/pages/auditing.adoc)
 - [Eric Evans『Domain-Driven Design』6 章の要約（Fuel Your Dev）](https://www.fuelyour.dev/2020/06/domain-driven-design-chapter-6-summary.html)
 - [Should domain objects be free of JPA annotations?（dddsample-core Discussion #82）](https://github.com/citerus/dddsample-core/discussions/82)
 - [Vaughn Vernon「Modeling Aggregates with DDD and Entity Framework」（2014-10）](https://www.goodreads.com/author_blog_posts/15187783-modeling-aggregates-with-ddd-and-entity-framework)
