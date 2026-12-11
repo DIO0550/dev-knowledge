@@ -93,6 +93,17 @@ DDD の値オブジェクトが JPA では `@Embeddable` になったり、1 つ
 - Java ＋ JPA では、フレームワーク側（公式・JHipster・Spring Data リード）は単一モデル、ヘキサゴナルの教材（buckpal）は分離、と立場で分かれる。
 - SQL 寄りの永続化（Spring Data JDBC・jOOQ・生 SQL）を使う DDD 実装は分離になる。
 
+### Spring 界隈の現状
+
+Spring に絞ると、「分離がまだ広まっていない」というより、Spring 本体側は分離とは別の解に進んでいる。
+
+- Spring Data・Spring Modulith のチームは、ドメインから永続化の都合を消す手段として「クラスを二重にする」ではなく jMolecules を推している。Spring Modulith の公式サンプル（spring-modulith-examples の full・kafka・outbox）は、jMolecules の `AggregateRoot` を実装した `Order` を Spring Data JPA でそのまま永続化している。2025 年の Drotbohm の登壇でも「永続化層に別モデルを置かない」ことを利点に挙げている。
+- Spring Data JDBC は DDD の集約を前提に設計されている。リファレンスは、集約ルートごとに 1 つのリポジトリ、ルートから到達できるエンティティは集約の一部、という前提を置いている。遅延ロードがなく、コンストラクタ経由の不変オブジェクトも扱えるため、JPA より素直にドメインクラスを直接マッピングできる。
+- 分離はヘキサゴナル／クリーンアーキテクチャの教材（buckpal とその書籍）や、それに倣った実務記事で採られている。Spring 本体の公式ドキュメント・サンプルで分離を標準として示しているものは見当たらない。
+- 日本の Spring 現場では、JPA を避けて MyBatis・jOOQ・Doma を選ぶ例が多く、その結果として分離になっている。JJUG CCC 2023 Fall の DDD 事例は、JPA ではテーブルに合わせたクラスや `@AttributeOverride` でインフラの知識がドメインに露出するとして、JPA と比較したうえで MyBatis を採用している。
+
+まとめると、Spring ＋ JPA で分離するのは公式の流れとは別の選択で、Spring 側の公式の答えは「jMolecules で JPA をソースから消す」か「Spring Data JDBC で集約を直接永続化する」である。一方、日本の DDD 実践では永続化技術ごと JPA を外す選択が多く、分離が標準になりやすい。
+
 ### 3 つの実装方式
 
 | 方式 | 中身 | 得るもの | 払うもの |
@@ -190,6 +201,8 @@ DB エンティティとドメインモデルは概念上は別物で、「DB �
 - [Vladimir Khorikov「Having the domain model separated from the persistence model」（2016-04-05）](https://enterprisecraftsmanship.com/posts/having-the-domain-model-separate-from-the-persistence-model/)
 - [Victor Rentea「Overengineering in Onion/Hexagonal Architectures」（2023-01-08）](https://victorrentea.ro/blog/overengineering-in-onion-hexagonal-architectures/)
 - [Oliver Drotbohm「Implementing DDD made easy with Spring and jMolecules」（JUG Bern, 2025-09-03）](https://www.jug.ch/events/slides/250903_Implementing-DDD-made-easy-with-Spring-and-jMolecules.pdf)
+- [spring-projects/spring-modulith（spring-modulith-examples）](https://github.com/spring-projects/spring-modulith/tree/main/spring-modulith-examples)
+- [JJUG CCC 2023 Fall「クライアントワークでドメイン駆動設計を活用してみてた」（Docswell）](https://www.docswell.com/s/Simplex/Z986EW-2023-11-14-121940)
 - [nrslib/itddd（『ドメイン駆動設計入門』サンプル）](https://github.com/nrslib/itddd)
 - [『ドメイン駆動設計 サンプルコード&FAQ』読書メモ（knmts.com）](https://knmts.com/259/)
 - [DDD を実践するための手引き（リポジトリパターン編）（Zenn）](https://zenn.dev/kohii/articles/e4f325ed011db8)
