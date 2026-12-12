@@ -1,0 +1,7 @@
+{
+  "label": "JVM",
+  "link": {
+    "type": "generated-index",
+    "description": "JVM のメモリ・GC・起動オプションなど実行環境に関する知見。"
+  }
+}
