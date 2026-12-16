@@ -1,5 +1,6 @@
 ---
 title: CDK の環境ごとの設定は型付きの設定オブジェクトにして bin から props で渡す
+sidebar_label: 環境設定を型付き props で渡す
 tags: [aws-cdk, typescript, configuration, environment, project-structure]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: Rustで複数のstructに共通するフィールドを共有する — 合成＋アクセサtrait、Derefで継承を模倣しない
+title: 複数 struct の共通フィールドは合成＋アクセサ trait で共有し Deref を避ける
+sidebar_label: 共通フィールドの合成とアクセサ
 tags: [rust, struct, composition, inheritance, trait, deref, anti-pattern, type-design]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: 古典学派でのReact API呼び出しhooksテスト戦略（モック境界とテストケース数）
+sidebar_label: 古典派の API hooks テスト戦略
 tags: [react, testing, hooks, classicist-testing, msw, tanstack-query, equivalence-partitioning, unit-testing]
 ---
 

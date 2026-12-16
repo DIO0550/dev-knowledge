@@ -1,5 +1,6 @@
 ---
-title: useEffect / event handler でのフェッチ防御に ref を使わない — render rule と escape hatch から導く
+title: Effect やハンドラでのフェッチ防御に ref を使わない
+sidebar_label: フェッチ防御に ref を使わない
 tags: [react, use-effect, use-ref, use-state, data-fetching, anti-pattern, strict-mode, escape-hatch, abort-controller, race-condition, react-query, swr, event-handler, custom-hooks]
 ---
 

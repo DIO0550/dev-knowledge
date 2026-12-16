@@ -1,5 +1,6 @@
 ---
-title: Storybook の Controls は argTypes と include・fn で触って意味のある項目だけにする
+title: Storybook の Controls は argTypes と fn で意味ある項目に絞る
+sidebar_label: Controls と argTypes の絞り込み
 tags: [storybook, controls, arg-types, actions]
 ---
 

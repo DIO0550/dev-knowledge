@@ -1,5 +1,6 @@
 ---
-title: ドメインオブジェクトに .render() / .Panel を持たせない — 描画はコンポーネント側で分岐する
+title: ドメインに .render() や .Panel を持たせずコンポーネント側で描画分岐する
+sidebar_label: ドメインに描画メソッドを持たせない
 tags: [react, rendering, component-pattern, separation-of-concerns, reconciliation, domain-design]
 ---
 

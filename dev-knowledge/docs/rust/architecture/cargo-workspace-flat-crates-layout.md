@@ -1,5 +1,6 @@
 ---
-title: Cargo workspace は crates 配下にフラットに並べ、ルートを virtual manifest にする
+title: Cargo workspace は crates 配下にフラット配置し virtual manifest 化
+sidebar_label: Cargo workspace の配置構成
 tags: [rust, cargo-workspace, project-structure, cargo]
 ---
 

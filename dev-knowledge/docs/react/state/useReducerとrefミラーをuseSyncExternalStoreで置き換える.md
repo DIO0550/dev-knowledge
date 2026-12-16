@@ -1,5 +1,6 @@
 ---
-title: useReducer + useRef ミラーを useSyncExternalStore で置き換える
+title: useReducer と ref ミラーを useSyncExternalStore に置き換える
+sidebar_label: useSyncExternalStore での置換
 tags: [react, use-sync-external-store, state-management, external-store, async, use-reducer, use-ref]
 ---
 

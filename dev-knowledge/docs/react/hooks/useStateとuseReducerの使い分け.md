@@ -1,5 +1,6 @@
 ---
 title: useState と useReducer の使い分け
+sidebar_label: useState と useReducer
 tags: [react, hooks, use-state, use-reducer, reducer, dispatch, state, design]
 ---
 

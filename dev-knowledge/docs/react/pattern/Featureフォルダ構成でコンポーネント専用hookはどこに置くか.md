@@ -1,5 +1,6 @@
 ---
 title: Featureフォルダ構成でコンポーネント専用hookはどこに置くか
+sidebar_label: 専用 hook の配置場所
 tags: [react, hooks, folder-structure, colocation, feature-based-architecture, bulletproof-react, feature-sliced-design]
 ---
 

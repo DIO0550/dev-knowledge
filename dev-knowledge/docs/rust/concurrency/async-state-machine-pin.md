@@ -1,5 +1,6 @@
 ---
 title: async fn のステートマシン変換と Pin が必要になる理由
+sidebar_label: async fn の状態機械と Pin
 tags: [rust, async, await, state-machine, pin, self-referential, unpin]
 ---
 

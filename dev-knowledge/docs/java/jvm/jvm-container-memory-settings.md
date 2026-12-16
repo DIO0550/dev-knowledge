@@ -1,5 +1,6 @@
 ---
-title: コンテナの JVM は何も指定しないとヒープがメモリ上限の 25% になるので、比率か Buildpacks の計算機で決める
+title: コンテナの JVM ヒープは既定 25% のため比率指定か Buildpacks 計算機で決める
+sidebar_label: コンテナ環境の JVM メモリ設定
 tags: [java, jvm, memory, gc, docker, kubernetes]
 ---
 

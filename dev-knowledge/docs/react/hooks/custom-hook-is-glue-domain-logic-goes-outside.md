@@ -1,5 +1,6 @@
 ---
 title: カスタムフックは React への接着を担いドメインの計算は外の関数や store に置く
+sidebar_label: カスタムフックの責務と接着役
 tags: [react, custom-hooks, domain-modeling, functional-core-imperative-shell, architecture, testing]
 ---
 

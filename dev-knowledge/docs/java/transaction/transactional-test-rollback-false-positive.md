@@ -1,5 +1,6 @@
 ---
 title: Spring のテストを Transactional でロールバックすると本番で起きる失敗を見逃す
+sidebar_label: テストのロールバックによる見逃し
 tags: [java, spring-boot, testing, transaction, jpa, integration-testing]
 ---
 

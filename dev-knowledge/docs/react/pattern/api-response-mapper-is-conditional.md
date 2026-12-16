@@ -1,5 +1,6 @@
 ---
 title: React で mapper 層を置くかはフロントにドメイン層を持つかで決まる
+sidebar_label: mapper 層を置く判断基準
 tags: [react, frontend-architecture, mapper, api-design, tanstack-query, ddd]
 ---
 

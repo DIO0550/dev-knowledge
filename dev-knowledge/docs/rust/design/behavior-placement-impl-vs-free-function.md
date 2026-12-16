@@ -1,5 +1,6 @@
 ---
-title: Rustの振る舞い配置 — 基本は impl ベース、ただしメモリ(借用)の事情で free 関数を選ぶ場合がある
+title: Rust の振る舞いは impl が基本だが借用の事情で自由関数を選ぶ場合がある
+sidebar_label: "振る舞い配置: impl vs 自由関数"
 tags: [rust, design, ddd, impl, associated-function, free-function, borrow-checker, ownership, deref-coercion, ffi]
 ---
 

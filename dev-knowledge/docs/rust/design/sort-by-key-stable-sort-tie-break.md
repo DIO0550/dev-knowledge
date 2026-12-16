@@ -1,5 +1,6 @@
 ---
 title: sort_by_key は stable sort だが同値の tie-break は明示すべき
+sidebar_label: sort_by_key と同値の tie-break
 tags: [rust, sort, stable-sort, tie-break, determinism]
 ---
 

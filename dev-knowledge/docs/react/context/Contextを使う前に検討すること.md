@@ -1,5 +1,6 @@
 ---
 title: Context を使う前に検討すること（コンポジション優先）
+sidebar_label: Context 前のコンポジション検討
 tags: [react, context, use-context, composition, state, design, performance]
 ---
 

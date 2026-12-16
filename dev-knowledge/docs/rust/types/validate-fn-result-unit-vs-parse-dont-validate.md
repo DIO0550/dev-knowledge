@@ -1,5 +1,6 @@
 ---
-title: Rust の validate 関数は Result<(), E> でいいのか（parse, don't validate）
+title: Rust の検証は Result<(), E> より parse, don't validate を優先する
+sidebar_label: parse, don't validate の実践
 tags: [rust, error-handling, api-design, validation, newtype, parse-dont-validate, type-driven-design, try-from, clippy]
 ---
 

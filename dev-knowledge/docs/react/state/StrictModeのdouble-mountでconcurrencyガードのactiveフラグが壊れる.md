@@ -1,5 +1,6 @@
 ---
-title: StrictMode の dev double-mount で concurrency ガードの active フラグが壊れる
+title: StrictMode の二重マウントで concurrency ガードのフラグが壊れる
+sidebar_label: StrictMode と active フラグの罠
 tags: [react, strict-mode, concurrency, cleanup, double-mount]
 ---
 

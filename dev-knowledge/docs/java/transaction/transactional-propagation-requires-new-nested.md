@@ -1,5 +1,6 @@
 ---
-title: Propagation は REQUIRED のまま使い、REQUIRES_NEW と NESTED は理由があるときだけ使う
+title: Propagation は REQUIRED 基本で REQUIRES_NEW 等は限定的に使う
+sidebar_label: Propagation の使い分け
 tags: [java, spring-boot, transaction, propagation, isolation, connection-pool]
 ---
 

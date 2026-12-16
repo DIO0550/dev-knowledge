@@ -1,5 +1,6 @@
 ---
 title: Rust で mutable な変数の影響範囲をブロックスコープで狭めるのは正しいか
+sidebar_label: ブロックスコープでの mut 範囲縮小
 tags: [rust, ownership, mutability, mut, scope, block-expression, drop, nesting, borrow-checker, nll, shadowing, clippy, builder, pdf-writer, idiom]
 ---
 

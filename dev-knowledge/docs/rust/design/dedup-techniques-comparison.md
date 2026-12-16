@@ -1,5 +1,6 @@
 ---
-title: Rustで重複コードを消す手段の比較と使い分け（関数/ジェネリクス/トレイト/マクロ/const fn/build.rs）
+title: Rust で重複コードを消す手段の比較と使い分け（関数〜マクロ・build.rs）
+sidebar_label: 重複コード削減の手段比較
 tags: [rust, generics, trait, macro, declarative-macro, proc-macro, const-fn, build-script, metaprogramming, dry, code-generation]
 ---
 

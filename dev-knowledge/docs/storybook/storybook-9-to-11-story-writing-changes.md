@@ -1,5 +1,6 @@
 ---
 title: Storybook 9 から 11 で Story の書き方に効く変更点
+sidebar_label: Storybook 9 → 11 の書き方変更
 tags: [storybook, migration, csf, breaking-changes]
 ---
 

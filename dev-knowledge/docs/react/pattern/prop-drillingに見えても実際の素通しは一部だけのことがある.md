@@ -1,5 +1,6 @@
 ---
 title: prop-drilling に見えても実際の素通しは一部だけのことがある
+sidebar_label: 見せかけの prop-drilling
 tags: [react, prop-drilling, dnd, code-analysis, refactoring]
 ---
 

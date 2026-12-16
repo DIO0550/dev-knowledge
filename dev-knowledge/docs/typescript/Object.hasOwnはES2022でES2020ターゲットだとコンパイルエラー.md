@@ -1,5 +1,6 @@
 ---
 title: Object.hasOwn() は ES2022 — ES2020 ターゲットだとコンパイルエラー
+sidebar_label: Object.hasOwn と ES2020
 tags: [typescript, javascript, es2020, es2022, object-hasown, compatibility]
 ---
 
