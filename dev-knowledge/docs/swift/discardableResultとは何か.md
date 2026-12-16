@@ -1,5 +1,6 @@
 ---
 title: "@discardableResult とは何か"
+sidebar_label: "@discardableResult の役割"
 tags: [swift, attribute, discardable-result, api-design, compiler-warning, fluent-interface]
 ---
 

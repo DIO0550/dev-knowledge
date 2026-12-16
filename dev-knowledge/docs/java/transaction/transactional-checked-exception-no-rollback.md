@@ -1,5 +1,6 @@
 ---
 title: Spring のトランザクションはチェック例外ではロールバックされない
+sidebar_label: チェック例外とロールバック
 tags: [java, spring-boot, transaction, exception-handling, rollback]
 ---
 

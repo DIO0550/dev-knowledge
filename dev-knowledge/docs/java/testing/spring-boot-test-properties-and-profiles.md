@@ -1,5 +1,6 @@
 ---
-title: Spring Boot のテスト用設定は application-test.yml を 1 つの test プロファイルで足しテスト用の application.yml は置かない
+title: Spring Boot のテスト設定は application-test.yml に寄せる
+sidebar_label: テスト設定と test プロファイル
 tags: [java, spring-boot, testing, profiles, testcontainers, context-cache]
 ---
 

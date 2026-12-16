@@ -1,5 +1,6 @@
 ---
 title: state を set する操作が失敗しうるとき、結果をどう扱うか
+sidebar_label: 失敗しうる state 更新の結果扱い
 tags: [react, hooks, state, set-state, cqs, custom-hooks, error-handling, design]
 ---
 

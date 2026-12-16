@@ -1,5 +1,6 @@
 ---
 title: Rust の type は新しい型ではなく「別名」 — 型エイリアスの正体と使う場面・使わない場面
+sidebar_label: type エイリアスの正体と使いどころ
 tags: [rust, type, type-alias, newtype, result-alias, type-complexity, clippy, type-alias-bounds, generics, type-system, api-design]
 ---
 

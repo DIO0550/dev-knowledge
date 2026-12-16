@@ -1,5 +1,6 @@
 ---
-title: モノレポで CDK を使うときはインフラを 1 パッケージにまとめ Lambda のロックファイルを明示する
+title: モノレポの CDK はインフラを 1 パッケージにまとめ Lambda ロックを明示する
+sidebar_label: モノレポでのインフラ構成
 tags: [aws-cdk, typescript, monorepo, pnpm, project-structure, lambda]
 ---
 

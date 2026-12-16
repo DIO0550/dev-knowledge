@@ -1,5 +1,6 @@
 ---
-title: axum の State にリポジトリを持たせるときはジェネリクスを基本にし、dyn が要るなら async-trait を使う
+title: axum State のリポジトリはジェネリクス基本、dyn なら async-trait
+sidebar_label: axum State のリポジトリ注入
 tags: [rust, axum, async, dyn-trait, generics, dependency-injection]
 ---
 

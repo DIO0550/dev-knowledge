@@ -1,0 +1,7 @@
+{
+  "label": "Types",
+  "link": {
+    "type": "generated-index",
+    "description": "Rust の型設計・trait・enum・newtype・変換境界に関する知見。"
+  }
+}

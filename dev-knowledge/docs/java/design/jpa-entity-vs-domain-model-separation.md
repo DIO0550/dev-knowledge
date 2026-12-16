@@ -1,5 +1,6 @@
 ---
 title: DB エンティティとドメインモデルを分けるのが主流かは永続化技術と流派で変わる
+sidebar_label: DB エンティティとドメインの分離
 tags: [java, spring-boot, jpa, ddd, hexagonal-architecture, architecture]
 ---
 

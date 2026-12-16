@@ -1,5 +1,6 @@
 ---
-title: TanStack Router は Register とルートツリーの型推論で Link と search params を型安全にする
+title: TanStack Router は Register による型推論で遷移とクエリを型安全にする
+sidebar_label: Router の型安全ルーティング
 tags: [react, typescript, tanstack-router, routing, validation]
 ---
 

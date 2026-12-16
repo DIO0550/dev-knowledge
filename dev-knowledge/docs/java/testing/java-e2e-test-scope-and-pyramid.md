@@ -1,5 +1,6 @@
 ---
 title: Java の E2E テストは API レベルの黒箱テストを主役にしブラウザ E2E は少数に絞る
+sidebar_label: E2E の主役は API 黒箱テスト
 tags: [java, spring-boot, testing, e2e-testing, test-pyramid, integration-testing]
 ---
 

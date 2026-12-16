@@ -1,5 +1,6 @@
 ---
-title: mutation 後のキャッシュ更新は invalidate を基本にし、楽観的更新は表示箇所の数で方式を選ぶ
+title: mutation 後は invalidate を基本にし楽観的更新は表示箇所数で選ぶ
+sidebar_label: mutation 後の更新と楽観的更新
 tags: [react, tanstack-query, optimistic-update, cache, race-condition]
 ---
 

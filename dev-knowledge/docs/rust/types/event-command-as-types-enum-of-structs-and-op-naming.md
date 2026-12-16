@@ -1,5 +1,6 @@
 ---
-title: Rust でイベント・命令を型にするのは一般的か — enum of structs パターンと Op という語彙
+title: Rust でイベント・命令を型にする enum of structs パターンと Op 命名
+sidebar_label: イベント・命令の型化と Op 命名
 tags: [rust, naming, enum, struct, event, command, message, design-pattern, actor, json-patch, api-design]
 ---
 

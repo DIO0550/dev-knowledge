@@ -1,5 +1,6 @@
 ---
 title: 大きいデザインシステムはドキュメント用 Story と VRT・テスト用 Story を分けている
+sidebar_label: ドキュメント用とテスト用 Story 分離
 tags: [storybook, story-design, visual-regression, design-system]
 ---
 

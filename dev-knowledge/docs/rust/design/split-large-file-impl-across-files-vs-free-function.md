@@ -1,5 +1,6 @@
 ---
 title: Rust で肥大化した struct 処理を分割するとき、impl と自由関数のどちらを選ぶか
+sidebar_label: "肥大 struct 分割: impl vs 自由関数"
 tags: [rust, architecture, idiom, impl, free-function, code-organization, api-design]
 ---
 

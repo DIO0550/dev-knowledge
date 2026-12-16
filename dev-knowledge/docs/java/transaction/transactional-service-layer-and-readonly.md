@@ -1,5 +1,6 @@
 ---
-title: Transactional はサービス層の具象クラスに付け、読み取り専用の処理には readOnly を付ける
+title: Transactional はサービス層の具象クラスに付け参照処理には readOnly を付ける
+sidebar_label: 付与位置と readOnly の原則
 tags: [java, spring-boot, transaction, service-layer, jpa]
 ---
 

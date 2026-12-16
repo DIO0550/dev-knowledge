@@ -1,5 +1,6 @@
 ---
-title: Future::poll の契約 ― Pending を返すときに Waker を登録する暗黙のルール
+title: Future::poll で Pending を返すときは Waker を登録する契約がある
+sidebar_label: Future::poll と Waker の契約
 tags: [rust, async, future, poll, waker, tokio]
 ---
 

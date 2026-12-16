@@ -1,5 +1,6 @@
 ---
 title: useContext で Provider 外アクセス時に throw するパターン
+sidebar_label: Provider 外アクセス時の throw
 tags: [react, hooks, context, use-context, typescript, design]
 ---
 

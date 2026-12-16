@@ -1,5 +1,6 @@
 ---
-title: Vitest が .claude/worktrees 配下を拾って偽テスト失敗するのを --exclude で防ぐ
+title: Vitest が .claude/worktrees を拾う偽失敗を --exclude で防ぐ
+sidebar_label: worktrees の --exclude
 tags: [vitest, testing, worktree, exclude, ci-cd]
 ---
 

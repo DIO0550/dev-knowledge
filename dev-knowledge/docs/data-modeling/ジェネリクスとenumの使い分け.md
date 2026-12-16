@@ -1,5 +1,6 @@
 ---
 title: ジェネリクスとenumの使い分け — 判断軸は「型が似ている」ではなく「誰が型を決めるか」
+sidebar_label: ジェネリクスと enum の使い分け
 tags: [rust, typescript, generics, enum, discriminated-union, type-design, polymorphism, expression-problem, api-design]
 ---
 

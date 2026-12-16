@@ -1,5 +1,6 @@
 ---
-title: TypeScript で注入なしに I/O を分離する：domains / lib / service の3層とモジュール境界
+title: 注入なしに I/O を分離する domains / lib / service の 3 層構成
+sidebar_label: 注入なし I/O 分離の 3 層構成
 tags: [typescript, architecture, functional-core-imperative-shell, hexagonal-architecture, companion-object, dependency-injection, module-mocking, vitest, testing, layering]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: Provider を return で描画する側は useContext できない — hoist で中間コンポーネントを消す
+title: Provider を描画する側は useContext できないため hoist で解決する
+sidebar_label: Provider 描画側と hoist 解決
 tags: [react, context, provider, architecture, use-context]
 ---
 

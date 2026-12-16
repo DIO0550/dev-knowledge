@@ -1,5 +1,6 @@
 ---
-title: Rust で親子グラフを表すなら index ベース arena が基本 — Rc/RefCell を避ける理由
+title: Rust の親子グラフは Rc/RefCell を避け index ベース arena を基本にする
+sidebar_label: 親子グラフと index ベース arena
 tags: [rust, graph, tree, arena, index, newtype, rc, refcell, weak, hashmap, btreemap, sort, dfs, stack-overflow, data-structure]
 ---
 

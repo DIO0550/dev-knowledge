@@ -1,5 +1,6 @@
 ---
-title: Java の E2E を CI で速く安定させるにはコンテキストとコンテナを使い回し flaky を可視化して再実行する
+title: Java の CI E2E はコンテキストとコンテナを使い回し flaky を可視化する
+sidebar_label: CI での E2E 高速化と flaky 対策
 tags: [java, spring-boot, e2e-testing, ci-cd, flaky-tests, testcontainers]
 ---
 

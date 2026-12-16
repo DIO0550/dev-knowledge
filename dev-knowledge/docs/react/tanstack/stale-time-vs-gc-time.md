@@ -1,5 +1,6 @@
 ---
 title: staleTime は再取得の要否を決め gcTime は未使用キャッシュの寿命を決める
+sidebar_label: staleTime と gcTime の違い
 tags: [react, tanstack-query, cache, performance]
 ---
 

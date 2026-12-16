@@ -1,5 +1,6 @@
 ---
-title: 構造体フィールドに &'a str を持つとライフタイムが感染する — clone ではなく所有させる
+title: 構造体に &'a str を持つとライフタイムが感染するため所有させる
+sidebar_label: 構造体 &'a str とライフタイム感染
 tags: [rust, lifetime, struct, str, string, cow, arc, zero-copy, api-design, caller-control, self-referential]
 ---
 

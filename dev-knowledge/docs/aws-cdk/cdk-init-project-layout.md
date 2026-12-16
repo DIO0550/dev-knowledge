@@ -1,5 +1,6 @@
 ---
 title: cdk init が作る bin と lib と cdk.json の役割
+sidebar_label: cdk init の構成と各ファイルの役割
 tags: [aws-cdk, typescript, project-structure, directory-structure]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: Spring Boot 4 のテストで Bean を差し替えるには @TestConfiguration で足し @MockitoBean は共通のメタアノテーションにまとめる
+title: Spring Boot 4 テストの Bean 差し替えは @TestConfiguration を基本にする
+sidebar_label: テストでの Bean 差し替え
 tags: [java, spring-boot, testing, mockito, context-cache]
 ---
 

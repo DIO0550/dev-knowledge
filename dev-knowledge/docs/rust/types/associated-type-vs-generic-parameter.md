@@ -1,5 +1,6 @@
 ---
-title: トレイト内の type は「関連型」 — ジェネリクス引数との使い分けは「1 つの型に impl が何個必要か」
+title: 関連型とジェネリクス引数は「1 型に impl が何個必要か」で使い分ける
+sidebar_label: 関連型 vs ジェネリクス引数
 tags: [rust, type, associated-type, trait, generics, iterator, gat, operator-overloading, api-design, type-system]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: Spring Boot のフォルダ構造は 8 つのパターンに分かれ、主流は業務で切ってから内側を分ける形
+title: Spring Boot のパッケージ構成は業務で切って内側を分ける形が主流
+sidebar_label: パッケージ構成の 8 パターン
 tags: [java, spring-boot, project-structure, architecture, spring-modulith, hexagonal-architecture]
 ---
 

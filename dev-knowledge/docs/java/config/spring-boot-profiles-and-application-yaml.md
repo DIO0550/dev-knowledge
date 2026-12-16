@@ -1,5 +1,6 @@
 ---
-title: Spring Boot のプロファイルは環境の違いだけに使い値の差し替えは環境変数とシークレットのマウントで外から渡す
+title: Spring Boot のプロファイルは環境差に絞り値は環境変数やシークレットで渡す
+sidebar_label: プロファイルと外部設定の渡し方
 tags: [java, spring-boot, configuration, profiles, secrets]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: ドメイン state Provider が Toast に依存するのは層の逆転 — 通知専用 Provider で分離する
+title: ドメイン Provider から Toast 依存を外し通知専用 Provider に分離する
+sidebar_label: 通知専用 Provider への分離
 tags: [react, provider, separation-of-concerns, architecture, toast]
 ---
 
