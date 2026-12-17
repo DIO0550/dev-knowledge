@@ -1,0 +1,7 @@
+{
+  "label": "Core Java",
+  "link": {
+    "type": "generated-index",
+    "description": "注文やカートを題材に、Java の言語機能と標準 API の挙動を JDK 21 で試す。"
+  }
+}
