@@ -76,6 +76,13 @@ const CategoryList: CategoryItem[] = [
     ),
   },
   {
+    title: "Cucumber",
+    to: "/docs/category/cucumber",
+    description: (
+      <>E2E テストのステップ定義の分割・状態管理・アサーションの設計。</>
+    ),
+  },
+  {
     title: "GitHub Actions",
     to: "/docs/category/github-actions",
     description: (

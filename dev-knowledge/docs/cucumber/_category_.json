@@ -1,0 +1,7 @@
+{
+  "label": "Cucumber",
+  "link": {
+    "type": "generated-index",
+    "description": "注文の再送を例に、ステップ定義の分割、シナリオの状態管理、検証の責務を公開プロジェクトの実装と比較する。"
+  }
+}
