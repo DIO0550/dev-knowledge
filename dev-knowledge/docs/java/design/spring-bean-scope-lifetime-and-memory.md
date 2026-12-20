@@ -59,6 +59,8 @@ public class CartService {
 
 singleton はアプリが止まるまで生きるので、フィールドの `Map` に入れたものは削除しない限り消えない。ユーザーが二度と来なくてもカートはヒープに残り、時間とともに増え続ける。スレッド安全の面でも、スケールアウトしたときにインスタンス間で共有されない面でも問題がある。
 
+この例で `computeIfAbsent` が同時実行から守るのはカートを取得・登録するところまでだ。続く `Cart.add` はその範囲に入らない。[ConcurrentHashMap で更新が失われる例](../core/concurrent-hash-map-atomic-merge.md)で操作の境目を確認できる。
+
 #### ✅ 2. 状態を持たない singleton ＋ データは外に置く（主流）
 
 ```java
@@ -80,6 +82,8 @@ public class CartService {
 ```
 
 Bean は依存先の参照しか持たない。`Cart` はリクエストの処理中だけヒープにあり、処理が終われば GC で回収される。データの寿命は DB や Redis の TTL が決めるので、ヒープの使用量はユーザー数に比例しない。
+
+`orElseGet` にラムダを渡すと、保存済みのカートが見つかったときには `new Cart(userId)` を実行しない。詳しくは [Optional の orElse と orElseGet で呼び出し回数を比べる例](../core/optional-or-else-get.md)を参照。
 
 #### 3. session スコープの Bean にする
 
