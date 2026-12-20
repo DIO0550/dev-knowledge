@@ -1,5 +1,6 @@
 ---
-title: Swift の caseless enum + static でまとめるのは DDD 違反か（使ってよいが多用は禁物）
+title: Swift の caseless enum + static は DDD 違反か（多用禁物）
+sidebar_label: caseless enum と DDD
 tags: [swift, enum, caseless-enum, static-method, ddd, domain-driven-design, anemic-domain-model, design, ios, testability]
 ---
 

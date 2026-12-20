@@ -1,5 +1,6 @@
 ---
 title: 文言は UI 側で持ちドメインと API は安定したコードを返す
+sidebar_label: 文言は UI、ドメインはコード
 tags: [react, i18n, error-handling, api-design, enum, design]
 ---
 

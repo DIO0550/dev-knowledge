@@ -1,5 +1,6 @@
 ---
 title: 外部依存を自前サブクレートに分離して差し替えの影響範囲を局所化する
+sidebar_label: 外部依存のサブクレート分離
 tags: [rust, cargo-workspace, dependency-management, architecture, design, boundary]
 ---
 

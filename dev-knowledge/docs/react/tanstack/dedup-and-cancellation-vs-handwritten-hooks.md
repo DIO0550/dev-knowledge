@@ -1,5 +1,6 @@
 ---
-title: 自前の fetch hooks の重複排除とキャンセルは TanStack Query ではキーごとの Query が引き受ける
+title: fetch の重複排除とキャンセルは TanStack Query のキー単位 Query に任せる
+sidebar_label: Query の重複排除とキャンセル
 tags: [react, tanstack-query, request-deduplication, abort-controller, race-condition, custom-hooks]
 ---
 

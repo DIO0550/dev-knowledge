@@ -1,5 +1,6 @@
 ---
-title: Provider の key remount で state をリセットするのは anti-pattern — in-flight 通知が消える
+title: Provider の key remount で state をリセットすると進行中通知が消える
+sidebar_label: Provider の key remount の罠
 tags: [react, context, key-remount, anti-pattern, state-management, react-router]
 ---
 

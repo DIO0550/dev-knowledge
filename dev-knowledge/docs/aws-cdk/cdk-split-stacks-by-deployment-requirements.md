@@ -1,5 +1,6 @@
 ---
 title: CDK の Stack は機能ではなくデプロイ要件で分ける
+sidebar_label: デプロイ要件での Stack 分割
 tags: [aws-cdk, typescript, architecture, stack, cloudformation]
 ---
 

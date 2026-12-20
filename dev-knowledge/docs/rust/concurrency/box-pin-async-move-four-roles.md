@@ -1,5 +1,6 @@
 ---
 title: Box::pin(async move { ... }) の4つの役割 ― なぜこの1行で済むのか
+sidebar_label: Box::pin(async move) の役割
 tags: [rust, async, pin, box, dyn-future, trait-object, plugin-architecture]
 ---
 

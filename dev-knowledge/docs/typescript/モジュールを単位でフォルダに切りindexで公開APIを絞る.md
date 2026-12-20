@@ -1,5 +1,6 @@
 ---
-title: モジュールは「単位ごとにフォルダを切り、index で公開 API を絞る」— folder-by-feature と barrel の使いどころ
+title: モジュールは機能単位フォルダと index で公開 API を絞る
+sidebar_label: 機能フォルダと index 公開 API
 tags: [typescript, project-structure, folder-convention, barrel, public-api, colocation, frontend, ddd]
 ---
 

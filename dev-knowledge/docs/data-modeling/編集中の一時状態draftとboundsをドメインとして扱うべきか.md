@@ -1,5 +1,6 @@
 ---
 title: 編集中の一時状態（draft + bounds）をドメインとして扱うべきか
+sidebar_label: 編集中の一時状態のドメイン扱い
 tags: [typescript, ddd, frontend-architecture, state-management, canvas-editor, domain-modeling, ui-state, draft]
 ---
 

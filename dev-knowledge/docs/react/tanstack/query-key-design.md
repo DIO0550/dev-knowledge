@@ -1,5 +1,6 @@
 ---
-title: queryKey は依存値をすべて含む階層配列にして queryOptions のファクトリで共有する
+title: queryKey は依存値を含む階層配列にし queryOptions で共有する
+sidebar_label: queryKey 設計と queryOptions
 tags: [react, tanstack-query, query-key, typescript, design-pattern]
 ---
 

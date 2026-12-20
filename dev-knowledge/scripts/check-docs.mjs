@@ -125,13 +125,51 @@ for (const filePath of docs) {
   const body = raw.slice(fmMatch[0].length);
 
   // title
+  const TITLE_MAX_LEN = 55;
+  const SIDEBAR_LABEL_MAX_LEN = 28;
+  const unquoteYaml = (s) => {
+    const trimmed = s.trim();
+    if (
+      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'"))
+    ) {
+      return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    }
+    return trimmed;
+  };
+
   const titleMatch = fmText.match(/^title:\s*(.+)$/m);
   if (!titleMatch) {
     addError(rel, 1, "frontmatter に title がありません");
   } else {
-    const titleVal = titleMatch[1].trim();
+    const titleVal = unquoteYaml(titleMatch[1]);
     if (titleVal.includes("`")) {
       addError(rel, 2, `title にバッククォートを含めないでください: ${titleVal}`);
+    }
+    if (titleVal.length > TITLE_MAX_LEN) {
+      addError(
+        rel,
+        2,
+        `title が長すぎます（${titleVal.length} 文字 > 上限 ${TITLE_MAX_LEN} 文字）: ${titleVal}`,
+      );
+    }
+  }
+
+  // sidebar_label
+  const sidebarLabelMatch = fmText.match(/^sidebar_label:\s*(.+)$/m);
+  if (!sidebarLabelMatch) {
+    addError(rel, 2, "frontmatter に sidebar_label がありません");
+  } else {
+    const labelVal = unquoteYaml(sidebarLabelMatch[1]);
+    if (labelVal.includes("`")) {
+      addError(rel, 3, `sidebar_label にバッククォートを含めないでください: ${labelVal}`);
+    }
+    if (labelVal.length > SIDEBAR_LABEL_MAX_LEN) {
+      addError(
+        rel,
+        3,
+        `sidebar_label が長すぎます（${labelVal.length} 文字 > 上限 ${SIDEBAR_LABEL_MAX_LEN} 文字）: ${labelVal}`,
+      );
     }
   }
 

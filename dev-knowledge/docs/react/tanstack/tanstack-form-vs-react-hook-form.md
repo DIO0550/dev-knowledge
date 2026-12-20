@@ -1,5 +1,6 @@
 ---
-title: TanStack Form と React Hook Form は型推論の深さと実績のどちらを取るかで選ぶ
+title: TanStack Form と React Hook Form は型推論の深さと実績で選ぶ
+sidebar_label: Form vs React Hook Form
 tags: [react, tanstack-form, react-hook-form, validation, typescript]
 ---
 

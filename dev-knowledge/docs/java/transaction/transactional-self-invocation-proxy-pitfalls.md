@@ -1,5 +1,6 @@
 ---
 title: 同じクラス内から呼んだ Transactional メソッドはトランザクションにならない
+sidebar_label: 同一クラス内呼び出しの罠
 tags: [java, spring-boot, transaction, spring-aop, proxy]
 ---
 

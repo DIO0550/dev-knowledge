@@ -1,5 +1,6 @@
 ---
 title: state と dispatch を別 Context に分割する
+sidebar_label: state と dispatch の分割
 tags: [react, context, use-context, use-reducer, dispatch, performance, rerender]
 ---
 

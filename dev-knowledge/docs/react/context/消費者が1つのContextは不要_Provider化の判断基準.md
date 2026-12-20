@@ -1,5 +1,6 @@
 ---
 title: 消費者が 1 つなら Context 化は不要 — Provider 化の判断基準
+sidebar_label: Provider 化の判断基準
 tags: [react, context, use-context, over-engineering, state-management, provider, composition]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: ID 型は type エイリアスか newtype か — pub type UserId = u64; で起きること
+title: ID 型は type エイリアスではなく newtype にする理由
+sidebar_label: "ID 型: alias vs newtype"
 tags: [rust, type, type-alias, newtype, id-type, type-safety, api-guidelines, domain-model, hashmap, derive]
 ---
 

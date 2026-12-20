@@ -1,5 +1,6 @@
 ---
 title: .await を跨いで Send を汚染する型と回避パターン
+sidebar_label: ".await 跨ぎの Send 汚染と回避"
 tags: [rust, async, send, sync, tokio, spawn, rc, mutex-guard]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: CDK のフォルダはリソース種別ではなく論理単位ごとに切る
+sidebar_label: 論理単位ごとのフォルダ構成
 tags: [aws-cdk, typescript, project-structure, directory-structure, architecture, construct]
 ---
 

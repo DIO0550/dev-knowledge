@@ -1,5 +1,6 @@
 ---
 title: Spring Boot のサービスクラスを古典派スタイルで速くテストする
+sidebar_label: 古典派の高速サービステスト
 tags: [java, spring-boot, testing, junit, mockito, classicist-testing, classicist, sociable-testing, unit-testing, service-layer, testcontainers]
 ---
 

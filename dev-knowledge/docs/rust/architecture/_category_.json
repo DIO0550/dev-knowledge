@@ -1,0 +1,7 @@
+{
+  "label": "Architecture",
+  "link": {
+    "type": "generated-index",
+    "description": "Rust のクレート・モジュール構成、層分割、依存差し替えに関する知見。"
+  }
+}

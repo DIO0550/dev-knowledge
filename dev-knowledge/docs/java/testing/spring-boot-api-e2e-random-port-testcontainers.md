@@ -1,5 +1,6 @@
 ---
-title: Spring Boot の API E2E は RANDOM_PORT と RestTestClient と Testcontainers で組む
+title: Spring の API E2E は RestTestClient と Testcontainers で組む
+sidebar_label: API E2E の基本構成
 tags: [java, spring-boot, testing, e2e-testing, testcontainers, wiremock]
 ---
 

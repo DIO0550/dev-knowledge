@@ -1,5 +1,6 @@
 ---
-title: TransactionalEventListener の AFTER_COMMIT で DB に書いてもコミットされない
+title: TransactionalEventListener の AFTER_COMMIT で DB に書くと消える
+sidebar_label: AFTER_COMMIT 後の DB 書き込み罠
 tags: [java, spring-boot, transaction, spring-events, transactional-event-listener]
 ---
 
