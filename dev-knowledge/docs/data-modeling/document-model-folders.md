@@ -1,5 +1,5 @@
 ---
-title: ドキュメントの型は編集と保存のどちらを担うかで置き場所を決める
+title: 文書の型を編集用と保存用でフォルダに分ける
 sidebar_label: 文書の型とフォルダ構成
 tags: [typescript, tauri, swift, folder-structure, architecture, domain-model]
 ---
@@ -99,9 +99,28 @@ src/
 
 `OpenDocument` が開く手順を管理し、`YamlDocumentRepository` が読み込みを実装する。`FileSystem` が返すテキストを解析し、`DocumentFileV1.is` で確認した後に Mapper が `name` を `Document.create` に渡す。保存時は Mapper が書き出す項目を選ぶ。型を兼用できて変換がなければ、専用の Mapper は省ける。
 
+上の構成では、二つの型を両方とも知っているのが Mapper だ。V1 の間は次のように書ける。
+
+```ts
+// src/infra/mappers/DocumentMapper.ts
+import { Document } from "../../domain/Document";
+import type { DocumentFileV1 } from "../models/DocumentFileV1";
+
+export const DocumentMapper = {
+  toDomain(file: DocumentFileV1) {
+    return Document.create(file.name);
+  },
+  toFile(doc: Document): DocumentFileV1 {
+    return { version: 1, name: doc.title };
+  },
+};
+```
+
+`DocumentFileV1` は引数と戻り値の型にだけ使うので `import type` で足りる。一方、`Document` は `create` を呼ぶために実行時にも必要だ。保存キーの `name` はドメインに持ち込まずに済む。
+
 ### V2 が必要になったときの差分
 
-保存キーを `name` から `title` に変更するとき、最初にどのファイルを開くかを整理する。
+保存キーを `name` から `title` に変更するときは、V1 の定義を残したまま次のように変更する。
 
 | ファイル | 変更する内容 |
 | --- | --- |
