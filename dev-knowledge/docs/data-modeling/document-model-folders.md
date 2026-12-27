@@ -35,9 +35,9 @@ tags: [architecture, domain-model, folder-structure, data-modeling, swift, types
 タイトル欄を全選択して削除した瞬間、空文字は自然な入力状態だ。一方、確定済みの文書にはタイトルが必須だとする。旧ファイルではタイトル欄に空文字を保存できたとする。この場合、空文字に対する三つの判断はどれも正しい。
 
 ```text
-入力欄     空文字を保持できる      → 続けて入力できる
-旧ファイル 文字列として読み取れる  → 値を取り出せる
-確定文書   タイトルが必要          → 確定を拒否する
+入力欄     → 空のまま入力を続ける
+旧ファイル → 空文字として読み取る
+確定文書   → タイトル必須で確定不可
 ```
 
 確定時の検査をキー入力のたびに適用すると、最後の一文字を消せなくなる。逆に、入力できる値をすべて確定時にも許せば、空のまま確定できてしまう。入力途中の値を受け取る場所と、確定した文書を作る場所を区別すれば、どの時点でルールを適用するかが明確になる。
@@ -60,12 +60,17 @@ tags: [architecture, domain-model, folder-structure, data-modeling, swift, types
 編集ルールとファイルの互換性を独立して保ちたい仕様書エディタを例にする。V1 では `name`、V2 では `title` を保存する。矢印は左側の処理が右側の型を参照する向きを示す。
 
 ```text
-旧版を移行する処理 ──→ DocumentFileV1、DocumentFileV2
-保存型と文書の変換 ──→ DocumentFileV2、Document
-文書を確定する処理 ──→ Document、DocumentTitle
+移行処理 ──→ DocumentFileV1
+         └─→ DocumentFileV2
+
+Mapper   ──→ DocumentFileV2
+         └─→ Document
+
+文書生成 ──→ Document
+         └─→ DocumentTitle
 ```
 
-この改名に必要な情報は、V1 と V2 のファイル仕様にそろっている。移行処理でキーを揃えたら、保存型と文書を対応付ける処理（Mapper）が現行版のタイトルを取り出し、文書の生成処理に渡す。文書を確定する側がファイルの版ごとに分岐する必要はない。
+`MigrateV1ToV2` は `infra/migrations/` に置く。この改名に必要な情報は、V1 と V2 のファイル仕様にそろっている。移行処理でキーを揃えたら、保存型と文書を対応付ける処理（Mapper）が現行版のタイトルを取り出し、文書の生成処理に渡す。文書を確定する側がファイルの版ごとに分岐する必要はない。
 
 この依存関係をフォルダで表すなら、例えば次のようになる。拡張子は省略した。
 
@@ -79,11 +84,14 @@ infra/
 │   └── DocumentFileV2
 ├── migrations/
 │   └── MigrateV1ToV2
-└── mappers/
-    └── DocumentMapper
+├── mappers/
+│   └── DocumentMapper
+└── OpenDocument
 ```
 
-V1 しかない時点では V2 と移行処理を省ける。型を兼用する場合は Mapper も不要なことがある。逆に、フォルダを分けても `Document` が `DocumentFileV1` を直接参照していると、旧版を廃止するたびに編集側を直すことになる。
+V1 しかない時点では、Mapper が V1 の `name` を読み取る。V2 を導入したら、旧キーを知る処理を V1 の検査と移行に限定し、Mapper は V2 の `title` だけを扱う。この変更でドメイン側のコードは変わらない。フォルダを分けても `Document` が `DocumentFileV1` を直接参照していると、旧版を廃止するたびに編集側を直すことになる。
+
+`OpenDocument` はここでは、ファイルの検査、移行、ドメイン変換を順に呼び出す読み込み処理を指す。ファイル選択や画面を開く手順まで含むユースケースは、この処理を利用する側に置く。
 
 ### Swift の二つの実例を比べる
 
@@ -101,64 +109,66 @@ API の日付形式だけが変われば通信側の変換を、未定時の文�
 
 ### 型と操作をまとめる書き方はどの層でも使える
 
-`Document.create` と `DocumentFileV1.is` はどちらも値を検査する。しかし、前者が従うのは確定時のルール、後者が従うのはファイル仕様だ。検査関数を持つことや、コンパニオンオブジェクトにまとめたことだけでは置き場所は決まらない。
+`Document.create` と `DocumentFileV2.is` はどちらも値を検査する。しかし、前者が従うのは確定時のルール、後者が従うのはファイル仕様だ。検査関数を持つことや、コンパニオンオブジェクトにまとめたことだけでは置き場所は決まらない。
 
 <details>
 <summary>TypeScript の実装例を開く（コンパニオンオブジェクトと Mapper）</summary>
 
-ここでは V1 だけを扱い、タイトルの検査は `Document.create` にまとめた。型と同じ名前のオブジェクトに、その型に関係する操作をまとめている。
+ここでは V1 の検査と移行を終え、V2 の値が手元にあるところから考える。V2 を直接開く場合にも同じ Mapper を使える。型と同じ名前のオブジェクトに、その型に関係する操作をまとめている。短く示すため、タイトルの型は文書と同じファイルに記載した。
 
 ```ts
 // src/domain/Document.ts
-export type Document = Readonly<{ title: string }>;
+declare const validTitle: unique symbol;
+type DocumentTitle = string & { readonly [validTitle]: true };
+export type Document = Readonly<{ title: DocumentTitle }>;
 
 export const Document = {
   create(title: string): Document | "BlankTitle" {
     if (title.trim().length === 0) {
       return "BlankTitle";
     }
-    return { title };
+    return { title: title as DocumentTitle };
   },
 };
 ```
 
 ```ts
-// src/infra/models/DocumentFileV1.ts
-export type DocumentFileV1 = Readonly<{ version: 1; name: string }>;
+// src/infra/models/DocumentFileV2.ts
+export type DocumentFileV2 = Readonly<{ version: 2; title: string }>;
 
-export const DocumentFileV1 = {
-  is(raw: unknown): raw is DocumentFileV1 {
+export const DocumentFileV2 = {
+  is(raw: unknown): raw is DocumentFileV2 {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
       return false;
     }
-    if (!("version" in raw) || raw.version !== 1) {
+    if (!("version" in raw) || raw.version !== 2) {
       return false;
     }
-    if (!("name" in raw) || typeof raw.name !== "string") {
+    if (!("title" in raw) || typeof raw.title !== "string") {
       return false;
     }
     const keys = Object.keys(raw);
     if (keys.length !== 2) {
       return false;
     }
-    return keys.includes("version") && keys.includes("name");
+    return keys.includes("version") && keys.includes("title");
   },
 };
 ```
 
-`{ version: 1, name: " " }` はファイルの検査を通るが、文書を作るときに `BlankTitle` になる。この二つをつなぐ Mapper は `name` と `title` の対応だけを扱う。
+`{ version: 2, title: " " }` はファイルの検査を通るが、文書を作るときに `BlankTitle` になる。Mapper は V2 の `title` を文書の生成処理に渡す。V1 の `name` を扱う処理はここにはない。
 
 ```ts
 // src/infra/mappers/DocumentMapper.ts
 import { Document } from "../../domain/Document";
-import type { DocumentFileV1 } from "../models/DocumentFileV1";
+import type { DocumentFileV2 } from "../models/DocumentFileV2";
 
 export const DocumentMapper = {
-  toDomain(file: DocumentFileV1) {
-    return Document.create(file.name);
+  toDomain(file: DocumentFileV2) {
+    return Document.create(file.title);
   },
-  toFile(doc: Document): DocumentFileV1 {
-    return { version: 1, name: doc.title };
+  toFile(doc: Document): DocumentFileV2 {
+    return { version: 2, title: doc.title };
   },
 };
 ```
@@ -171,7 +181,7 @@ export const DocumentMapper = {
 
 ## 続けて読む
 
-- [編集用のドキュメントと保存型を分ける基準](./document-domain-and-file-model.md)
+- [保存形式を移行してからドメインモデルを作る理由](./document-domain-and-file-model.md)
 - [V1 から V2 への移行と再保存の実装例](./document-file-migration.md)
 - [TypeScript で型と同名のコンパニオンを作る](../typescript/companion-objectパターンで型と同名名前空間を統一する.md)
 
