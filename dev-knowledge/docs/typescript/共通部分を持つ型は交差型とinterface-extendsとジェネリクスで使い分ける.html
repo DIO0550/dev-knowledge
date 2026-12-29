@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TypeScriptで共通部分を持つ型を組む — &amp;合成 / interface extends / ジェネリクスの使い分け</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>TypeScriptで共通部分を持つ型を組む — &amp;合成 / interface extends / ジェネリクスの使い分け</h1>
+  <figure>
+    <figcaption>ID と作成日時を共有する型で、違いを決めるのは誰か？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>共通部分</b><span><code>Base</code> が <code>id</code> と <code>createdAt</code> を持つ</span></div>
+      <div><b>項目が固定</b><span><code>extends</code> でタイトルなどを追加。ID の型の衝突も宣言時に検出</span></div>
+      <div><b>種類が既知</b><span>共通部分と判別可能なユニオンを <code>&amp;</code> で組み、<code>kind</code> を見て処理</span></div>
+      <div><b>中身は利用側次第</b><span><code>Entity&lt;T&gt;</code> とし、取り出した本文にも <code>T</code> を保つ</span></div>
+    </div>
+    <p>例えば文字イベントだけが <code>body</code> を持つなら、<code>kind</code> が文字だと分かった後にだけ本文を読む。受け取った本文をそのまま返す関数では、文字か数値かを列挙する必要がない。入力と出力で同じ型を保つ役を型引数が担う。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>Base &amp; { ... }</code> による合成は、Rustの「共通structの埋め込み」に相当する正しい手。ジェネリクスとは答える質問が違う。</li>
+<li><strong>単純な形状の継承なら <code>interface Foo extends Base</code></strong>。TypeScript公式Wikiが <code>&amp;</code> より推奨（衝突をエラーとして検出する／型チェックが速い／表示が良い）。<code>&amp;</code> は衝突時に黙って <code>never</code> になる。</li>
+<li><strong>判別が要るなら <code>type Event = Base &amp; (A | B | C)</code></strong>。<code>&amp;</code> はユニオンに分配されるので共通部分を一度だけ書ける。これは <code>type</code> にしかできない。</li>
+<li>ジェネリクス <code>Entity&lt;T&gt; = Base &amp; { body: T }</code> は、固有部分を<strong>呼び出し側が渡す</strong>ときだけ。自分で列挙できるなら不要。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>共通プロパティ（<code>id</code>, <code>createdAt</code> …）を持つ型が数種類あるときの表現方法。</li>
+<li>対象外：条件型・mapped typeの詳細、<code>type</code> vs <code>interface</code> の宣言マージや <code>Record</code> 互換性の話。</li>
+</ul>
+<h2>原因</h2>
+<p><code>&amp;</code>（交差型）と <code>interface extends</code> は同じ合成を表せるが、コンパイラの扱いが違う。公式Wiki（Performance）によれば、interfaceは単一のフラットなオブジェクト型を作りプロパティの衝突を検出するのに対し、交差型はプロパティを再帰的にマージするだけで、場合によっては <code>never</code> を生む。interfaceは表示も一貫して良く、型の関係がキャッシュされるが、交差型はキャッシュされない。このため、交差型を作るよりinterface/extendsによる拡張が推奨されている。</p>
+<p>一方でユニオンを含む型は <code>interface</code> では表現できず、<code>&amp;</code> がユニオンに分配される性質（<code>Base &amp; (A | B)</code> ≡ <code>(Base &amp; A) | (Base &amp; B)</code>）は <code>type</code> にしかない。</p>
+<p>ジェネリクスは別の問題を解く道具で、「固有部分の型を宣言時に決められない（呼び出し側が渡す）」ときに使う。自分で3種類列挙できるのに <code>Entity&lt;T&gt;</code> にすると、<code>Entity&lt;A&gt; | Entity&lt;B&gt; | Entity&lt;C&gt;</code> のように結局列挙することになり、<code>T</code> を経由した意味がなくなる。</p>
+<h2>解決</h2>
+<pre tabindex="0"><code class="language-ts">type Base = { id: string; createdAt: Date };
+
+// ✅ 形状の継承だけ → interface extends（衝突を即エラーにできる）
+interface Foo extends Base { a: A; b: B; c: C }
+
+// ❌ &amp; は衝突時に黙って never になる
+type X = { id: string } &amp; { id: number };   // id: never。値を作った時点で初めて気づく
+interface Y extends Base { id: number }     // ここで即エラー
+
+// ✅ 判別が要る → Base &amp; 判別可能ユニオン（&amp; はユニオンに分配される）
+type Event = Base &amp; (
+  | { kind: 'text';   body: string }
+  | { kind: 'count';  n: number }
+  | { kind: 'coords'; x: number; y: number }
+);
+
+function handle(e: Event) {
+  e.id;                    // Base 側は narrowing 不要
+  switch (e.kind) {        // default は書かない（網羅性チェックを活かす）
+    case 'text':   return e.body;
+    case 'count':  return String(e.n);
+    case 'coords': return `${e.x},${e.y}`;
+  }
+}
+
+// ✅ 呼び出し側が固有部分を渡す → ジェネリクス（穴が1つ、中は見ない）
+type Entity&lt;T&gt; = Base &amp; { body: T };
+function unwrap&lt;T&gt;(e: Entity&lt;T&gt;): T { return e.body; }
+
+// ❌ 自分で列挙できるのに T を経由
+type Events = Entity&lt;TextBody&gt; | Entity&lt;CountBody&gt; | Entity&lt;CoordsBody&gt;;  // 上の Event でよい
+</code></pre>
+<p><code>Base</code> 自体は <code>interface</code> で定義しておき、ユニオンが要る場面だけ <code>type</code> で <code>&amp;</code> する、が安全。<code>interface</code> を <code>&amp;</code> の材料にすることは問題ない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>書き方</th></tr></thead><tbody><tr><td>共通＋固有、種類は列挙できる、ユニオン不要</td><td><code>interface Foo extends Base { … }</code></td></tr><tr><td>共通＋固有、種類を判別したい</td><td><code>type Event = Base &amp; ({kind:'a'…} | {kind:'b'…})</code></td></tr><tr><td>固有部分を呼び出し側が渡す</td><td><code>type Entity&lt;T&gt; = Base &amp; { body: T }</code></td></tr></tbody></table></div>
+<h2>まとめ</h2>
+<ul>
+<li><code>&amp;</code> 合成は正しい。ただし形状継承だけなら <code>interface extends</code> が公式推奨。</li>
+<li>判別が要るときは <code>Base &amp; (ユニオン)</code> で共通部分を一度だけ書く。</li>
+<li>ジェネリクスは「呼び出し側が型を決める」ときだけ。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://github.com/microsoft/TypeScript/wiki/Performance">microsoft/TypeScript Wiki, Performance — Preferring Interfaces Over Intersections</a></li>
+<li><a href="https://github.com/microsoft/TypeScript/pull/37762">microsoft/TypeScript PR #37762（衝突する交差型を <code>never</code> に縮約し、理由を診断に表示）</a></li>
+<li><a href="https://mkosir.github.io/typescript-style-guide">mkosir/typescript-style-guide, Discriminated Union</a></li>
+<li><a href="https://dev.to/noriste/routemanager-ui-coding-patterns-typescript-42hb">WorkWave RouteManager UI coding patterns — Prefer discriminated unions over optional keys</a></li>
+</ul>
+</main>
+</body>
+</html>

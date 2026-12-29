@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ペアワイズ法で任意の二因子の値の組を網羅する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>ペアワイズ法で任意の二因子の値の組を網羅する</h1>
+  <figure>
+    <figcaption>Firefox・会員・カードを一緒に試したことになるか？</figcaption>
+    <div class="map compare">
+      <div><b>Firefox ＋ 会員</b><span>ケース 3 で確認。決済は代引き</span></div>
+      <div><b>Firefox ＋ カード</b><span>ケース 4 で確認。利用者はゲスト</span></div>
+      <div><b>会員 ＋ カード</b><span>ケース 1 で確認。ブラウザは Chromium</span></div>
+    </div>
+    <p>3 個のペアは別々の注文に含まれている。Firefox だけで会員の保存済みカードが選べない問題なら、3 条件が同時にそろわないと現れない。重要な購入経路なら 5 件目として追加する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>ペアワイズ法（pairwise、all-pairs）は任意の 2 因子について、可能な値のペアを少なくとも 1 回含める。</li>
+<li>3 条件がそろったときだけ起こる不具合は見逃し得る。重要な組は個別に加える。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>ブラウザ、会員区分、決済方法をそれぞれ 2 水準に絞る。全件は 2 × 2 × 2 で 8 通り。全組が利用可能な注文画面を想定する。</p>
+<h2>仕組み・仕様</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>ケース</th><th>ブラウザ</th><th>区分</th><th>決済</th></tr></thead><tbody><tr><td>1</td><td>Chromium</td><td>会員</td><td>カード</td></tr><tr><td>2</td><td>Chromium</td><td>ゲスト</td><td>代引き</td></tr><tr><td>3</td><td>Firefox</td><td>会員</td><td>代引き</td></tr><tr><td>4</td><td>Firefox</td><td>ゲスト</td><td>カード</td></tr></tbody></table></div>
+<p>「ブラウザと区分」「ブラウザと決済」「区分と決済」のそれぞれで 4 組がすべて出る。各ケースでは注文番号、決済区分、金額を照合する。入力を減らす技法は期待値を決めてくれない。</p>
+<p>Firefox・会員・カードの組は表にない。会員向けの保存済みカードが Firefox で使えない障害はこの 4 件では再現しない。</p>
+<h2>使いどころ・注意点</h2>
+<p>利用実績の多い組、過去の障害、重大な決済条件は固定ケースで加える。必要なら特定の 3 因子で全組を求める。</p>
+<p>ゲストは代引き不可という制約があれば、該当行を消すだけでは Chromium と代引きのペアも消える。制約を生成時に渡し、許されるペアが残っているか再集計する。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/decision">デシジョンテーブルテスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/compatibility">互換性・クロスブラウザテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/faqs">NIST — Combinatorial Methods for Trust and Assurance FAQ</a></li>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

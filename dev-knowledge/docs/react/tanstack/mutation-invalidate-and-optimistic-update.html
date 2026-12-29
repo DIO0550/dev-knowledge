@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mutation 後のキャッシュ更新は invalidate を基本にし、楽観的更新は表示箇所の数で方式を選ぶ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>mutation 後のキャッシュ更新は invalidate を基本にし、楽観的更新は表示箇所の数で方式を選ぶ</h1>
+  <figure>
+    <figcaption>完了にしたタスクが、一瞬だけ未完了に戻るのはなぜか？</figcaption>
+    <div class="map timeline">
+      <div><b>一覧を取得中</b><span>サーバーが古い「未完了」の一覧を返そうとしている</span></div>
+      <div><b>完了をクリック</b><span>通信成功を待たず、キャッシュを「完了」に書き換える</span></div>
+      <div><b>古い一覧が到着</b><span>放置した取得処理が「未完了」で上書きする</span></div>
+      <div><b>更新後の再取得</b><span>ようやく「完了」に戻る</span></div>
+    </div>
+    <p>この順序で問題になるのはクリックより前に始まった一覧取得だ。楽観的に書き換える前に <code>cancelQueries</code> の完了を待ち、失敗時に備えて元の値を保存する。更新要求が終わったら一覧を取り直し、実際に保存された内容とそろえる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>mutation の結果はキャッシュに自動反映されない。基本は <code>invalidateQueries</code> で関連クエリを stale にして取り直す。レスポンスに更新後のエンティティが返るなら <code>setQueryData</code> で直接書き込めば通信を 1 回省ける。</li>
+<li>楽観的更新は 2 方式ある。表示箇所が 1 つなら <code>useMutation</code> の <code>variables</code> を UI に直接描く方式（ロールバック不要）、複数箇所に反映したいなら <code>onMutate</code> でキャッシュを書き換えてロールバックする方式。</li>
+<li>キャッシュ書き換え方式では、<code>onMutate</code> の最初に <code>cancelQueries</code> で進行中の取得を止める。止めないと古いレスポンスが楽観値を上書きする。</li>
+<li>成功・失敗どちらでも <code>onSettled</code> で <code>invalidateQueries</code> し、その Promise を return する（mutation が再取得完了まで <code>pending</code> のまま保たれる）。</li>
+<li>同じデータへの mutation が並行するときは、<code>isMutating</code> で他の mutation が残っていないか確認してから invalidate する。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：<code>@tanstack/react-query</code> v5（確認時点の最新は 5.108.x、確認日 2026-11）。コールバックの第 2 引数以降の <code>context</code>（<code>context.client</code> など）は 2025 年 9 月にマージされた変更によるもので、それ以前の v5 では <code>onMutate</code> の戻り値が <code>context</code> と呼ばれていた。</li>
+<li>TanStack Query で mutation 後にキャッシュをどう同期するか、楽観的更新をどの方式で行うかを扱う。</li>
+<li>楽観更新のロールバックそのものの設計（snapshot 全体復元が外部変更を消してしまう問題と、逆操作で戻す方式）は既存記事「楽観更新の rollback は snapshot 全体復元ではなく inverse operations 方式で戻す」で扱った。本記事は TanStack Query の API でどう組むかに絞る。TanStack Query の公式例は snapshot 復元だが、ロールバック後に <code>onSettled</code> で invalidate してサーバー状態に収束させるため、snapshot 復元の弱点（並行して入った変更が一時的に消える）は再取得で回復する、という位置づけになる。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>mutation 後の同期：invalidate と setQueryData</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方式</th><th>通信</th><th>正確さ</th><th>向いている場面</th></tr></thead><tbody><tr><td><code>invalidateQueries</code></td><td>再取得が 1 回走る</td><td>サーバーの最新状態に揃う</td><td>基本形。一覧の並び・件数・集計など、クライアントで再現しにくい影響があるとき</td></tr><tr><td><code>setQueryData</code>（レスポンスで書き込み）</td><td>追加通信なし</td><td>レスポンスが返した範囲だけ正確</td><td>詳細データの更新で、レスポンスが更新後のエンティティを返すとき</td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-ts">const queryClient = useQueryClient();
+
+useMutation({
+  mutationFn: editTodo,
+  onSuccess: async (data, variables) =&gt; {
+    // 詳細はレスポンスで直接更新
+    queryClient.setQueryData(['todos', 'detail', variables.id], data);
+    // 一覧は取り直す（return / await すると完了まで isPending が続く）
+    await queryClient.invalidateQueries({ queryKey: ['todos', 'list'] });
+  },
+});
+</code></pre>
+<ul>
+<li><code>invalidateQueries</code> は一致したクエリを <code>staleTime</code> に関係なく stale にし、表示中（active）のものだけをバックグラウンドで再取得する。inactive なものは次にマウントされたときに取り直される。</li>
+<li><code>setQueryData</code> の更新関数ではキャッシュを直接書き換えず、必ず新しいオブジェクトを返す（<code>old.title = ...; return old</code> は NG）。</li>
+<li>キー設計を階層化しておくと、<code>['todos', 'list']</code> のような前方一致で関連クエリをまとめて無効化できる（既存記事「queryKey は依存値をすべて含む階層配列にして queryOptions のファクトリで共有する」）。</li>
+</ul>
+<h3>楽観的更新：variables 方式とキャッシュ書き換え方式</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>variables を UI に描く方式</th><th>onMutate でキャッシュを書き換える方式</th></tr></thead><tbody><tr><td>キャッシュ</td><td>触らない</td><td>直接書き換える</td></tr><tr><td>ロールバック</td><td>不要（失敗すると仮表示が消えるだけ）</td><td>必要（<code>onMutate</code> の戻り値で戻す）</td></tr><tr><td>反映範囲</td><td>描画したコンポーネントだけ</td><td>同じキーを使う全コンポーネント</td></tr><tr><td>別コンポーネントで使う</td><td><code>mutationKey</code> ＋ <code>useMutationState</code></td><td>自動</td></tr><tr><td>コード量</td><td>少ない</td><td>多い（cancel / snapshot / rollback / invalidate）</td></tr></tbody></table></div>
+<h4>方式 1：variables を UI に使う</h4>
+<pre tabindex="0"><code class="language-tsx">const addTodo = useMutation({
+  mutationKey: ['addTodo'],
+  mutationFn: (text: string) =&gt; postTodo({ text }),
+  // Promise を return して、再取得完了まで pending を保つ
+  onSettled: () =&gt; queryClient.invalidateQueries({ queryKey: ['todos'] }),
+});
+
+&lt;ul&gt;
+  {todos.map((t) =&gt; &lt;li key={t.id}&gt;{t.text}&lt;/li&gt;)}
+  {addTodo.isPending &amp;&amp; &lt;li style={{ opacity: 0.5 }}&gt;{addTodo.variables}&lt;/li&gt;}
+  {addTodo.isError &amp;&amp; (
+    &lt;li&gt;
+      {addTodo.variables}
+      &lt;button onClick={() =&gt; addTodo.mutate(addTodo.variables)}&gt;再試行&lt;/button&gt;
+    &lt;/li&gt;
+  )}
+&lt;/ul&gt;;
+</code></pre>
+<ul>
+<li><code>variables</code> はエラー時もクリアされないので、失敗した入力をそのまま再試行 UI に使える。</li>
+<li>mutation と一覧が別コンポーネントにあるときは、<code>useMutationState({ filters: { mutationKey: ['addTodo'], status: 'pending' }, select: (m) =&gt; m.state.variables })</code> で進行中の <code>variables</code> を配列で取れる。並行実行に対応でき、key には <code>m.state.submittedAt</code> が使える。</li>
+</ul>
+<h4>方式 2：onMutate でキャッシュを書き換えてロールバック</h4>
+<pre tabindex="0"><code class="language-ts">useMutation({
+  mutationFn: updateTodo,
+  onMutate: async (newTodo, context) =&gt; {
+    // 1. 進行中の取得を止める（古いレスポンスによる上書きを防ぐ）
+    await context.client.cancelQueries({ queryKey: ['todos'] });
+    // 2. ロールバック用に現在値を退避
+    const previousTodos = context.client.getQueryData&lt;Todo[]&gt;(['todos']);
+    // 3. 楽観値を書き込む
+    context.client.setQueryData&lt;Todo[]&gt;(['todos'], (old = []) =&gt;
+      old.map((t) =&gt; (t.id === newTodo.id ? newTodo : t)),
+    );
+    // 4. 戻り値は onError / onSettled に onMutateResult として渡る
+    return { previousTodos };
+  },
+  onError: (_err, _newTodo, onMutateResult, context) =&gt; {
+    context.client.setQueryData(['todos'], onMutateResult?.previousTodos);
+  },
+  onSettled: (_data, _error, _vars, _onMutateResult, context) =&gt;
+    context.client.invalidateQueries({ queryKey: ['todos'] }),
+});
+</code></pre>
+<h3>cancelQueries が必要な理由</h3>
+<p><code>onMutate</code> の時点で <code>['todos']</code> の取得（フォーカス復帰による再取得など）が進行中だと、その古いレスポンスが楽観値を書き込んだ後に届き、キャッシュを mutation 前の状態に戻してしまう。<code>cancelQueries</code> はそのクエリの取得を中断し、結果をキャッシュに反映させない。<code>queryFn</code> で <code>signal</code> を <code>fetch</code> に渡していれば、HTTP リクエスト自体も中断される。</p>
+<h3>並行 mutation での過剰な invalidate</h3>
+<p>同じエンティティに対する mutation A・B を連続で投げると、A の <code>onSettled</code> の invalidate による再取得が B の完了前に返り、B の楽観値が一瞬消えてちらつく。この場合は <code>cancelQueries</code> では防げない（A の完了時点では取得が走っていないため）。対策は、同系統の mutation に共通の <code>mutationKey</code> を付け、最後の 1 つだけが invalidate することである。</p>
+<pre tabindex="0"><code class="language-ts">onSettled: () =&gt; {
+  // onSettled 時点では自分自身もまだカウントされるので 1 と比較する
+  if (queryClient.isMutating({ mutationKey: ['todos'] }) === 1) {
+    return queryClient.invalidateQueries({ queryKey: ['todos'] });
+  }
+},
+</code></pre>
+<p><code>useIsMutating()</code> フックだと古いクロージャの値を読むおそれがあるので、<code>queryClient.isMutating()</code> を命令的に呼ぶ。</p>
+<h2>指針</h2>
+<ul>
+<li>基本は「mutation 後に関連クエリを <code>invalidateQueries</code>」。レスポンスで更新後のエンティティが取れるなら、詳細は <code>setQueryData</code> で書き込み、一覧など影響範囲が広いものは invalidate する。</li>
+<li>楽観的更新が必要なとき、表示箇所が 1 つ（同一コンポーネントか <code>useMutationState</code> で届く範囲）なら variables 方式を選ぶ。ロールバックの設計が不要になる。</li>
+<li>複数箇所に一斉に反映したいときだけキャッシュ書き換え方式にし、<code>cancelQueries</code> → snapshot → <code>setQueryData</code> → <code>onError</code> で復元 → <code>onSettled</code> で invalidate の 5 点をセットで書く。</li>
+<li>invalidate の Promise は <code>onSuccess</code> / <code>onSettled</code> で return して、再取得完了まで <code>isPending</code> を保つ（ボタンの多重押し防止や「保存中」表示がそのまま使える）。</li>
+<li>同じデータへの mutation が並行しうるなら、<code>mutationKey</code> と <code>isMutating</code> で invalidate を最後の 1 つに絞る。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/query/v5/docs/react/guides/optimistic-updates">Optimistic Updates | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations">Invalidations from Mutations | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/updates-from-mutation-responses">Updates from Mutation Responses | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation">Query Invalidation | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/mutations">Mutations | TanStack Query React Docs</a></li>
+<li><a href="https://github.com/TanStack/query/pull/9615">feat(query-core): add context to mutationFn &amp; mutation callbacks · TanStack/query PR #9615</a></li>
+<li><a href="https://tkdodo.eu/blog/concurrent-optimistic-updates-in-react-query">Concurrent Optimistic Updates in React Query | TkDodo's blog</a></li>
+</ul>
+</main>
+</body>
+</html>

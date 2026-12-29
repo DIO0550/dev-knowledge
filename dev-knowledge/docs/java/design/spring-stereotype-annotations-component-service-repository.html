@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring の @Service と @Component に機能差はなく、挙動が変わるのは @Repository と @Controller だけ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / design</header>
+  <h1>Spring の @Service と @Component に機能差はなく、挙動が変わるのは @Repository と @Controller だけ</h1>
+  <figure>
+    <figcaption>注文 URL へのリクエストは、どの役割を通るか？</figcaption>
+    <div class="map flow">
+      <div><b>Controller</b><span>経路に対応したメソッドで受ける</span></div>
+      <div><b>Service</b><span>注文の確定手順を進める</span></div>
+      <div><b>Repository</b><span>注文を永続化する</span></div>
+    </div>
+    <p>中央を Component に変えてもスキャン対象のままで、取引の開始や終了が自動的に加わるわけではない。一方、入口が単に Bean として存在しても、MVC が処理先として認識しなければ URL からは到達できない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>@Service</code>・<code>@Repository</code>・<code>@Controller</code> は、どれも <code>@Component</code> をメタアノテーションに持つ。コンポーネントスキャンで Bean として登録される点はまったく同じだ。</li>
+<li><code>@Service</code> は今のところ <code>@Component</code> と挙動が同じで、役割を示す目印にすぎない。それでも Spring 公式は、サービス層には <code>@Service</code> を使う方がよいとしている。役割で AOP のポイントカットを書けるうえ、将来この注釈に意味が加わる可能性もあるからだ。</li>
+<li><code>@Repository</code> には実際の機能がある。JPA や Hibernate の例外を Spring の <code>DataAccessException</code> に変換するプロキシが付く（Spring Boot が <code>PersistenceExceptionTranslationPostProcessor</code> を自動で登録する）。Spring Data のリポジトリ interface は自分で例外を変換するので、<code>@Repository</code> は要らない。</li>
+<li><code>@Controller</code>（<code>@RestController</code>）は、Spring MVC がハンドラを見つける目印そのものだ。Spring Framework 6.0 からは、型に付けた <code>@RequestMapping</code> だけではコントローラとして検出されなくなった。</li>
+<li>自分のクラスはスキャンと <code>@Component</code> 系で登録する。サードパーティのクラス、条件付きの登録、同じクラスの複数インスタンスは <code>@Configuration</code> の中の <code>@Bean</code> で登録する。役割ごとに注釈を組み合わせたいときは、自作のメタアノテーション（合成アノテーション）が使える。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象：Spring Boot 3〜4（Spring Framework 6〜7）。仕様は Spring Framework のリファレンスとソースで確認した。</li>
+<li>Bean の定義をどこに書くか（スキャンか <code>@Configuration</code> か、設定クラスの分け方）は <a href="https://dio0550.github.io/dev-knowledge/docs/java/config/spring-boot-configuration-class-placement">@Configuration の分け方と置き場所</a> で扱った。本記事は、スキャンで登録する側の注釈の違いを扱う。</li>
+<li>Service に interface を付けるかどうかは <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/spring-service-interface-impl-when-to-split">Service の interface と Impl を分けるべき場面</a> を参照。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>4 つの注釈の関係</h3>
+<pre tabindex="0"><code class="language-text">@Component                       ← スキャンで Bean として登録される目印
+ ├─ @Service                     ← 挙動は @Component と同じ
+ ├─ @Repository                  ← 例外変換の対象になる
+ ├─ @Controller                  ← Spring MVC がハンドラとして検出する
+ │   └─ @RestController          ← @Controller + @ResponseBody
+ └─ @Configuration               ← @Bean メソッドを持つ設定クラス
+</code></pre>
+<p><code>@Service</code> の定義は次のとおりで、<code>@Component</code> を付けているだけだ。</p>
+<pre tabindex="0"><code class="language-java">@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+@Documented
+@Component
+public @interface Service {
+    @AliasFor(annotation = Component.class)
+    String value() default "";
+}
+</code></pre>
+<p>Spring のリファレンスは、<code>@Repository</code>・<code>@Service</code>・<code>@Controller</code> を、永続化層・サービス層・プレゼンテーション層向けに <code>@Component</code> を特化したものと説明している。そのうえで次のように書いている。</p>
+<blockquote>
+<p>Thus, if you are choosing between using <code>@Component</code> or <code>@Service</code> for your service layer, <code>@Service</code> is clearly the better choice.</p>
+</blockquote>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>注釈</th><th>スキャンで登録</th><th>追加される挙動</th><th>付ける対象</th></tr></thead><tbody><tr><td><code>@Component</code></td><td>される</td><td>なし</td><td>どの役割にも当てはまらない部品（変換器、クロック、外部 API のクライアントなど）</td></tr><tr><td><code>@Service</code></td><td>される</td><td>なし（目印）</td><td>業務ロジックの入口、ユースケース</td></tr><tr><td><code>@Repository</code></td><td>される</td><td>永続化の例外を <code>DataAccessException</code> に変換する</td><td>自作の DAO・リポジトリの実装クラス</td></tr><tr><td><code>@Controller</code>／<code>@RestController</code></td><td>される</td><td>Spring MVC・WebFlux のハンドラとして検出される</td><td>Web の入口</td></tr><tr><td><code>@Configuration</code></td><td>される</td><td><code>@Bean</code> メソッドの呼び出しを横取りして singleton を保証する（<code>proxyBeanMethods = true</code> のとき）</td><td>Bean の定義を書く設定クラス</td></tr></tbody></table></div>
+<h3>@Repository の例外変換</h3>
+<p>Spring Boot は <code>PersistenceExceptionTranslationAutoConfiguration</code> で <code>PersistenceExceptionTranslationPostProcessor</code> を登録する（<code>spring.persistence.exceptiontranslation.enabled</code> の既定は <code>true</code>）。この後処理が <code>@Repository</code> の付いた Bean をプロキシで包み、JPA や Hibernate の例外を Spring の例外の階層に変換する。</p>
+<pre tabindex="0"><code class="language-java">// EntityManager を直接使う自作のリポジトリ
+@Repository
+public class JpaOrderRepository implements OrderRepository {
+    @PersistenceContext
+    private EntityManager em;
+
+    @Override
+    public Order save(Order order) {
+        em.persist(order);
+        em.flush();   // 一意制約違反などはここで起きる
+        return order;
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-java">@Service
+public class OrderService {
+    // ...
+    public OrderId place(PlaceOrderCommand command) {
+        try {
+            return orders.save(Order.place(command)).id();
+        } catch (DataIntegrityViolationException e) {
+            // @Repository があるので、JPA 固有の PersistenceException ではなく
+            // Spring の DataIntegrityViolationException として受け取れる
+            throw new DuplicateOrderException(command.orderNo(), e);
+        }
+    }
+}
+</code></pre>
+<p><code>@Repository</code> の代わりに <code>@Component</code> を付けると、例外は <code>jakarta.persistence.PersistenceException</code> などのまま上がってくる。サービス層が永続化の技術に依存せずに例外を扱えるのが <code>@Repository</code> の利点で、JDBC と JPA を切り替えても <code>catch</code> を直さずに済む。</p>
+<p>Spring Data のリポジトリ interface は、リポジトリのプロキシ自体が例外を変換する（spring-data-commons の <code>PersistenceExceptionTranslationRepositoryProxyPostProcessor</code>）。そのため <code>@Repository</code> を付けなくても例外は変換される。</p>
+<pre tabindex="0"><code class="language-java">// @Repository は要らない。付けても害はないが、意味はない
+public interface OrderRepository extends JpaRepository&lt;Order, Long&gt; {
+}
+</code></pre>
+<h3>@Controller がハンドラ検出の目印になる</h3>
+<p>Spring MVC の <code>RequestMappingHandlerMapping</code> は、<code>@Controller</code> が付いているかどうかでハンドラを見つける。</p>
+<pre tabindex="0"><code class="language-java">// RequestMappingHandlerMapping（Spring Framework 7）
+protected boolean isHandler(Class&lt;?&gt; beanType) {
+    return AnnotatedElementUtils.hasAnnotation(beanType, Controller.class);
+}
+</code></pre>
+<p>Spring Framework 5 までは、型に <code>@RequestMapping</code> が付いていればハンドラとして検出された。6.0 からはこれがなくなったので、<code>@Component</code> ＋ <code>@RequestMapping</code> で書いた古いコントローラは、6.0 に上げるとエンドポイントが消える。</p>
+<pre tabindex="0"><code class="language-java">// ❌ Spring Framework 6.0 以降は検出されない
+@Component
+@RequestMapping("/orders")
+public class OrderController { /* ... */ }
+
+// ✅
+@RestController
+@RequestMapping("/orders")
+public class OrderController { /* ... */ }
+</code></pre>
+<h2>使いどころ・注意点</h2>
+<h3>@Component 系と @Bean の使い分け</h3>
+<p>同じ部品を、スキャンで登録する方法と <code>@Bean</code> で登録する方法で書き比べる。</p>
+<pre tabindex="0"><code class="language-java">// ✅ 自分で書いたクラスはスキャンで登録する
+@Component
+public class SystemClock implements AppClock {
+    @Override
+    public Instant now() {
+        return Instant.now();
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-java">// ✅ 自分では注釈を付けられないクラス、条件付きの登録、同じクラスの複数インスタンスは @Bean
+@Configuration(proxyBeanMethods = false)
+public class ClockConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean
+    public Clock clock() {
+        return Clock.systemDefaultZone();   // java.time.Clock には @Component を付けられない
+    }
+
+    @Bean
+    public RestClient paymentClient(RestClient.Builder builder, PaymentProperties props) {
+        return builder.baseUrl(props.baseUrl()).build();
+    }
+
+    @Bean
+    public RestClient shippingClient(RestClient.Builder builder, ShippingProperties props) {
+        return builder.baseUrl(props.baseUrl()).build();   // 同じ型を設定違いで 2 つ
+    }
+}
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>登録したいもの</th><th>方法</th></tr></thead><tbody><tr><td>自分で書いたサービス、リポジトリ、コントローラ、部品</td><td><code>@Component</code> 系＋スキャン</td></tr><tr><td>サードパーティのクラス（<code>Clock</code>、<code>RestClient</code>、<code>ObjectMapper</code> など）</td><td><code>@Bean</code></td></tr><tr><td>条件付きで登録するもの（<code>@ConditionalOnProperty</code> など）</td><td><code>@Bean</code>（<code>@Component</code> にも付けられるが、条件は設定クラスにまとめる方が見通しがよい）</td></tr><tr><td>同じ型を設定違いで複数</td><td><code>@Bean</code>（名前か <code>@Qualifier</code> で区別する）</td></tr><tr><td>ライブラリとして配る部品</td><td><code>@AutoConfiguration</code> の中の <code>@Bean</code>。利用者のスキャン範囲に依存させない</td></tr></tbody></table></div>
+<h3>自作のメタアノテーションで役割をまとめる</h3>
+<p><code>@Service</code> と <code>@Transactional</code> を毎回並べるなら、合成アノテーションにまとめられる。Spring はメタアノテーションに付けた <code>@Transactional</code> も読む。</p>
+<pre tabindex="0"><code class="language-java">@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+@Documented
+@Service
+@Transactional
+public @interface UseCase {
+    @AliasFor(annotation = Service.class)
+    String value() default "";
+}
+
+@UseCase
+public class PlaceOrderUseCase {
+    // @Service と @Transactional を付けたのと同じになる
+}
+</code></pre>
+<p>便利だが、注釈を見ただけでは <code>@Transactional</code> が付いていると分からなくなる。チーム全体で意味を共有できる場合に限って使う。</p>
+<h3>役割でポイントカットを書く</h3>
+<p>役割の注釈は、AOP で「サービス層の全メソッド」のような指定に使える。<code>@Component</code> で統一していると、この指定ができない。</p>
+<pre tabindex="0"><code class="language-java">@Aspect
+@Component
+public class ServiceTimingAspect {
+    // @Service が付いたクラスの全メソッドの処理時間を測る
+    @Around("@within(org.springframework.stereotype.Service)")
+    public Object time(ProceedingJoinPoint pjp) throws Throwable {
+        long start = System.nanoTime();
+        try {
+            return pjp.proceed();
+        } finally {
+            log.debug("{} took {} µs", pjp.getSignature(), (System.nanoTime() - start) / 1_000);
+        }
+    }
+}
+</code></pre>
+<h3>OSS の実態</h3>
+<p>2026-12 時点の各リポジトリの既定ブランチで、<code>src/main</code> 配下の注釈を付けたファイルを数えた。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th><code>@Component</code></th><th><code>@Service</code></th><th><code>@Repository</code></th><th>うち interface に付与</th><th><code>@Bean</code> メソッド</th></tr></thead><tbody><tr><td>spring-projects/spring-petclinic</td><td>1</td><td>0</td><td>0</td><td>0</td><td>2</td></tr><tr><td>spring-petclinic/spring-petclinic-rest</td><td>1</td><td>2</td><td>14</td><td>0</td><td>4</td></tr><tr><td>spring-io/start.spring.io</td><td>0</td><td>0</td><td>0</td><td>0</td><td>190</td></tr><tr><td>spring-io/initializr</td><td>0</td><td>0</td><td>0</td><td>0</td><td>104</td></tr><tr><td>odrotbohm/spring-restbucks</td><td>6</td><td>5</td><td>0</td><td>0</td><td>5</td></tr><tr><td>jhipster/jhipster-sample-app</td><td>2</td><td>6</td><td>5</td><td>5</td><td>13</td></tr><tr><td>raeperd/realworld-springboot-java</td><td>0</td><td>5</td><td>0</td><td>0</td><td>5</td></tr><tr><td>halo-dev/halo</td><td>268</td><td>18</td><td>1</td><td>1</td><td>56</td></tr><tr><td>macrozheng/mall</td><td>6</td><td>48</td><td>0</td><td>0</td><td>35</td></tr><tr><td>YunaiV/ruoyi-vue-pro</td><td>220</td><td>640</td><td>30</td><td>0</td><td>206</td></tr></tbody></table></div>
+<ul>
+<li>サービスには <code>@Service</code> を付けるのが多数派だ（ruoyi-vue-pro、mall、jhipster、realworld）。halo は例外で、サービスの実装にも <code>@Component</code> を広く使っている。</li>
+<li>spring-petclinic-rest は、JDBC と JPA で書いた自作のリポジトリ実装 14 クラスに <code>@Repository</code> を付けている。例外変換が意味を持つ使い方だ。</li>
+<li>jhipster-sample-app と halo は Spring Data のリポジトリ interface にも <code>@Repository</code> を付けている。害はないが、例外の変換は Spring Data のプロキシがすでに行っている。</li>
+<li>ruoyi-vue-pro の <code>@Repository</code> 30 件は、Redis を操作する DAO クラスに付いていた。永続化層の目印として使っている。</li>
+<li>start.spring.io と initializr（Spring チームのサービス）は、<code>@Component</code> 系を 1 つも使わず、すべて <code>@Bean</code> で登録している。ライブラリとして配る部品が中心なので、利用者のスキャン範囲に頼らない書き方になっている。</li>
+</ul>
+<h3>指針</h3>
+<ul>
+<li>業務ロジックの入口には <code>@Service</code>、Web の入口には <code>@RestController</code>、どれにも当てはまらない部品には <code>@Component</code> を付ける。</li>
+<li><code>@Repository</code> は、<code>EntityManager</code> や JDBC を直接使う自作のリポジトリ実装に付ける。Spring Data の interface には付けなくてよい。</li>
+<li><code>@Component</code> ＋ <code>@RequestMapping</code> のコントローラは、Spring Framework 6.0 以降では動かない。<code>@Controller</code> か <code>@RestController</code> にする。</li>
+<li>サードパーティのクラス、条件付きの登録、同じ型の複数インスタンスは <code>@Configuration</code> の <code>@Bean</code> で登録する。</li>
+<li>合成アノテーションは、隠れる挙動（トランザクションなど）をチームで共有できるときだけ作る。</li>
+</ul>
+<h2>参考（参照日: 2026-12-12）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/classpath-scanning.html">Spring Framework Reference — Classpath Scanning and Managed Components（@Component and Further Stereotype Annotations）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/orm/general.html#orm-exception-translation">Spring Framework Reference — Exception Translation</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html">Spring Framework Reference — Using @Transactional（Custom Composed Annotations）</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-6.0-Release-Notes">Spring Framework 6.0 Release Notes（型レベルの @RequestMapping だけでは検出しない）</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/blob/main/spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java">Spring Framework ソース — RequestMappingHandlerMapping</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/blob/main/module/spring-boot-persistence/src/main/java/org/springframework/boot/persistence/autoconfigure/PersistenceExceptionTranslationAutoConfiguration.java">Spring Boot ソース — PersistenceExceptionTranslationAutoConfiguration</a></li>
+<li><a href="https://github.com/spring-projects/spring-data-commons/blob/main/src/main/java/org/springframework/data/repository/core/support/PersistenceExceptionTranslationRepositoryProxyPostProcessor.java">spring-data-commons ソース — PersistenceExceptionTranslationRepositoryProxyPostProcessor</a></li>
+</ul>
+</main>
+</body>
+</html>

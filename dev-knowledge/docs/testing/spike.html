@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スパイクテストで負荷の急増に追従できるか調べる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>スパイクテストで負荷の急増に追従できるか調べる</h1>
+  <figure>
+    <figcaption>毎秒 100 件という同じピークでも、なぜ結果が違うのか？</figcaption>
+    <div class="map compare">
+      <div><b>徐々に増加</b><span>毎秒 10 件から 5 分かけて 100 件へ。途中で増設できる</span></div>
+      <div><b>突然増加</b><span>毎秒 10 件から 1 秒で 100 件へ。準備中にも注文が届く</span></div>
+    </div>
+    <p>仮に増設が使えるまで 30 秒なら、急増直後の注文はその間も元の台数で処理する。販売開始直後の拒否数と待ち件数を短い間隔で追い、増設後に待ちが解消するまで計測する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>スパイクテストは短い時間に負荷が急変したときの挙動を調べる。</li>
+<li>ピークの大きさに加え、そこに達するまでの時間と元に戻るまでの時間を記録する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>限定商品の販売開始直後にアクセスが集中する。時間をかけて同じピークに達する試験では、事前に増設が済んで受付直後の遅れを再現できない。</p>
+<h2>仕組み・仕様</h2>
+<h3>比較対象を一つ用意する</h3>
+<p>専用環境で、同じ初期台数とデータを使う。試験 A は徐々にピークへ、試験 B は販売開始を模して短時間で同じピークへ移す。ピーク時の要求の種類と到着率はそろえる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観測区間</th><th>見るもの</th></tr></thead><tbody><tr><td>急増直後</td><td>短い区間ごとの拒否率、タイムアウト、キュー長</td></tr><tr><td>増設中</td><td>増設要求時刻と実際に処理可能になった時刻</td></tr><tr><td>収束後</td><td>再試行の残り、重複注文、通常時の遅延に戻るまでの時間</td></tr></tbody></table></div>
+<p>10 分全体の平均が良好でも、最初の数秒で注文に失敗していれば販売開始の目標を満たせない。</p>
+<h2>使いどころ・注意点</h2>
+<p>急増時に実際に開始できたリクエスト数も報告する。負荷生成側が追いつかなければ意図した波形にならない。外部決済は検証用の代役とし、許可した影響範囲を超える前に停止する。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/stress">ストレス・限界テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/soak">耐久・長時間テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://grafana.com/docs/k6/latest/testing-guides/test-types/">Grafana k6 — Load test types</a></li>
+<li><a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/">Grafana k6 — Open and closed models</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>React で mapper 層を置くかはフロントにドメイン層を持つかで決まる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>React で mapper 層を置くかはフロントにドメイン層を持つかで決まる</h1>
+  <figure>
+    <figcaption>API から届いた単価 800 を、そのまま画面に渡してよいか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>API の応答</b><span><code>price: 800</code> を受け取る</span></div>
+      <div><b>参照だけの画面</b><span>数値を読み、表示するときに「800 円」と整える</span></div>
+      <div><b>金額を編集・計算する機能</b><span>境界で単位と範囲を確認し、業務上の金額型に変換する</span></div>
+    </div>
+    <p>API が負の数も表せる一方、販売単価には負の数を認めないとする。型がどちらも数値というだけでは、販売単価として使える保証はない。変換時に制約を確認しておけば、計算するたびに API の事情を気にせずに済む。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>React コミュニティの多数派は「全 API に一律の mapper 層を敷かない」。生成型や共有型（OpenAPI / tRPC）をそのまま流し、ずれる箇所だけ局所的に変換する。</li>
+<li>ただしこれは「フロントにドメイン層を持たない」前提の帰結である。TanStack Query の世界観ではクライアントが持つのは「自分が所有しないサーバー状態のキャッシュ」で、API 型がそのままモデルになる。守るべき内部ドメインがないので、腐敗防止層も要らない。</li>
+<li>フロントにドメイン層（不変条件・業務ルール・状態遷移）を持つなら、API → ドメインの mapper は前提として要る。Android と Flutter の公式アーキテクチャガイドは、層ごとにモデルを分け、repository で API の形からドメインモデルに、ViewModel でドメインから UI state に変換する形を推奨している。</li>
+<li>つまり「mapper は少数派」は React 界隈の事実ではあるが、設計として劣るという意味ではない。分かれ目はドメイン層を持つかどうかである。</li>
+<li>置き場所は「境界（fetch 直後）」「TanStack Query の <code>select</code>」「レンダー中の派生」が中心。型の正規化は境界、ロケール依存の整形はレンダー時に寄せると衝突しにくい。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>「React でも mapper（API やドメインの型から UI 表示用への変換）が必要か」を、一次資料と OSS の実コードで検証する。ここでの mapper は、API 型 → ドメイン型 / ViewModel への変換関数・層を指す。日本で「Presenter パターン」と呼ばれる Container / Presentational 分割（コンポーネントの分け方）とは別物である。</p>
+<p>バックエンドと IPC の境界で wire 型と domain 型を分ける話は <a href="https://dio0550.github.io/dev-knowledge/docs/typescript/wire%E5%9E%8B%E3%81%A8domain%E5%9E%8B%E3%81%AFadapter%E5%A2%83%E7%95%8C%E3%81%A7%E5%88%86%E9%9B%A2%E3%81%99%E3%82%8B">wire 型と domain 型の adapter boundary パターン</a> を参照。本記事は「React の世界でそれが主流か」と「どこに置くか」を扱う。</p>
+<h2>判断軸・比較</h2>
+<h3>一次資料の立場</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>資料</th><th>mapper についての立場</th></tr></thead><tbody><tr><td>react.dev「You Might Not Need an Effect」</td><td>既存の props / state から計算できるものはレンダー中に計算する。変換層の要否には触れない</td></tr><tr><td>TkDodo「React Query Data Transformations」</td><td>置き場所をバックエンド・<code>queryFn</code>・レンダー・<code>select</code> で比較し、結論は It depends。可能ならバックエンドで UI 向けの形にするのが一番、最適化面では <code>select</code> を評価</td></tr><tr><td>Feature-Sliced Design「Types」</td><td>DTO はそのまま使ってよい場合がある。mapper は DTO が不便なときに使い、DTO の定義の近く（<code>shared/api</code> か <code>entities/&lt;x&gt;/api/</code>）に置く。必須とはしていない</td></tr><tr><td>bulletproof-react <code>docs/api-layer.md</code></td><td>型・検証スキーマ・fetcher・hook の 3 点セット。mapper には触れない</td></tr><tr><td>martinfowler.com「Modularizing React Applications」</td><td><code>convertPaymentMethods</code> で API 型を <code>PaymentMethod</code> に変換する腐敗防止層を示す。ただしアプリが育ってから導入するものとして描く</td></tr></tbody></table></div>
+<p>React 界隈の公式・準公式で「mapper 層を必ず敷け」と言っているものはない。FSD と Fowler 記事は「要るなら置き場所はここ」という書き方である。</p>
+<h3>置き場所の選択肢</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>置き場所</th><th>利点</th><th>コスト</th></tr></thead><tbody><tr><td>バックエンド / BFF で UI 向けに返す</td><td>フロントの変換がゼロ</td><td>公開 API など制御できない API では不可</td></tr><tr><td>fetch 直後の API 層で DTO → ドメイン型</td><td>API 変更の影響が 1 ファイルで済む</td><td>ファイルが増える。キャッシュに元の形が残らない</td></tr><tr><td>TanStack Query の <code>select</code></td><td>キャッシュは元の形のまま、選んだ値が変わったときだけ再レンダー</td><td><code>select</code> の参照を安定させる必要がある</td></tr><tr><td>レンダー中に派生（重ければ <code>useMemo</code>）</td><td>最も単純で React 公式の線上</td><td>複数画面で同じ変換が重複しやすい</td></tr><tr><td>専用 presenter / ViewModel 関数</td><td>表示ロジックを UI なしでテスト・再利用できる</td><td>React は props で同期するので Presentation Model の旨味は相対的に小さい</td></tr><tr><td>スキーマの parse ＋ <code>transform</code>（zod など）</td><td>検証と変換を境界で一度に済ませる</td><td>入力型と出力型の二重管理、parse コスト</td></tr><tr><td>OpenAPI / tRPC で型共有し変換しない</td><td>ボイラープレートゼロ</td><td>API の形がそのまま UI に漏れる</td></tr></tbody></table></div>
+<h3>OSS の実態（2026-12 時点の default branch）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>変換の持ち方</th></tr></thead><tbody><tr><td>Mastodon</td><td><code>api_types/accounts.ts</code> の <code>ApiAccountJSON</code> を <code>models/account.ts</code> の <code>createAccountFromServerJSON</code> で変換。HTML エスケープ済み表示名や絵文字展開など表示用の派生値まで作る。一律の mapper 層に最も近い</td></tr><tr><td>Bluesky social-app</td><td><code>state/queries/post-feed.ts</code> の <code>select</code> で生のフィードを slice 構造に組み替え、モデレーション判定を付与。生の <code>PostView</code> は保持したまま派生情報を足す形</td></tr><tr><td>Twenty</td><td>GraphQL（Apollo）でも <code>getRecordFromRecordNode</code> で connection / edges を平らにする。表示値への変換はフォーマット設定を引数で受ける純粋関数</td></tr><tr><td>Backstage</td><td><code>EntityPresentationApi.forEntity()</code> が表示名・アイコンを返す presenter を差し替え可能な API として公開</td></tr><tr><td>Sentry</td><td>チャート用の <code>transform*ToSeries</code> など用途別の変換を局所的に置く（<code>transform</code> を名前に含むファイルが 41 件）。エンティティ型は基本そのまま</td></tr><tr><td>cal.com</td><td>tRPC ＋ superjson で型を共有し汎用 mapper 層はない。日付文字列を <code>Date</code> に直す transformer やフォーム → mutation 入力の mapper を局所的に置く</td></tr><tr><td>bulletproof-react / Supabase Studio</td><td>変換なし。API 型（Supabase は OpenAPI 生成型）をそのまま返す。必要なら呼び出し側が <code>select</code> を渡す</td></tr></tbody></table></div>
+<h3>コミュニティの温度感</h3>
+<ul>
+<li>Reddit r/reactjs で DTO / mapper 層を推す記事（Johannes Kettmann「Path to a Cleaner React Architecture」）が議論になった際は、「wildly over engineered」「Java から来た人の発想」と否定寄りの声が多く、「<code>Pick</code> / <code>Omit</code> で問題のフィールドだけ直せ」という意見が目立った。一方で 10〜20 人規模なら構造が要る、zod で変換して成功した、という肯定もある。</li>
+<li>日本ではナレッジワークの Resource Set（<code>repositories/&lt;リソース&gt;/converter.ts</code>）が変換層を明示する代表例で、記事数としては少数派である。</li>
+</ul>
+<h3>なぜ React の多数派は変換しないのか</h3>
+<p>多数派が mapper を置かないのは、変換が不要だと判断した結果というより、そもそもフロントにドメイン層を持たない構成だからである。</p>
+<ul>
+<li><strong>React 公式と主要な構成例にドメイン層の概念がない</strong>。react.dev は state とコンポーネントの話に閉じており、bulletproof-react の feature 構成も <code>api / components / hooks / stores / types / utils</code> で、ドメインの置き場がない。</li>
+<li><strong>TanStack Query はクライアントのデータを「サーバー状態」と定義する</strong>。公式 Overview は、サーバー状態を「自分が管理・所有しない場所にリモートで永続化される」「他人が知らないうちに変更しうる共有物」と説明する。この見方では、クライアントにあるのはサーバーのドメインのキャッシュであり、API 型がそのままモデルになる。</li>
+<li><strong>Khalil Stemmler も「ルールがなければ層は要らない」とする</strong>。クライアントの層構成を論じた記事で、多くの場合クライアントには強制すべきルールがなく、そのときは controller から直接ネットワーク要求でよい、強制すべきポリシーが出てきたら interaction 層（DDD の Application / Domain 層に相当）を切り出す、と書いている。</li>
+</ul>
+<p>前提を揃えて比べると、ドメイン層を持つクライアントでは mapper 分離が公式の推奨になっている。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>ガイド</th><th>層とモデルの扱い</th></tr></thead><tbody><tr><td>Android「Data layer」</td><td>モデルクラスを分け、repository は他の層が必要とするデータだけを公開するのが good practice。少なくとも、データソースが受け取るデータがアプリの期待と合わない場合は新しいモデルを作ることを推奨。データソースや ViewModel にも別モデルを定義できるが、その分のクラスとロジックを文書化・テストする必要がある</td></tr><tr><td>Flutter「Guide to app architecture」</td><td>service が API を包み、repository が生データをドメインモデルに変換する。ViewModel はリポジトリのデータを UI state に変換する。View と ViewModel は 1 対 1 で、機能（多くは画面）ごとに 1 組</td></tr><tr><td>martinfowler.com「Modularizing React Applications」</td><td>React でも、ドメインロジックが育ったら API 型を <code>PaymentMethod</code> ドメインオブジェクトに変換する腐敗防止層を入れる</td></tr></tbody></table></div>
+<p>「内部ドメインが外部 API に依存するのは違和感がある」という感覚は、ドメイン層を持つ設計では正しい。Android と Flutter はそれを公式の推奨にしている。React で少数派に見えるのは、ドメイン層を持たない構成が多いからである。</p>
+<h3>UI とドメインの間の変換</h3>
+<p>ドメイン → UI の変換（ViewModel / UI state）も同じ構図になる。Flutter は ViewModel を機能（多くは画面）ごとに持ち、リポジトリのデータを画面用の形に変換させる。React では、この役割をコンポーネントのレンダー中の派生や <code>select</code> が担うことが多い。props がそのまま UI state になるので、ViewModel クラスを別に立てなくても成り立つ。ただし変換ロジックが重くなったら、画面ごとの純粋関数として切り出して UI なしでテストする。これは画面ごとに文言や見せ方が違うという前提とも合う（文言の置き場所は <a href="https://dio0550.github.io/dev-knowledge/docs/react/pattern/ui-copy-lives-in-ui-domain-returns-codes">文言は UI 側で持ちドメインと API は安定したコードを返す</a> を参照）。</p>
+<h3>React でドメイン層派は増えているか（2026-12 時点）</h3>
+<p>「増えている」と言い切れるデータはない。言える範囲と言えない範囲を分けておく。</p>
+<ul>
+<li><strong>伸びているもの：FSD のツール</strong>。npm の月間ダウンロードで、<code>@feature-sliced/eslint-config</code> と FSD 公式 linter の <code>steiger</code> の合計を react 本体の数で割った比率は、2022-11 の約 0.005% から 2026-10 の約 0.1% へ、約 20 倍になった。ただし FSD 公式は DTO をそのまま使ってよい場合があるとしており、mapper を必須にしていない。FSD の伸びは「層を切る人が増えた」ことを示すが、「mapper を挟む人が増えた」ことまでは示さない。</li>
+<li><strong>日本の記事は絶対数が増えたが比率は横ばい</strong>。Zenn の <code>ddd</code> トピックでタイトルがフロントエンド系の記事は、2021 年 2 件、2024 年 5 件、2025 年 約 10 件と増えた。ただしトピック全体も 53 件から 215 件に増えており、フロント系の比率は 2〜5% で上下している。2026 年はほぼゼロである。</li>
+<li><strong>発信自体は昔からある</strong>。DeNA の「FrontEnd:DDD」（2017）、Stemmler の立場変更（2019 年の「基本的に不要」から 2022 年の「フロントにも属する」へ）、JSConf JP 2022 の「宣言的 UI 時代のクライアントサイド DDD 大考察」、martinfowler.com の Juntao Qiu（2023）、Kettmann（2024）と、数年おきに繰り返し出ている。2025〜2026 年は FSD と「AI コーディングには層構造が効く」という文脈の記事が増え、目に付きやすくなった。</li>
+<li><strong>反対方向の潮流のほうが規模は大きい</strong>。型を共有・生成する <code>@trpc/server</code>、<code>openapi-typescript</code>、<code>orval</code> のダウンロードは FSD 系の数十〜百倍で、react 比でも伸びている。RSC 系では Next.js が Data Access Layer でクライアントに渡す DTO を作る設計を推奨しており、変換の置き場所がサーバー側に移っている。</li>
+<li><strong>主要な開発者調査には設問がない</strong>。State of React、State of JS、State of Frontend のいずれにも FSD・Clean Architecture・DDD の採用を問う設問がなく、採用率を直接示すデータは存在しない。</li>
+</ul>
+<p>まとめると、「一部の層では根強く、FSD を入口に層を切る人は増えている。ただし React 全体で mapper 派が主流になりつつあるとまでは言えない」が、データで支えられる範囲である。</p>
+<h2>指針</h2>
+<p>まず「フロントにドメイン層を持つか」を決め、そこから分岐する。</p>
+<h3>ドメイン層を持つ場合</h3>
+<ol>
+<li><strong>API → ドメインの mapper を境界（fetch 直後か repository 相当）に置く</strong>。ドメイン型は API 型を import しない。これは条件付きの選択ではなく、ドメイン層を持つことの前提である。</li>
+<li><strong>ドメイン → UI の変換は画面（機能）ごとに置く</strong>。軽ければレンダー中か <code>select</code>、重ければ画面ごとの純粋関数にする。</li>
+<li><strong>ドメイン層を持つべきサイン</strong>：クライアント側で強制すべき不変条件や業務ルールがある、API を自分で制御できないか頻繁に変わる、同じ判定（権限、モデレーションなど）を複数画面で使う、API の形が UI と大きく違う。</li>
+</ol>
+<p>たとえば予約画面で「取消期限ちょうどに受付終了」という判定を共有する。API が返す UTC の日時文字列は境界で変換し、ドメインは期限と現在時刻を同じ単位で比較する。</p>
+<pre tabindex="0"><code class="language-ts">// domain/reservation.ts
+export type Reservation = { cancelUntilMs: number };
+
+export function canCancel(reservation: Reservation, nowMs: number): boolean {
+  return nowMs &lt; reservation.cancelUntilMs;
+}
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// api/reservation.ts
+import type { Reservation } from '../domain/reservation';
+
+type ReservationResponse = { cancel_until: string };
+
+export function toReservation(response: ReservationResponse): Reservation {
+  const cancelUntilMs = Date.parse(response.cancel_until);
+  if (Number.isNaN(cancelUntilMs)) {
+    throw new Error('Invalid cancel_until');
+  }
+  return { cancelUntilMs };
+}
+</code></pre>
+<p><code>cancel_until</code> が <code>"2026-04-01T09:00:00Z"</code> なら、その 1 ミリ秒前は取消可能、同時刻は取消不可になる。日本時間を使う画面では、表示時にだけタイムゾーンを適用し、同じ期限を「18:00」と表示する。</p>
+<h3>ドメイン層を持たない場合（サーバー状態のキャッシュとして扱う）</h3>
+<ol>
+<li><strong>API 型をそのまま使う</strong>。OpenAPI 生成型や tRPC で型を共有する。</li>
+<li><strong>ずれた箇所だけ変換関数を置く</strong>。「日付文字列 → <code>Date</code>」「空文字 → <code>null</code>」「入れ子の平坦化」のような型の正規化で、置き場所は fetch 直後か <code>select</code>。</li>
+</ol>
+<h3>どちらでも共通</h3>
+<ul>
+<li><strong>ロケール依存の整形（日付・通貨・数値）は mapper に入れない</strong>。レンダー時に <code>Intl</code> で整形するか、ロケールやタイムゾーンを引数で受ける純粋関数にする。整形済み文字列をキャッシュに入れると、ロケール切り替えや SSR のハイドレーション不一致で問題になる。</li>
+<li><strong>途中で移行できる</strong>。最初はキャッシュとして扱い、ルールが育った箇所から mapper とドメイン型を足す（Fowler 記事と Stemmler の記事はどちらもこの段階的な導入を描いている）。</li>
+</ul>
+<h2>まとめ</h2>
+<p>React の多数派が mapper を置かないのは、フロントにドメイン層を持たない前提だからである。ドメイン層を持つなら、API → ドメインとドメイン → UI の変換は必要で、Android と Flutter の公式ガイドもそれを推奨している。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/learn/you-might-not-need-an-effect">You Might Not Need an Effect（react.dev）</a></li>
+<li><a href="https://tkdodo.eu/blog/react-query-data-transformations">React Query Data Transformations（TkDodo）</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/render-optimizations">Render Optimizations（TanStack Query）</a></li>
+<li><a href="https://feature-sliced.design/docs/guides/examples/types">Types（Feature-Sliced Design）</a></li>
+<li><a href="https://github.com/alan2207/bulletproof-react/blob/master/docs/api-layer.md">bulletproof-react api-layer.md</a></li>
+<li><a href="https://martinfowler.com/articles/modularizing-react-apps.html">Modularizing React Applications with Established UI Patterns（martinfowler.com）</a></li>
+<li><a href="https://martinfowler.com/eaaDev/PresentationModel.html">Presentation Model（Martin Fowler）</a></li>
+<li><a href="https://dev.to/jkettmann/path-to-a-cleaner-react-architecture-domain-entities-dtos-3ja0">Path to a Cleaner React Architecture: Domain Entities &amp; DTOs（Johannes Kettmann）</a></li>
+<li><a href="https://zenn.dev/knowledgework/articles/91a3dd575f99a2">フロントエンドアーキテクチャの話: Resource Set の紹介（ナレッジワーク）</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/overview">Overview（TanStack Query）</a></li>
+<li><a href="https://developer.android.com/topic/architecture/data-layer">Data layer（Android Developers）</a></li>
+<li><a href="https://docs.flutter.dev/app-architecture/guide">Guide to app architecture（Flutter）</a></li>
+<li><a href="https://khalilstemmler.com/articles/client-side-architecture/layers/">Client-Side Architecture: Layers（Khalil Stemmler）</a></li>
+<li><a href="https://khalilstemmler.com/articles/typescript-domain-driven-design/ddd-frontend">Does DDD Belong on the Frontend?（Khalil Stemmler）</a></li>
+<li><a href="https://speakerdeck.com/takefumiyoshii/frontend-ddd">FrontEnd:DDD（Takepepe, 2017）</a></li>
+<li><a href="https://speakerdeck.com/guvalif/client-side-ddd-in-the-age-of-declarative-ui">宣言的 UI 時代のクライアントサイド DDD 大考察（JSConf JP 2022）</a></li>
+<li><a href="https://nextjs.org/blog/security-nextjs-server-components-actions">How to Think About Security in Next.js（Next.js Blog）</a></li>
+<li><a href="https://github.com/npm/registry/blob/main/docs/download-counts.md">npm downloads API</a></li>
+<li><a href="https://tanstack.com/start/latest/docs/framework/react/guide/hydration-errors">Hydration Errors（TanStack Start）</a></li>
+<li><a href="https://github.com/mastodon/mastodon">mastodon/mastodon</a>、<a href="https://github.com/bluesky-social/social-app">bluesky-social/social-app</a>、<a href="https://github.com/twentyhq/twenty">twentyhq/twenty</a>、<a href="https://github.com/backstage/backstage">backstage/backstage</a>、<a href="https://github.com/getsentry/sentry">getsentry/sentry</a>、<a href="https://github.com/calcom/cal.com">calcom/cal.com</a>、<a href="https://github.com/supabase/supabase">supabase/supabase</a></li>
+</ul>
+</main>
+</body>
+</html>

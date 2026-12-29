@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>保存形式を移行してから文書のドメインモデルを作る</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>保存形式を移行してから文書のドメインモデルを作る</h1>
+  <figure>
+    <figcaption>ファイルの読み取りに成功したのに、なぜ編集できないのか？</figcaption>
+    <div class="map flow">
+      <div><b>V1 の検査</b><span>name は空白 3 文字の文字列</span></div>
+      <div><b>V2 への移行</b><span>title に空白 3 文字を引き継ぐ</span></div>
+      <div><b>文書の生成</b><span>空白を除くと空なので拒否</span></div>
+    </div>
+    <p>旧形式のデータを一文字も失わずに移せたことと、表題が有効なことは別々に確かめる。ここで移行を繰り返しても表題は変わらない。利用者が「議事録」と入力し直せば、文書の生成からやり直せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>仕様書エディタで旧ファイルを開くときは、まず読み込み側で <code>DocumentFileV1</code> を <code>DocumentFileV2</code> に移行する。この時点で手元にあるのは、まだ保存用のデータだ。</li>
+<li>次に、変換処理（Mapper）が V2 からタイトルを取り出し、<code>Document.create</code> に渡す。文書のルールを満たしたとき、初めて編集用の <code>Document</code> ができる。</li>
+<li>この設計では、ドメイン側にファイル形式のバージョンを判定する処理も、V1 から V2 への移行処理も置かない。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>「ログイン機能」という仕様書を開く。旧アプリは表題を <code>name</code>、現行アプリは <code>title</code> という項目に保存する。利用者がどちらのファイルを開いても、同じ文書を編集できるようにしたい。</p>
+<p>ここではファイルの構造を表す型を <strong>保存型</strong>、アプリが扱う文書とそのルールを表すものを <strong>ドメインモデル</strong> と呼ぶ。この例では <code>DocumentFileV1</code> と <code>DocumentFileV2</code> はどちらも保存型で、ドメインモデルは <code>Document</code> 一つだ。まずタイトルだけに絞って、値を追ってみる。</p>
+<pre tabindex="0"><code class="language-text">旧保存型（DocumentFileV1）
+{version: 1, name: "ログイン機能"}
+    ↓ ① 保存形式を移行する
+現行の保存型（DocumentFileV2）
+{version: 2, title: "ログイン機能"}
+    ↓ ② Mapper が表題だけを渡す
+Document.create("ログイン機能")
+    ↓ ③ 文書のルールを満たした
+編集用の文書（Document）
+{title: "ログイン機能"}
+</code></pre>
+<p>① では項目名が <code>name</code> から <code>title</code> に変わり、ファイル形式のバージョン（<code>version</code>）が 1 から 2 に上がる。② でドメインに渡るのは文字列「ログイン機能」だけだ。③ で文書を作るときには、それが V1 の <code>name</code> だったか、V2 の <code>title</code> だったかを知る必要がない。ここまでの処理はメモリ上で完結し、元ファイルは V1 のまま残る。</p>
+<h2>判断軸・比較</h2>
+<h3>移行に成功しても文書を作れないのはなぜか</h3>
+<p>「タイトルは文字列として保存する」「空白だけのタイトルでは文書を確定できない」という二つの仕様がある。旧ファイルの <code>name</code> を変えて試すと、両者が別の判断だと分かる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>V1 の <code>name</code></th><th>保存形式の検査と移行</th><th>ドメインでの文書の生成</th></tr></thead><tbody><tr><td><code>"ログイン機能"</code></td><td>V2 の <code>title</code> に文字列を移す</td><td>成功。文書を編集できる</td></tr><tr><td><code>"   "</code>（空白だけ）</td><td>成功。空白も文字列なので、そのまま移す</td><td>失敗。タイトルの入力を求められる</td></tr><tr><td><code>123</code>（数値）</td><td>V1 の構造に合わないため、移行前に止める</td><td>呼び出さない</td></tr></tbody></table></div>
+<p>空白を見つけた移行処理が勝手に「無題」と補えば、新規作成では拒否されるタイトルが、旧ファイルを開いたときだけ別の値で確定してしまう。空白を許すか、何を既定値にするかは文書側の仕様として決める。</p>
+<p>この違いは、仕様を一つずつ変えてみると分かりやすい。保存キーを <code>name</code> から <code>title</code> に変えても、空白を拒否する条件は変わらない。逆に、明日からタイトルを 100 文字以内に制限しても、V1 から V2 に文字列を移す処理は変わらない。101 文字の旧タイトルをどう直すかは、文書を作るときに扱う。</p>
+<h3>ファイル形式のバージョンをドメインで判定すると何が起きるか</h3>
+<p>仮に <code>Document.create(file)</code> が <code>file.version</code> を調べ、V1 なら <code>file.name</code>、V2 なら <code>file.title</code> を使うとする。すると V1 の読み込みを廃止するだけで、文書を作る関数を修正することになる。新規作成の呼び出し元も、まだ保存していない文書にファイル形式のバージョンを付ける必要が出てくる。</p>
+<p>代わりに <code>Document.create(title)</code> とすれば、三つの経路が同じ入口に合流する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>操作</th><th>文書を作る前に行うこと</th><th>ドメインへの入力</th></tr></thead><tbody><tr><td>V1 を開く</td><td>V1 を検査し、V2 に移行して <code>title</code> を取り出す</td><td><code>Document.create("ログイン機能")</code></td></tr><tr><td>V2 を開く</td><td>V2 を検査し、<code>title</code> を取り出す。移行は不要</td><td><code>Document.create("ログイン機能")</code></td></tr><tr><td>新規作成</td><td>入力欄からタイトルを受け取る。保存型は不要</td><td><code>Document.create("ログイン機能")</code></td></tr></tbody></table></div>
+<p>保存時は逆向きに、Mapper が <code>Document</code> から保存する項目を選び、<code>version: 2</code> を付ける。V1 から開いた文書も、現行形式で保存する限り V1 へ戻す処理は要らない。V1 での保存も必要なら、編集内容を V1 で表現できるかを確認する。</p>
+<h3>ファイル形式のバージョンと文書の改訂番号を区別する</h3>
+<p>仕様書の表紙には「第7版」と書かれている。この文書を V1 から V2 に移行しただけで「第8版」にすべきだろうか。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>値</th><th>何が起きたときに変わるか</th><th>どこで使うか</th></tr></thead><tbody><tr><td>ファイル形式のバージョン <code>version: 1 → 2</code></td><td>アプリが読み書きするデータ構造を変えた</td><td>ファイルの読み込み・移行・保存</td></tr><tr><td>仕様書の改訂番号 <code>revision: 7</code></td><td>利用者が改訂を承認したときに進める、と業務で決めた</td><td>文書の承認・履歴管理</td></tr></tbody></table></div>
+<p>この例では移行後も第7版のままだ。改訂番号はファイルにも保存するが、番号を進める条件はドメインが決める。ファイルに書かれる項目を一律にドメインから除くと、この違いが失われる。</p>
+<h2>指針</h2>
+<h3>いつ二段階の変換が必要か</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>読み込み方</th></tr></thead><tbody><tr><td>まだ V1 しか存在しない</td><td>V1 の構造を検査し、必要な値を直接ドメインに渡す。将来の保存型は用意しない</td></tr><tr><td>V1 と V2 に対応し、現行形式を共通の入口にしたい</td><td>V1 だけ V2 に移行し、V2 用の Mapper を共用する。この記事の例に当たる</td></tr><tr><td>V1 と V2 の差が小さく、バージョンごとに値を読み取れば十分</td><td>V1 から <code>name</code>、V2 から <code>title</code> を取り出し、それぞれ同じ生成処理を呼べる。中間の V2 オブジェクトは省ける</td></tr><tr><td>現行の保存内容と編集内容が一致する</td><td>検証後の値をそのまま編集に使える。移行があっても、同じ項目を写すためだけの Mapper は要らない</td></tr></tbody></table></div>
+<p>バージョンをどこで判定するかと、変換途中で V2 のデータを作るかは別々に決められる。どの方法でも、文書を作る側はファイル形式のバージョンを意識せずに済む。</p>
+<h3>どの判断をドメインに残すか</h3>
+<p>ファイル形式を変えても利用者にとって意味が残る判断を探す。例えば「V1 には承認記録がない」という事実を取り出すのは読み込み側の仕事だ。その文書を承認済みと扱えるかは、業務上の承認条件で決まる。移行の途中でその判断が必要なら、読み込み側が記録の有無などを渡してドメインのルールを使う。</p>
+<p>また、ファイル形式のバージョンごとの仕様を比較し、変換でどの情報が失われるかを利用者に示す製品なら、変換自体がドメインの中心になり得る。「移行処理は必ずドメインの外」と一般化せず、そのアプリで利用者が何を判断したいかを見る。</p>
+<h3>編集を始めてからは文書全体のルールが働く</h3>
+<p>ここからは例に章と参照を加える。利用者が章を削除できるかは、ファイル形式のバージョンにかかわらず同じ手順で決められる。</p>
+<p>次の仕様書では、章の削除によるリンク切れを禁止しているとする。</p>
+<pre tabindex="0"><code class="language-text">ログイン機能
+├─ 認証       id = auth
+└─ 画面遷移   参照先 = auth
+
+参照あり → 「認証」の削除を拒否
+参照なし → 「認証」を削除できる
+</code></pre>
+<p>「認証」章を単独で渡されても、ほかの章から参照されているか分からない。文書全体を受け取る削除処理にすれば、他の章からの参照を調べ、削除後もリンク先が残ることを保証できる。</p>
+<details>
+<summary>TypeScript の例で、削除後に残る章の参照を調べる</summary>
+<pre tabindex="0"><code class="language-ts">type Section = Readonly&lt;{ id: string; references: readonly string[] }&gt;;
+type Document = Readonly&lt;{ title: string; sections: readonly Section[] }&gt;;
+
+export function removeSection(doc: Document, id: string) {
+  const remaining = doc.sections.filter(section =&gt; section.id !== id);
+  if (remaining.length === doc.sections.length) {
+    return { ok: false, error: "SectionNotFound" } as const;
+  }
+  if (remaining.some(section =&gt; section.references.includes(id))) {
+    return { ok: false, error: "SectionInUse" } as const;
+  }
+  return { ok: true, value: { ...doc, sections: remaining } } as const;
+}
+</code></pre>
+<p>この例は章 ID の一意性を生成時に確認済みとする。削除後に残る章だけを確認するので、削除対象の自己参照は妨げにならない。ボタン、ショートカット、一括編集のどこからでも同じルールを適用できる。</p>
+</details>
+<p>文書内の変更を一つの入口から行い、操作ごとにこの整合性を保証するなら、DDD では <code>Document</code> が集約ルートの候補になる。逆に、一つのファイルが独立して編集できる複数の図を格納していて、図をまたぐ制約がなければ、図ごとに集約を分けられる。保存するファイル数だけでは決められない。</p>
+<h3>実装例で、何を分けているかを確かめる</h3>
+<p>Apple の SwiftUI 公式サンプルでは <code>ChecklistDocument</code> がファイルを読み書きし、<code>Checklist</code> が項目の集まりを表す。JSON から直接 <code>Checklist</code> を復元し、保存にも <code>Checklist</code> のスナップショットを使う。ここでは読み書きの担当を分けつつ、内容を表す型を兼用している。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>実装</th><th>実際に分けているもの</th><th>設計に生かせる点</th></tr></thead><tbody><tr><td>ProseMirror</td><td>文書の木構造に対して、各ノードがどんな子を持てるかをスキーマで定める</td><td>段落内に置ける要素の制限は、編集中にも必要なルールになる</td></tr><tr><td>tldraw</td><td>図形・ページ・接続情報を <code>document</code>、選択やカメラ位置を <code>session</code> に区分する。図形の削除時には関連する接続情報も取り除く</td><td>選択状態を保存しても、共有する図の一部にする必要はない</td></tr><tr><td>JupyterLab</td><td><code>IModel</code> が内容と変更通知を担い、<code>IContext</code> が保存や復元を仲介する。同じファイルをノートブックとしてもテキストとしても開ける</td><td>どのモデルが必要かは利用者の編集操作によって変わる</td></tr></tbody></table></div>
+<p>これらは文書を扱う実装例で、各製品が DDD を採用しているという意味ではない。</p>
+<p>形式に書かれた制約が編集にも関わる例もある。OpenAPI 3.1.1 の <code>operationId</code> は、指定する場合に API 全体で一意である必要がある。YAML でも JSON でもこの制約は変わらない。API 仕様書エディタなら、操作を複製したときにも重複を調べたい。</p>
+<h2>まとめ</h2>
+<p>保存側は古いファイルから現在の形式で値を取り出す。ドメインはその値で文書を作ってよいかを判断する。変換の境目を確認するには、新規作成でも旧ファイルの読み込みでも同じ文書のルールが働くかを試す。</p>
+<h2>続けて読む</h2>
+<ul>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/document-file-migration">バージョンの判定、移行に失敗したときの扱い、再保存の実装</a></li>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/document-model-folders">domain と models を分ける判断基準</a></li>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/%E7%B7%A8%E9%9B%86%E4%B8%AD%E3%81%AE%E4%B8%80%E6%99%82%E7%8A%B6%E6%85%8Bdraft%E3%81%A8bounds%E3%82%92%E3%83%89%E3%83%A1%E3%82%A4%E3%83%B3%E3%81%A8%E3%81%97%E3%81%A6%E6%89%B1%E3%81%86%E3%81%B9%E3%81%8D%E3%81%8B">編集中の一時状態をドメインとして扱うべきか</a></li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li>Martin Fowler <a href="https://martinfowler.com/eaaCatalog/domainModel.html">Domain Model</a> ／ <a href="https://martinfowler.com/bliki/DDD_Aggregate.html">DDD Aggregate</a></li>
+<li>Martin Fowler <a href="https://martinfowler.com/eaaCatalog/dataMapper.html">Data Mapper</a>（データベースとメモリ上のオブジェクトを分ける考え方を、ここでは文書ファイルに応用した）</li>
+<li>Apple <a href="https://developer.apple.com/documentation/swiftui/building-a-document-based-app-with-swiftui">Building a document-based app with SwiftUI</a></li>
+<li><a href="https://prosemirror.net/docs/guide/#schema">ProseMirror Guide — Schemas</a></li>
+<li><a href="https://spec.openapis.org/oas/v3.1.1.html#operation-object">OpenAPI Specification 3.1.1 — Operation Object</a></li>
+<li>tldraw <a href="https://tldraw.dev/sdk-features/persistence">Persistence</a> ／ <a href="https://tldraw.dev/sdk-features/side-effects">Side effects</a></li>
+<li>JupyterLab <a href="https://jupyterlab.readthedocs.io/en/stable/extension/documents.html">Documents</a></li>
+</ul>
+</main>
+</body>
+</html>

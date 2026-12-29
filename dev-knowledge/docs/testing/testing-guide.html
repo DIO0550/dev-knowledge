@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ソフトウェアテストの種類と使い分け一覧</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>ソフトウェアテストの種類と使い分け一覧</h1>
+  <figure>
+    <figcaption>一つの注文テストが E2E にもスモークにもなるのはなぜか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>試すこと</b><span>配備直後に 800 円の商品を注文し、履歴を開き直す</span></div>
+      <div><b>範囲は E2E</b><span>画面の操作から注文の保存、履歴の再表示まで通す</span></div>
+      <div><b>目的はスモーク</b><span>失敗したら続く大規模な検証を保留する</span></div>
+      <div><b>判定は具体例</b><span>作成した注文番号と 800 円の組が履歴にあるかを見る</span></div>
+    </div>
+    <p>注文経路を通すだけでは、割引額が小計を超えたときの誤りは見つけにくい。そこで金額計算の関数には小計と割引額を生成して渡し、請求が負にならないか調べる。漏らしたくない故障を決めると複数の手法を組み合わせる理由が見える。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>範囲・目的・方法</strong> を分けて読む。単体は「どこまで」、スモークは「何の判断に使うか」、プロパティベースは「どう入力を作り、何を確かめるか」を表す。</li>
+<li>テスト名は重ねて使える。たとえば配備直後に注文を 1 件作って履歴で確認する検査は、E2E のスモークテストになり得る。</li>
+<li>下の一覧は知りたいことから引ける。各記事で具体例、期待結果、見逃す故障、関連する手法を確認できる。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>「スモークテストとプロパティテストなら、どちらを CI に入れるべきか」。注文サービスなら両方に出番がある。配備した環境で注文できない事故と、特定の割引額で請求額が負になる事故には、異なる検査が効く。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th><a href="https://dio0550.github.io/dev-knowledge/docs/testing/smoke">スモークテスト</a></th><th><a href="https://dio0550.github.io/dev-knowledge/docs/testing/property">プロパティベーステスト</a></th></tr></thead><tbody><tr><td>知りたいこと</td><td>この版で次の検証に進めるか</td><td>規則を破る入力があるか</td></tr><tr><td>注文での例</td><td>商品を 1 個注文し履歴で確認</td><td>小計と割引額を生成して請求額の範囲を検証</td></tr><tr><td>失敗したら</td><td>配備先や依存先を確認し後続を保留</td><td>小さな反例を再現して計算規則を確認</td></tr><tr><td>通っても残るリスク</td><td>未検査の金額や競合</td><td>実際の接続設定や性質に書かなかった要件</td></tr></tbody></table></div>
+<p>以下は JSTQB のテストレベル・テストタイプ・技法を土台に、実務の呼び名や開発手法を探しやすい場所に配置した索引だ。規格上の分類をそのまま並べたものではない。金額や HTTP ステータス、時間目標は各記事の例であり、組織共通の基準ではない。</p>
+<h2>判断軸・比較</h2>
+<h3>1. 変更や配備の後で何を判断するか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/smoke">スモークテスト</a></td><td>配備直後に検証を続けてよいか</td><td>代表注文を作成し、履歴から読める</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/sanity">サニティテスト</a></td><td>修正ビルドの対象部分を先に見たい</td><td>修正箇所と隣接条件が通る</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/confirmation">確認テスト（再テスト）</a></td><td>報告された不具合が直ったか</td><td>同じ入力と状態で失敗が消える</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/regression">回帰テスト</a></td><td>別の機能を壊していないか</td><td>別キーの注文は引き続き成立</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/characterization">特性テスト</a></td><td>変更前の実際の挙動を守りたい</td><td>丸めや例外の変化を検出</td></tr></tbody></table></div>
+<h3>2. どこからどこまで動かすか</h3>
+<p>JSTQB の 5 レベルはコンポーネント、コンポーネント統合、システム、システム統合、受け入れだ。下表では 2 種類の統合を 1 記事で比較する。API と UI は主に入口、E2E は経路を表す。単純に小さい順の階段にはならない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/unit">単体テスト</a></td><td>計算規則を素早く切り分けたい</td><td>5,000 円ちょうどなら送料無料</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/integration">結合・統合テスト</a></td><td>部品をつないだときだけ失敗する</td><td>実 DB の一意制約が重複を拒む</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/system">システムテスト</a></td><td>製品全体として要件を満たすか</td><td>注文確定後に明細と在庫が一致</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/acceptance">受け入れテスト（UAT など）</a></td><td>業務や運用に導入できるか</td><td>担当者が当日分の返品を締められる</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/e2e">E2E テスト</a></td><td>一連の業務が最後まで通るか</td><td>購入後に注文を履歴から再表示</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/api">API テスト</a></td><td>HTTP 経由で正しく処理されるか</td><td>拒否時に注文が増えない</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/contract">契約テスト</a></td><td>独立リリースで連携が壊れないか</td><td>利用側が読む金額の型と意味を維持</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/component">UI コンポーネントテスト</a></td><td>画面部品の操作だけ試したい</td><td>送信中の再操作を防ぎ失敗後に復帰</td></tr></tbody></table></div>
+<h3>3. どの入力・操作を試すか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/negative">正常系・準正常系・異常系テスト</a></td><td>注文が成立しないとき何を保証するか</td><td>拒否と通信断で再試行の扱いを分ける</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/examples">例示・パラメータ化テスト</a></td><td>重要な具体例を仕様として残したい</td><td>表の入力に対して金額が完全一致</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/equivalence">同値分割</a></td><td>入力候補が多すぎる</td><td>有効・無効の各区分を 1 回以上通す</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/boundary">境界値分析</a></td><td>以上と超過の取り違えが心配</td><td>数量 0・1・10・11 を照合</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/decision">デシジョンテーブルテスト</a></td><td>例外ルールが重なる</td><td>会員でも離島なら追加料金</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/state">状態遷移テスト</a></td><td>処理順で結果が変わる</td><td>出荷後の取消を拒否し在庫を維持</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/pairwise">ペアワイズテスト</a></td><td>環境の組み合わせが大きい</td><td>どの二列を選んでも全ペアが出る</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/exploratory">探索的テスト</a></td><td>未知の失敗を探したい</td><td>再現手順と未探索領域を記録</td></tr></tbody></table></div>
+<h3>4. 入力を生成する、または正解が分かりにくい出力を判定する</h3>
+<p>合否を決める根拠をテストオラクルと呼ぶ。具体的な期待値のほか、満たすべき性質、比較用の実装、承認済みのデータも根拠にできる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/property">プロパティベーステスト</a></td><td>入力の組が多く全列挙できない</td><td>請求額は常に 0 円以上、小計以下</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/model">モデルベーステスト</a></td><td>操作の長い履歴を調べたい</td><td>各操作後の在庫がモデルと一致</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/fuzz">ファズテスト</a></td><td>入力処理の想定漏れが心配</td><td>想定したエラーと異常終了を区別</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/metamorphic">メタモルフィックテスト</a></td><td>正解を直接計算しにくい</td><td>並べ替え前後で合計額が変わらない</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/differential">差分テスト</a></td><td>新旧の計算が等価か</td><td>差額を仕様変更と意図しない差に分類</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/snapshot">スナップショットテスト</a></td><td>出力構造の変化を見たい</td><td>承認済みの明細と差分を比較</td></tr></tbody></table></div>
+<h3>5. 画面を使う人にとって何が問題になるか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/visual">ビジュアルリグレッションテスト（VRT）</a></td><td>画面の重なりや欠けを見つけたい</td><td>基準画像からの差分を確認</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/accessibility">アクセシビリティテスト</a></td><td>キーボードや読み上げで利用できるか</td><td>操作でき、エラーや完了を認識できる</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/usability">ユーザビリティテスト</a></td><td>機能は動くのに利用者が迷う</td><td>自力達成、迷った場所、誤操作</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/compatibility">互換性・クロスブラウザテスト</a></td><td>特定の環境だけ失敗する</td><td>各環境で入力から確定まで通る</td></tr></tbody></table></div>
+<h3>6. 負荷のかけ方をどう変えるか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/performance">性能・負荷テスト</a></td><td>普段の混雑時に要件を満たすか</td><td>毎秒 50 件で p95 と失敗率を測る</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/stress">ストレス・限界テスト</a></td><td>想定以上の需要で何が先に詰まるか</td><td>遅延や拒否が増えた段階と復帰時間</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/spike">スパイクテスト</a></td><td>販売開始直後だけ遅くなる</td><td>急増直後の失敗率と回復時間</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/soak">耐久・長時間テスト</a></td><td>数時間後にだけ遅くなる</td><td>同じ負荷でメモリ使用量や待ちが増える</td></tr></tbody></table></div>
+<h3>7. 動作条件が変わっても何を守るか</h3>
+<p>機能テストは「注文を取り消すと在庫が戻る」などの振る舞いを確認する。非機能テストは性能、信頼性、セキュリティ、使いやすさなどの品質特性を調べる。例えば障害復旧後に注文が 1 件だけあることと、復旧にかかった時間は同じ試験で測れる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/functional">機能テストと非機能テスト</a></td><td>何ができるか、どの程度できるか</td><td>結果の正しさと応答時間を別々に記録</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/concurrency">並行性テスト</a></td><td>残り 1 個を 2 人が同時購入する</td><td>確定 1 件、残数 0、二重請求なし</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/migration">データ移行テスト</a></td><td>移行で明細や金額が変わらないか</td><td>注文別の合計、参照先、差分反映</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/security">セキュリティテスト</a></td><td>利用者間で注文が混ざらないか</td><td>本人だけ閲覧可、拒否時は変更なし</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/recovery">障害復旧・フェイルオーバーテスト</a></td><td>障害後に安全に再開できるか</td><td>復旧時間と失われた更新を照合</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/chaos">障害注入とカオスエンジニアリング</a></td><td>一部の依存先が遅くても継続できるか</td><td>注文成功率と通知の滞留が回復</td></tr></tbody></table></div>
+<h3>8. テスト自体をどう評価し、開発に組み込むか</h3>
+<p>静的・動的は対象を実行するかの違い、手動・自動は作業を誰が実行するかの違いだ。たとえばレビューは人による静的テスト、型検査は自動の静的検査、手動の画面操作と自動 E2E はどちらも動的テストに当たる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>テスト名・関連用語</th><th>どんなときに使うか</th><th>判定の例・観測点</th></tr></thead><tbody><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/static">静的テスト</a></td><td>仕様の矛盾を実装前に解消したい</td><td>境界条件の食い違いを発見</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/coverage">ブラックボックス・ホワイトボックスとカバレッジ</a></td><td>仕様と実装のどこが未検証か</td><td>分岐を両方通っても等号は未検査</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/mutation">ミューテーションテスト</a></td><td>実行されたのにバグが残る</td><td>比較演算子の変化でテストが落ちるか</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/doubles">テストダブル</a></td><td>外部依存を切り離したい</td><td>返答の制御と依頼回数の検証を区別</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/bdd">TDD・BDD・ATDD</a></td><td>実装前に期待結果を合意したい</td><td>具体例を受け入れ条件や小さなテストにする</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/flaky">不安定なテスト（flaky test）</a></td><td>変更なしで成否が揺れる</td><td>時刻、順序、競合、初回失敗を比較</td></tr><tr><td><a href="https://dio0550.github.io/dev-knowledge/docs/testing/strategy">テストピラミッドと CI</a></td><td>どの段階で何を走らせるか</td><td>故障を再現できる最小範囲と代表経路</td></tr></tbody></table></div>
+<h2>指針</h2>
+<h3>同じ変更にテストを組み合わせる例</h3>
+<p>「クーポン適用後の小計が 5,000 円以上なら送料無料」に変える。どのケースもブラウザで何度も試す必要はない。次のように失敗の原因ごとに置き場所を変える。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>守りたいこと</th><th>必要な最小の観測</th><th>組み合わせ</th></tr></thead><tbody><tr><td>境目を 1 円間違えない</td><td>4,999 円で有料、5,000 円で無料</td><td>単体 × 境界値 × 固定例</td></tr><tr><td>過剰な割引でも小計が負にならない</td><td>多数の小計と割引額の組で検証</td><td>単体 × プロパティベース</td></tr><tr><td>送料計算に割引後の額を渡す</td><td>5,000 円から 1 円引くと有料</td><td>結合 × 業務例</td></tr><tr><td>画面と保存後の請求額が一致する</td><td>1 件を購入して履歴を開き直す</td><td>ブラウザ E2E × 回帰</td></tr><tr><td>配備先でもその経路が通る</td><td>上の代表例を配備直後に実行</td><td>E2E × スモーク</td></tr></tbody></table></div>
+<p>チェックを追加するときは「このテストだけが見つける故障は何か」「何を本物にするか」「失敗時にどの判断を変えるか」を先に書く。実行時期や自動化の範囲を決めやすくなる。</p>
+<h2>まとめ</h2>
+<p>名前に迷ったら「どんな故障を、どこまで動かし、何を見て判定するか」の一文に戻る。条件の網羅と、実環境で一連の処理が動くことは別々に確認できる。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level シラバス v4.0.J02（第 2〜5 章）</a></li>
+<li><a href="https://glossary.istqb.org/en_US/term/smoke-testing">ISTQB Glossary — Smoke testing</a></li>
+<li><a href="https://fast-check.dev/docs/introduction/what-is-property-based-testing/">fast-check — What is Property-Based Testing?</a></li>
+<li><a href="https://martinfowler.com/articles/practical-test-pyramid.html">Ham Vocke — The Practical Test Pyramid</a></li>
+<li><a href="https://grafana.com/docs/k6/latest/testing-guides/test-types/">Grafana k6 — Load test types</a></li>
+</ul>
+</main>
+</body>
+</html>

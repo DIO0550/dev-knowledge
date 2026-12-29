@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>コンテナの JVM は何も指定しないとヒープがメモリ上限の 25% になるので、比率か Buildpacks の計算機で決める</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>java / jvm</header>
+  <h1>コンテナの JVM は何も指定しないとヒープがメモリ上限の 25% になるので、比率か Buildpacks の計算機で決める</h1>
+  <figure>
+    <figcaption>上限 1 GiB なら、Java のオブジェクトに全量を使えるか？</figcaption>
+    <div class="map layers">
+      <div><b>コンテナ</b><span>上限は 1,024 MiB</span></div>
+      <div><b>ヒープ</b><span>最大を 25% とすると 256 MiB</span></div>
+      <div><b>ヒープの外</b><span>スレッドのスタックやクラス情報などにも領域が必要</span></div>
+    </div>
+    <p>生きたオブジェクトだけで 300 MiB 必要なら、例の上限には 44 MiB 足りない。逆にヒープ上限を 1,024 MiB に設定すると、他の領域が増えたときにコンテナの上限を超え得る。最大値と現在の使用量も分けて読む。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>今の JDK（10 以降、cgroup v2 は 15 以降）はコンテナのメモリ上限を読む。ただし最大ヒープの既定は上限の 25%（<code>MaxRAMPercentage=25</code>）なので、1GiB のコンテナでも最大ヒープは 256MB にしかならない。何も指定しないと、上限の 4 分の 3 が使われないまま、ヒープ不足の <code>OutOfMemoryError</code> が起きうる。</li>
+<li>決め方は 3 通りある。<code>-Xmx</code> で固定する、<code>-XX:MaxRAMPercentage</code> で比率にする、Paketo Buildpacks（<code>spring-boot:build-image</code>）のメモリ計算機に任せる。どれが主流かは界隈で割れていて、実際の OSS でも 3 通りとも使われている。コンテナの上限と連動するのは後の 2 つだ。</li>
+<li>ヒープを上限の 100% にはしない。Metaspace、JIT のコードキャッシュ、スレッドスタック、ダイレクトバッファ、GC の管理領域はヒープの外にある。比率で決めるなら 50〜75% が目安になる。Buildpacks の計算機は、これらを差し引いた残りをヒープにする。</li>
+<li>GC は JDK 26 までは自動で選ばれ、CPU が 2 未満かメモリが約 1.75GB 未満だと Serial GC になる。小さいコンテナで気づかずに Serial GC になっていることがある。JDK 27 では JEP 523 で常に G1 が選ばれるようになった。</li>
+<li>Kubernetes で <code>OOMKilled</code>（終了コード 137）になったら、ヒープ以外も含めたプロセス全体が上限を超えている。<code>java.lang.OutOfMemoryError</code> ならヒープが足りないかリークしている。この 2 つは原因も対策も別だ。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象：HotSpot JVM（OpenJDK・Temurin など）の JDK 21〜27、Linux のコンテナ（Docker・Kubernetes）で動かす Spring Boot アプリ。</li>
+<li>扱うのは JVM の起動オプションの側だ。アプリの設計の側（Bean のスコープやキャッシュの持ち方）は <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/spring-bean-scope-lifetime-and-memory">Bean のスコープと寿命から見たメモリ</a> を参照。</li>
+<li>既定値は JDK のソース（<code>gc_globals.hpp</code>、<code>arguments.cpp</code>、<code>gcConfig.cpp</code>）のタグ <code>jdk-21+35</code>・<code>jdk-25+36</code>・<code>jdk-26-ga</code> で確認した。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>JVM がメモリ上限をどう読むか</h3>
+<ul>
+<li><code>-XX:+UseContainerSupport</code> は JDK 10 から既定で有効で、cgroup のメモリ上限と CPU 上限を「マシンのメモリと CPU」として扱う。cgroup v2 への対応は JDK 15 で入り、11.0.16 と 8u372 にもバックポートされている。</li>
+<li>最大ヒープは、読み取ったメモリ量に次の比率を掛けて決まる。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>フラグ</th><th>既定値</th><th>意味</th></tr></thead><tbody><tr><td><code>MaxRAMPercentage</code></td><td>25.0</td><td>最大ヒープ＝メモリ × 25%</td></tr><tr><td><code>MinRAMPercentage</code></td><td>50.0</td><td>メモリがごく小さい環境（約 250MB 未満）では、こちらの比率を最大ヒープに使う</td></tr><tr><td><code>InitialRAMPercentage</code></td><td>JDK 25 まで 1.5625、JDK 26 から 0</td><td>初期ヒープの比率。JDK 26 の JDK-8371986 で既定値がなくなり、初期ヒープは JVM が小さく決めるようになった</td></tr></tbody></table></div>
+<p><code>MinRAMPercentage</code> は名前に反して「最小ヒープ」ではない。<code>arguments.cpp</code> は、メモリ × <code>MinRAMPercentage</code> が既定の <code>MaxHeapSize</code>（64bit で約 124MB）を下回る小さな環境でだけ、この比率で最大ヒープを決める。</p>
+<pre tabindex="0"><code class="language-text">コンテナのメモリ上限    何も指定しないときの最大ヒープ
+256MiB                 64MiB   （25%）
+512MiB                 128MiB  （25%）
+1GiB                   256MiB  （25%）
+4GiB                   1GiB    （25%）
+</code></pre>
+<p>実際の値はコンテナの中で確かめられる。</p>
+<pre tabindex="0"><code class="language-bash"># JVM が認識したコンテナの上限
+java -XshowSettings:system -version
+
+# 決まった最大ヒープと GC
+java -XX:+PrintFlagsFinal -version | grep -E ' MaxHeapSize | UseG1GC | UseSerialGC '
+</code></pre>
+<h3>ヒープの外で使うメモリ</h3>
+<p>コンテナの上限に効くのはプロセス全体のメモリ（RSS）だ。ヒープ以外に次の領域がある。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>領域</th><th>フラグ</th><th>既定</th><th>目安</th></tr></thead><tbody><tr><td>Metaspace（クラスのメタデータ）</td><td><code>-XX:MaxMetaspaceSize</code></td><td>上限なし</td><td>Spring Boot アプリで 100〜200MB 程度。ロードするクラス数で決まる</td></tr><tr><td>コードキャッシュ（JIT の結果）</td><td><code>-XX:ReservedCodeCacheSize</code></td><td>240MB（予約）</td><td>予約量で、実際に使う量はもっと少ない</td></tr><tr><td>スレッドスタック</td><td><code>-Xss</code></td><td>1MB／スレッド（Linux x64）</td><td>プラットフォームスレッドの数 × 1MB。Tomcat の既定の最大は 200 スレッド</td></tr><tr><td>ダイレクトバッファ</td><td><code>-XX:MaxDirectMemorySize</code></td><td>最大ヒープと同じ</td><td>Netty などが使う</td></tr><tr><td>GC の管理領域・JVM 内部</td><td>なし</td><td>GC の種類とヒープの大きさによる</td><td>G1 はヒープの数 %</td></tr></tbody></table></div>
+<p>仮想スレッドのスタックは、プラットフォームスレッドと違ってヒープ上のオブジェクトとして保存される（JEP 444）。仮想スレッドを有効にすると、スタックの分のメモリがヒープの外からヒープの中に移る。</p>
+<p>ヒープの外の内訳は Native Memory Tracking で見られる。</p>
+<pre tabindex="0"><code class="language-bash"># 起動時に有効にしておく（少しオーバーヘッドがあるので常用はしない）
+java -XX:NativeMemoryTracking=summary -jar app.jar
+
+# 実行中のプロセスの内訳
+jcmd &lt;pid&gt; VM.native_memory summary
+</code></pre>
+<h3>GC の自動選択</h3>
+<p><code>gcConfig.cpp</code> は、<code>os::is_server_class_machine()</code> が真なら G1、偽なら Serial GC を選ぶ。判定の条件は「CPU が 2 個以上、かつメモリが 2GB − 256MB 以上」だ。</p>
+<pre tabindex="0"><code class="language-text">JDK 21〜26 の自動選択
+CPU 1 個のコンテナ、またはメモリ 1.75GB 未満   → Serial GC
+CPU 2 個以上、かつメモリ 1.75GB 以上           → G1 GC
+
+JDK 27（JEP 523）
+どの環境でも                                    → G1 GC
+</code></pre>
+<p>Kubernetes で <code>limits.cpu: "1"</code> にしていると、JDK 26 までは Serial GC になる。小さなヒープなら Serial GC は悪い選択ではないが、意図せずそうなっていることが多い。G1 を使いたいなら <code>-XX:+UseG1GC</code> を明示する。停止時間を短くしたい大きなヒープでは ZGC（<code>-XX:+UseZGC</code>）も候補になる。ZGC は JDK 23 で世代別が既定になり、JDK 24 で世代別でないモードが削除された。</p>
+<h2>使いどころ・注意点</h2>
+<h3>同じアプリで 4 つの指定方法を比べる</h3>
+<p>メモリ上限 1GiB のコンテナで、同じ Spring Boot の Web アプリを動かす場合を比べる。</p>
+<h4>❌ 1. 何も指定しない</h4>
+<pre tabindex="0"><code class="language-dockerfile">FROM eclipse-temurin:25-jre
+COPY app.jar /app/app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+</code></pre>
+<p>最大ヒープは 256MiB になる。残りの約 768MiB のうちヒープの外で使うのは 300〜500MiB 程度なので、数百 MiB が使われないまま余る。負荷が上がるとヒープが先に足りなくなる。</p>
+<h4>2. -Xmx で固定する</h4>
+<pre tabindex="0"><code class="language-dockerfile">ENV JAVA_TOOL_OPTIONS="-Xms768m -Xmx768m"
+</code></pre>
+<pre tabindex="0"><code class="language-yaml"># Kubernetes 側の上限
+resources:
+  limits:
+    memory: 1Gi
+</code></pre>
+<p>分かりやすいが、コンテナの上限とヒープの値を 2 か所で管理することになる。上限を 512Mi に下げてヒープを直し忘れると、ヒープだけで上限を超えて <code>OOMKilled</code> になる。1GiB に対して 768MiB はヒープの外の余裕が 256MiB しかなく、上の表の目安からするときつい。</p>
+<h4>✅ 3. 比率で決める</h4>
+<pre tabindex="0"><code class="language-dockerfile">ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=70"
+</code></pre>
+<p>最大ヒープはコンテナの上限に連動するので、上限を変えてもヒープが自動で追従する。1GiB なら約 717MiB になる。</p>
+<ul>
+<li><code>InitialRAMPercentage</code> を最大と揃えると、ヒープの伸び縮みが起きず、起動直後の GC も減る。代わりに起動直後からヒープを確保する。メモリを確保したまま使い続けるサーバーなら揃える派が多いが、JDK 26 は逆に初期ヒープを小さくする方向に既定値を変えた。どちらを取るかは、起動時間とメモリの確保のどちらを優先するかで決める。</li>
+<li>比率はヒープの外の大きさで調整する。スレッドが多い、Netty を使う、クラスが多い、といったアプリでは 50〜60% に下げる。</li>
+<li><code>JAVA_TOOL_OPTIONS</code> は JVM が自分で読む環境変数なので、<code>ENTRYPOINT</code> の書き方に関係なく効く。起動ログに <code>Picked up JAVA_TOOL_OPTIONS:</code> と出るので、効いたかを確かめられる。</li>
+</ul>
+<h4>✅ 4. Buildpacks のメモリ計算機に任せる</h4>
+<pre tabindex="0"><code class="language-bash">./mvnw spring-boot:build-image
+# または
+./gradlew bootBuildImage
+</code></pre>
+<p>Spring Boot の <code>build-image</code> が使う Paketo Buildpacks は、起動時にメモリ計算機を動かし、結果を <code>JAVA_TOOL_OPTIONS</code> に追加する。式は次のとおりだ（libjvm のソースで確認）。</p>
+<pre tabindex="0"><code class="language-text">最大ヒープ = コンテナの上限 − ヒープ外の合計 − ヘッドルーム
+
+ヒープ外の合計 = ダイレクトメモリ 10MB
+              + Metaspace（14MB ＋ 推定ロードクラス数 × 5,800 バイト）
+              + コードキャッシュ 240MB
+              + スレッドスタック 1MB × 250 スレッド
+
+例（試算）：上限 1GiB、ロードクラス 2 万個
+          Metaspace ≒ 14MB + 116MB = 130MB
+          最大ヒープ ≒ 1024 − (10 + 130 + 240 + 250) ≒ 394MiB
+</code></pre>
+<p>ヒープの外を予約量で多めに見積もるので、OOMKilled にはなりにくい一方、ヒープは比率で決めるより小さくなりやすい。次の環境変数で調整できる。</p>
+<pre tabindex="0"><code class="language-yaml">env:
+  - name: BPL_JVM_THREAD_COUNT   # 想定するスレッド数（既定 250。リアクティブなアプリは 50）
+    value: "100"
+  - name: BPL_JVM_HEAD_ROOM      # JVM の外に残す割合（%、既定 0）
+    value: "5"
+</code></pre>
+<p>仮想スレッドを有効にしてプラットフォームスレッドが減るなら、<code>BPL_JVM_THREAD_COUNT</code> を下げるとその分がヒープに回る。</p>
+<h3>OSS の実態（界隈で割れる）</h3>
+<p>2026-12 時点の既定ブランチで、起動スクリプト・Dockerfile・ビルド設定を確認した。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>ヒープの決め方</th><th>GC</th></tr></thead><tbody><tr><td>YunaiV/ruoyi-vue-pro</td><td>Dockerfile とデプロイスクリプトで <code>-Xms512m -Xmx512m</code> に固定</td><td>自動選択</td></tr><tr><td>apache/dolphinscheduler</td><td><code>-Xms1g -Xmx1g</code> に固定。Docker では <code>-XX:-UseContainerSupport</code> でコンテナ検出を無効にしている</td><td>自動選択</td></tr><tr><td>jhipster/jhipster-sample-app</td><td>docker-compose で <code>_JAVA_OPTIONS=-Xmx512m -Xms256m</code></td><td>自動選択</td></tr><tr><td>halo-dev/halo</td><td>何も指定しない（<code>JVM_OPTS</code> は空）。CDS で起動を速くしている</td><td>自動選択</td></tr><tr><td>thingsboard/thingsboard</td><td>ヒープは指定しない</td><td><code>-XX:+UseG1GC -XX:MaxGCPauseMillis=500</code> を明示</td></tr><tr><td>odrotbohm/spring-restbucks</td><td><code>spring-boot:build-image</code>（Buildpacks の計算機）</td><td>自動選択</td></tr></tbody></table></div>
+<ul>
+<li>中国発の業務系 OSS（ruoyi-vue-pro、dolphinscheduler）は、物理サーバーや VM での運用と同じ感覚で <code>-Xmx</code> を固定する形が多い。</li>
+<li>Spring チームの周辺（restbucks）は、Spring Boot が標準で用意している <code>build-image</code>（Buildpacks）に任せている。</li>
+<li>比率（<code>MaxRAMPercentage</code>）での指定は、今回見た OSS には見当たらなかった。ただし Kubernetes 向けの解説や Microsoft・Red Hat などのガイドでは、比率での指定が広く勧められている。アプリ本体の OSS は環境を決め打ちしないので、ヒープの指定を利用者に任せていることが多い。</li>
+<li>dolphinscheduler のように <code>-XX:-UseContainerSupport</code> にすると、ヒープは <code>-Xmx</code> で決まるが、CPU 数もホストの値で見えるようになる。その結果、GC やスレッドプールのスレッド数がコンテナの CPU 上限より多く作られる。コンテナ検出は無効にしない方がよい。</li>
+</ul>
+<h3>OOMKilled と OutOfMemoryError を分けて考える</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>症状</th><th>何が上限を超えたか</th><th>見るところ</th><th>対策</th></tr></thead><tbody><tr><td>Pod が <code>OOMKilled</code>、終了コード 137</td><td>プロセス全体（ヒープ＋ヒープ外）がコンテナの上限を超えた</td><td><code>VM.native_memory summary</code>、RSS の推移</td><td>ヒープの比率を下げる、スレッド数を減らす、上限を上げる</td></tr><tr><td><code>java.lang.OutOfMemoryError: Java heap space</code></td><td>ヒープが足りない</td><td>ヒープダンプ、GC ログ</td><td>リークを探す。リークでなければヒープを増やす</td></tr><tr><td><code>OutOfMemoryError: Metaspace</code></td><td>クラスのメタデータ</td><td>ロードクラス数</td><td>クラスローダのリークを疑う</td></tr></tbody></table></div>
+<p><code>OutOfMemoryError</code> のあとも半端な状態で動き続けるのを避けるため、次のフラグを付けておくとよい。プロセスが落ちれば Kubernetes が再起動し、ダンプから原因を調べられる。</p>
+<pre tabindex="0"><code class="language-bash">-XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps
+</code></pre>
+<h3>指針</h3>
+<ul>
+<li>コンテナでは、ヒープを <code>-XX:MaxRAMPercentage</code> か Buildpacks の計算機で決め、コンテナの上限と連動させる。<code>-Xmx</code> で固定するなら、上限を変えるたびに必ず一緒に直す。</li>
+<li>比率は 70% 前後から始め、<code>VM.native_memory summary</code> と RSS を見て調整する。100% にはしない。</li>
+<li>JDK 26 以前で CPU 1 個や 1.75GB 未満のコンテナに載せるなら、GC を明示する。</li>
+<li><code>-XX:-UseContainerSupport</code> は使わない。</li>
+<li>Kubernetes ではメモリの <code>requests</code> と <code>limits</code> を同じ値にしておくと、ヒープが前提にしたメモリを確実に使える。</li>
+</ul>
+<h2>まとめ</h2>
+<p>コンテナの JVM は上限を読むが、ヒープはその 25% しか使わない。ヒープは比率か Buildpacks で上限に連動させ、ヒープの外の分を残しておく。OOMKilled とヒープの OOM は原因が別なので、見る場所を分ける。</p>
+<h2>参考（参照日: 2026-12-12）</h2>
+<ul>
+<li><a href="https://github.com/openjdk/jdk/blob/master/src/hotspot/share/gc/shared/gc_globals.hpp">OpenJDK ソース — gc_globals.hpp（MaxRAMPercentage などの既定値）</a></li>
+<li><a href="https://github.com/openjdk/jdk/blob/master/src/hotspot/share/gc/shared/gcConfig.cpp">OpenJDK ソース — gcConfig.cpp（GC の自動選択）</a></li>
+<li><a href="https://bugs.openjdk.org/browse/JDK-8371986">JDK-8371986: Remove the default value of InitialRAMPercentage</a></li>
+<li><a href="https://inside.java/2026/03/02/jdk-26-rn-ops/">JDK 26 の運用向けリリースノート解説（inside.java）</a></li>
+<li><a href="https://openjdk.org/jeps/523">JEP 523: Make G1 the Default Garbage Collector in All Environments</a></li>
+<li><a href="https://openjdk.org/jeps/444">JEP 444: Virtual Threads</a>（仮想スレッドのスタックはヒープに置かれる）</li>
+<li><a href="https://paketo.io/docs/reference/java-reference">Paketo Buildpacks — Java Buildpack Reference（メモリ計算機）</a></li>
+<li><a href="https://github.com/paketo-buildpacks/libjvm">paketo-buildpacks/libjvm（計算機のソース）</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/packaging/container-images/cloud-native-buildpacks.html">Spring Boot Reference — Cloud Native Buildpacks</a></li>
+<li><a href="https://github.com/apache/dolphinscheduler/blob/dev/dolphinscheduler-api/src/main/bin/start.sh">dolphinscheduler の API サーバー起動スクリプト</a></li>
+<li><a href="https://github.com/YunaiV/ruoyi-vue-pro/blob/master/yudao-server/Dockerfile">ruoyi-vue-pro の Dockerfile</a></li>
+</ul>
+</main>
+</body>
+</html>

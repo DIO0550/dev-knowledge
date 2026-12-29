@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust で Mutex のロック範囲を狭めるためのブロックスコープは正しいか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / concurrency</header>
+  <h1>Rust で Mutex のロック範囲を狭めるためのブロックスコープは正しいか</h1>
+  <figure>
+    <figcaption>注文の処理に 2 秒かかると、次の注文も 2 秒待つ？</figcaption>
+    <div class="map timeline">
+      <div><b>取り出し</b><span>キューをロックして注文 A を取り出す</span></div>
+      <div><b>ブロックの末尾</b><span>注文 A だけ外へ返し、ガードを破棄</span></div>
+      <div><b>通信中</b><span>別の処理がロックを取得して注文 B を取り出せる</span></div>
+    </div>
+    <p>キューから取り出した注文を所有していれば、通信中にキューを守り続ける必要はない。<code>match queue.lock().unwrap().pop_front()</code> の分岐内で通信すると、一時的に作ったガードまで残る。取り出す式を独立した文にすると、通信開始前に解放できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>結論: ブロックスコープ <code>{ ... }</code> でロック範囲を狭めるのは「邪道」ではなく、公式（std / The Book / tokio）がそろって示す慣用的（idiomatic）なパターン</strong>。</li>
+<li>仕組みは RAII + <code>Drop</code>。<code>MutexGuard</code> はスコープを抜けると <code>Drop</code> され、そこで初めてロックが解放される。手動 <code>unlock()</code> API は存在せず、解放忘れが型システム上起き得ない。</li>
+<li>ブロックで狭める動機は主に 3 つ: <strong>ロック競合（contention）削減 / デッドロック回避 / <code>.await</code> をまたいでロックを持たない（<code>Send</code> 制約）</strong>。</li>
+<li>範囲を狭める手段はブロックだけではない。<strong>①ブロック ②明示 <code>drop(guard)</code> ③関数抽出（ガードでなく所有値を返す）④値だけ clone して即手放す</strong>、を場面で使い分ける。</li>
+<li>注意点: <code>match</code> / <code>if let</code> の被検査式（scrutinee）で直接 <code>lock()</code> すると、ガードが式全体の末尾まで生き、<strong>ロックを握りっぱなしで自己デッドロック</strong>しうる。Rust 2024 で <code>if let</code> は改善されたが <code>match</code> / <code>while let</code> は依然要注意。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<pre tabindex="0"><code class="language-rust">fn a() {
+    // ...処理（ロック不要）
+    {
+        let mut b = shared.lock().unwrap();
+        // ...ロックが必要な処理
+    } // ← ここでガードが drop され、ロックが解放される
+    // ...処理（ロック不要）
+}
+</code></pre>
+<p>この「ロック保持区間を縮めるためだけにブロックを足す」書き方が、Rust コミュニティ的に正しいのか・他に手段はないのか、を公式情報ベースで整理する。</p>
+<h2>前提: ロックは「ガードのスコープが尽きるまで」保持される</h2>
+<p><code>Mutex::lock()</code> が返すのは値ではなく RAII ガード <code>MutexGuard</code> で、これが <code>Drop</code> されたときに初めてロックが解放される。std 公式が明記している。</p>
+<blockquote>
+<p>"An RAII guard is returned to allow scoped unlock of the lock. <strong>When the guard goes out of scope, the mutex will be unlocked.</strong>"
+— std::sync::Mutex</p>
+</blockquote>
+<p>The Book も同様に、「ロック解放はスコープ末尾で自動的に起こる＝解放を忘れようがない」と説明する。Rust には <code>unlock()</code> のような明示 API が無く、ロック解放は drop に一本化されている。</p>
+<blockquote>
+<p>"the type also has a <code>Drop</code> implementation that releases the lock automatically when a <code>MutexGuard</code> goes out of scope ... we don't risk forgetting to release the lock."
+— The Book ch.16-03</p>
+</blockquote>
+<p>したがって「<strong>ロック範囲を狭める</strong>」＝「<strong>ガードを早く drop させる</strong>」であり、ブロックはそのための最も素直な手段の一つ、という位置づけになる。</p>
+<h2>ブロックスコープは公式が示す慣用パターン</h2>
+<p>3 つの公式ソースがいずれもブロックの例を載せている。</p>
+<p>The Book は端的なブロック例を示す。</p>
+<pre tabindex="0"><code class="language-rust">let m = Mutex::new(5);
+{
+    let mut num = m.lock().unwrap();
+    *num = 6;
+} // ← MutexGuard が drop され、ロックが解放される
+println!("m = {m:?}");
+</code></pre>
+<p>std は「ブロックでロックガードの寿命を限定する」例を、クリティカルセクションの早期終了として推奨している。</p>
+<pre tabindex="0"><code class="language-rust">let result = {
+    let mut data = data_mutex.lock().unwrap();
+    let result = data.iter().fold(0, |acc, x| acc + x * 2);
+    data.push(result);
+    result
+    // The mutex guard gets dropped here.（公式コメント）
+};
+</code></pre>
+<blockquote>
+<p>"Here we use a block to limit the lifetime of the lock guard."
+— std::sync::Mutex</p>
+</blockquote>
+<p>つまりブロックで囲むのは<strong>公認の書き方</strong>であって、何ら奇異なことではない。</p>
+<h2>なぜ狭めるのか（動機）</h2>
+<h3>1. ロック競合の削減</h3>
+<p>保持時間を必要最小限に抑えれば、同じ mutex を待つ他スレッドの待ち時間が減る。std がこの区間を「クリティカルセクション」と呼んで最小化を促している。</p>
+<h3>2. デッドロック回避</h3>
+<p>std は、別スレッドの <code>.join()</code> を待つ前にロックを解放しないとデッドロックする例を挙げ、その解決として内部ブロックや <code>drop()</code> を使っている。</p>
+<h3>3. <code>.await</code> をまたいでロックを持たない（最重要・async）</h3>
+<p><code>std::sync::MutexGuard</code> は <code>!Send</code>。これを <code>.await</code> をまたいで保持すると future 全体が <code>Send</code> でなくなり、<code>tokio::spawn</code>（タスクがスレッド間を移動しうる）でコンパイルエラーになる。tokio 公式の推奨形がまさにブロックである。</p>
+<pre tabindex="0"><code class="language-rust">async fn increment_and_do_stuff(mutex: &amp;Mutex&lt;i32&gt;) {
+    {
+        let mut lock = mutex.lock().unwrap();
+        *lock += 1;
+    } // ← ここで lock が drop される
+
+    do_something_async().await; // ロック非保持で await
+}
+</code></pre>
+<p><strong>注意: ここでは <code>drop(lock)</code> ではなくブロックが必要。</strong> tokio は、コンパイラの future の <code>Send</code> 判定が「スコープ情報のみ」に基づくため、明示 <code>drop()</code> では <code>Send</code> 解析が解放を認識しないことがある、と警告している。await をまたぐケースは <code>drop()</code> よりブロックが確実。</p>
+<blockquote>
+<p>"the compiler currently calculates whether a future is <code>Send</code> based on scope information only."
+— tokio tutorial: Shared state</p>
+</blockquote>
+<p>なお、ロックを await 全体で持ちたい正当な理由があるなら、guard が <code>Send</code> な <code>tokio::sync::Mutex</code> を使う、という設計上の選択肢もある。</p>
+<h2>ブロック以外の手段と使い分け</h2>
+<p>ロック範囲を狭める手段はブロックだけではない。場面で選ぶ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>手段</th><th>向く場面</th><th>注意点</th></tr></thead><tbody><tr><td>(a) ブロック <code>{ let g = ...; }</code></td><td>ロック下で複数ステップ（読み→計算→書き戻し）。区間を視覚的に区切りたい</td><td>ネストが 1 段深くなる。ブロックを長くすると結局保持が伸びる</td></tr><tr><td>(b) 明示 <code>drop(guard)</code></td><td>フラットなまま特定行以降で手放したい。解放の意図を明示したい</td><td>後続コード追加で解放位置がずれやすい。<strong>await をまたぐ判定には効かないことがある</strong></td></tr><tr><td>(c) 関数に切り出す</td><td>クリティカルセクションに名前を付けたい／再利用したい</td><td><strong>ガードや <code>&amp;mut T</code> を返すと逆に保持が延びる</strong>。返すのは所有値に限る</td></tr><tr><td>(d) 値だけ取り出して即手放す</td><td>単一値を一瞬読む／書くだけ</td><td><code>clone()</code> コスト。取得値はスナップショット。read-modify-write を 2 回に割ると TOCTOU</td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-rust">// (d) ガードは式末尾で drop される一時値。保持は実質この 1 行だけ
+let snapshot = m.lock().unwrap().clone();
+// 書き込みも同様に 1 文で使い切れる
+*counter.lock().unwrap() += 1;
+</code></pre>
+<p>指針: <strong>単一値の読み書きなら (d) が最短で最良。複数ステップや async で <code>.await</code> をまたぐなら (a)。同期コードでフラットさを保ちたいなら (b)。意味的にまとまり命名したいなら (c)（ただしガードを返さない）。</strong> std はブロックと明示 drop の両方を「正しいやり方」として併記しており、どちらか一方だけが正解という立場は取っていない。</p>
+<h2>落とし穴: <code>match</code> / <code>if let</code> の scrutinee で <code>lock()</code> する</h2>
+<p>被検査式（scrutinee）が生んだ一時ガードは、<strong>そのアーム本体を含む式全体が終わるまで drop されない</strong>。ロックを握ったまま match 全体を実行するため、アーム内で同じロックを取ると自己デッドロックする。</p>
+<pre tabindex="0"><code class="language-rust">// NG: ガードが match 全体で生きている → アーム内の再ロックでデッドロック
+let result = match a_mutex.lock().unwrap().to_string().as_str() {
+    "5" =&gt; {
+        do_some_long_calculation(); // まだロック保持中
+        // ここで a_mutex.lock() を呼ぶと自己デッドロック
+        "five".to_owned()
+    }
+    _ =&gt; "other".to_owned(),
+};
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// OK: 先に値だけ取り出してガードを文末で drop。match 中はロック非保持
+let unfenced = a_mutex.lock().unwrap().to_string();
+let result = match unfenced.as_str() {
+    "5" =&gt; "five".to_owned(),
+    _ =&gt; "other".to_owned(),
+};
+</code></pre>
+<h3>エディションによる差（重要）</h3>
+<ul>
+<li><strong>Rust 2021 以前</strong>: <code>if let</code> の scrutinee の一時値は <code>else</code> ブロックを含む式全体の末尾まで保持される。<code>if let Some(x) = *rwlock.read().unwrap()</code> の <code>else</code> 内で write ロックを取るとデッドロック。</li>
+<li><strong>Rust 2024（Rust 1.85〜）</strong>: <code>if let</code> の一時値は then ブロック終了時・<code>else</code> 進入時に drop されるよう短縮された。移行 lint は <code>if_let_rescope</code>。</li>
+<li><strong><code>match</code> / <code>while let</code> は未変更</strong>: scrutinee の一時値は 2021 でも 2024 でも式全体の末尾まで保持される。<strong>「if let は 2024 で改善されたが、match は依然として罠が残る」</strong> と覚える。</li>
+</ul>
+<h2>関連する Clippy lint</h2>
+<ul>
+<li><strong><code>clippy::significant_drop_tightening</code></strong>（<code>nursery</code>・既定 allow）: ロックガードなど「drop に意味がある型」が、もっと早く drop できるのにスコープ末尾まで保持されている箇所を検出し、<strong>値だけ取り出して早期解放するスタイル (d)</strong> を提案する。ただしループでの再利用を壊す誤検知、手動 <code>drop()</code> を認識しない等の既知問題があり nursery 止まり。提案を鵜呑みにせず再利用やループを自分で確認するのが実務的合意。</li>
+<li><strong><code>clippy::significant_drop_in_scrutinee</code></strong>（<code>nursery</code>・既定 allow）: 上記「match の scrutinee でガードを握る罠」を検出する。</li>
+<li><strong><code>clippy::let_and_return</code></strong>（<code>pedantic</code>・既定 allow）: <code>let x = expr; x</code> を直接返却に直すよう促すが、<code>expr</code> がロックガードを生む場合は drop タイミングが変わるため、ロック絡みでは機械適用しない方がよい（clippy 自身もローカルに significant drop 型があると発火を抑制する）。</li>
+<li>補足: <code>let _ = m.lock()</code> でガードを即 drop してしまう罠を検出する <code>clippy::let_underscore_lock</code> もある。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>ブロックでロック範囲を狭めるのは公式公認の慣用パターン。「これでいいのか」と心配する必要はない。</li>
+<li>ただしブロックは唯一解ではない。単一値なら値を取り出して即手放す (d)、フラットに解放したいなら <code>drop</code> (b)、命名したいなら関数抽出 (c) を使い分ける。</li>
+<li>真に注意すべきは「ブロックを使うか」より「scrutinee でロックを握って式全体に保持が延びる」罠。<code>match</code> では値を先に取り出す。<code>if let</code> は 2024 で改善済み。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/sync/struct.Mutex.html">std::sync::Mutex（RAII / ブロックで寿命限定 / 明示 drop / 一時値）</a></li>
+<li><a href="https://doc.rust-lang.org/std/sync/struct.MutexGuard.html">std::sync::MutexGuard（<code>Drop</code> でロック解放）</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch16-03-shared-state.html">The Book ch.16-03 Shared-State Concurrency</a></li>
+<li><a href="https://tokio.rs/tokio/tutorial/shared-state">tokio tutorial: Shared state（<code>!Send</code> ガード / await をまたがない / <code>drop()</code> ではなくブロック）</a></li>
+<li><a href="https://doc.rust-lang.org/edition-guide/rust-2024/temporary-if-let-scope.html">Rust 2024: <code>if let</code> temporary scope</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/3606-temporary-lifetimes-in-tail-expressions.html">RFC 3606（tail expression temporary lifetimes）</a></li>
+<li><a href="https://rust-lang.github.io/rust-clippy/master/index.html">Clippy lint 一覧</a></li>
+<li><a href="https://github.com/rust-lang/rust-clippy/blob/master/clippy_lints/src/significant_drop_tightening.rs">clippy <code>significant_drop_tightening</code> 実装</a></li>
+<li>既知問題: <a href="https://github.com/rust-lang/rust-clippy/issues/12121">rust-clippy#12121</a> / <a href="https://github.com/rust-lang/rust-clippy/issues/13429">rust-clippy#13429</a></li>
+<li>解説（コミュニティ）: <a href="https://fasterthanli.me/articles/a-rust-match-made-in-hell">fasterthanli.me - A Rust match made in hell</a> / <a href="https://dev.to/nsengupta/rust-notes-on-temporary-values-scope-of-mutexguard-and-match-expressions-3-4c85">DEV - Notes on temporary values, scope of MutexGuard and match expressions</a></li>
+</ul>
+</main>
+</body>
+</html>

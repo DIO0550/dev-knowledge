@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>値オブジェクトは意味と変更理由が同じものを近くに置く</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>値オブジェクトは意味と変更理由が同じものを近くに置く</h1>
+  <figure>
+    <figcaption>同じ整数の「個数」を一つの型にまとめてよいか？</figcaption>
+    <div class="map compare">
+      <div><b>注文明細</b><span>0 個なら明細を作れない</span></div>
+      <div><b>在庫</b><span>売り切れの 0 個を記録したい</span></div>
+    </div>
+    <p>最後の 1 個を売った直後を考える。注文のルールを共有すると、売れた瞬間に在庫が表せなくなる。両者が整数かを確かめる処理は共通化できても、0 を受け付けるかは各領域で決めたい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>注文だけで使う数量は <code>domains/order/</code> から始める。図形、選択範囲、ガイドが同じ図面座標を使うなら <code>domains/geometry/</code> にまとめる。</li>
+<li>共有する前に、同じ入力を受け付けるか、同じ演算を許すか、一方の仕様変更をもう一方にも適用したいかを確認する。</li>
+<li>型の形だけが同じなら別々に定義してよい。複数の型に共通する計算だけを関数として切り出す方法もある。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p><code>Point</code>、<code>Money</code>、<code>DateRange</code>、<code>LineQuantity</code> はいずれも値オブジェクトになり得る。そこで全部を <code>domains/value-objects/</code> に入れると、注文の数量上限を変えるときに、注文と数量の実装を別々の場所から探すことになる。反対に、図形ごとに座標を作ると、図面の精度を変更するときに同じ修正を何度も繰り返すことになる。</p>
+<p>この二つを見分けるために、三つの問いを順に考える。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>問い</th><th>例</th><th>決まること</th></tr></thead><tbody><tr><td>同じ値なら取り替えてよいか</td><td>同じ図面の同じ位置を表す 2 点は交換できる。同じ位置にある 2 枚の付箋は別々に削除できる</td><td>値として比べるか、個体を追跡するか</td></tr><tr><td>誰が条件を決めているか</td><td>用紙内に収める条件は文書の仕様、ポインターの吸着距離は操作の仕様、座標の JSON キー名は保存仕様</td><td>どこでルールを守るか</td></tr><tr><td>どの変更を一緒に反映したいか</td><td>図面座標の精度は図形とガイドで揃える。画面上のカーソルの精度は独立して変えたい</td><td>同じモジュールに置く範囲</td></tr></tbody></table></div>
+<p>値オブジェクトであることから直接分かるのは最初の問いだ。残りは製品の仕様を知らなければ決められない。</p>
+<h2>判断軸・比較</h2>
+<h3>まず、その型を必要とする最小の範囲に置く</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>置き場所の例</th><th>判断の決め手</th></tr></thead><tbody><tr><td>1 機能の中だけで使う</td><td><code>domains/order/LineQuantity.ts</code></td><td>受注明細の仕様を読むときに上限も見つかる</td></tr><tr><td>関連する複数の概念が使う</td><td><code>domains/geometry/Point.ts</code>、<code>Rect.ts</code></td><td>図面の座標系、精度、変換規則を一緒に管理できる</td></tr><tr><td>機能をまたぐ同じ意味の値を共有する</td><td><code>domains/money/Money.ts</code></td><td>注文と請求で通貨、最小単位、等価性、加算の条件を揃える合意がある</td></tr><tr><td>製品の語彙がなくても仕様を書ける計算</td><td><code>lib/geometry/distance.ts</code> または既存ライブラリ</td><td>数値から距離を求めるだけで、用紙や編集設定を知らずに済む</td></tr><tr><td>画面や外部形式に固有の表現</td><td><code>editor/viewport/ScreenPoint.ts</code>、<code>infra/files/PointDto.ts</code></td><td>ズームやファイル形式の変更が図面のルールに波及しない</td></tr></tbody></table></div>
+<p><code>domains/</code> はここでの命名例だ。既存の <code>domain/</code> や機能ごとの <code>features/order/domain/</code> に読み替えられる。小規模で型が数個なら、一つのファイルに関連する型と関数を並べるだけでも十分だ。</p>
+<h3>注文と在庫が同じ数値を使い始めたら</h3>
+<p>最初は注文だけで数量を使う。次に在庫機能を追加し、どちらにも個数の入力欄ができた。この時点で共通の <code>Quantity</code> を作るべきだろうか。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>入力</th><th>注文明細の個数</th><th>在庫数</th></tr></thead><tbody><tr><td>0</td><td>不可。明細の削除は別操作</td><td>可。欠品を表す</td></tr><tr><td>5</td><td>可</td><td>可</td></tr><tr><td>100</td><td>不可。1 明細 99 個まで</td><td>可。倉庫に 100 個置ける</td></tr><tr><td>1.5</td><td>不可。個売り</td><td>不可。個単位で棚卸しする</td></tr></tbody></table></div>
+<p>共通なのは整数判定だ。ここは <code>Number.isInteger</code> を両方から呼べば足りる。<code>Quantity.create(value, allowZero, max)</code> とすると、各呼び出し元が正しい引数の組み合わせを覚える必要がある。しかも作った後の型が同じなら、在庫 0 をそのまま注文明細へ渡せてしまう。</p>
+<pre tabindex="0"><code class="language-text">domains/
+  order/
+    Order.ts
+    LineQuantity.ts
+    LineQuantity.test.ts
+  inventory/
+    Stock.ts
+    StockCount.ts
+    StockCount.test.ts
+</code></pre>
+<p>注文上限を 199 に緩和する変更では、<code>LineQuantity</code> とその仕様を表すテストを直す。在庫のテストを直す必要はない。引当時は、注文の要求数と在庫の残数を別の役割のまま比較する。実装例は <a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/value-object-invariants">値オブジェクトが守るルール</a> を参照。</p>
+<h3>図形ごとに同じ Point が現れたら</h3>
+<p>付箋だけの段階なら <code>domains/note/Point.ts</code> で足りる。ガイドと選択範囲でも同じ点を使い、三者の位置が厳密に揃う必要が出てきたとする。ガイドが付箋に依存すると、付箋機能を外したときにガイドの座標まで失う。ここで座標を独立した概念として取り出す。</p>
+<pre tabindex="0"><code class="language-text">domains/
+  geometry/
+    Point.ts
+    Point.test.ts
+    Rect.ts
+  note/
+    Note.ts
+  guide/
+    Guide.ts
+  selection/
+    SelectionBounds.ts
+  layout/
+    canPlace.ts
+editor/
+  viewport/
+    ScreenPoint.ts
+    toDocument.ts
+infra/
+  files/
+    PointDto.ts
+    PointMapper.ts
+</code></pre>
+<p>依存の向きは、付箋、ガイド、選択範囲から <code>geometry</code> に向かう。<code>geometry</code> が <code>Note</code> や画面の設定を読み始めたら、その操作にどの知識が必要かを見直す。例えば「2 点の距離」は座標だけで計算できるが、「現在の倍率で選択しやすい距離」は表示側で決める。</p>
+<p><code>Point</code> に必要なのがライブラリの提供する単位付き座標と演算だけなら、その型をそのまま使える。製品固有の制約を追加する場合は、ライブラリの計算結果から図面用の点を作る箇所で制約を検査する。<a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/point-and-placement-rules">座標と配置のコード例</a> では変換と配置を分けている。</p>
+<h3>共有を途中までにする選択肢</h3>
+<ul>
+<li><strong>金額</strong>　通貨と最小単位を共有できても、単価と請求総額の上限が違うなら、共通の <code>Money</code> から <code>UnitPrice</code> と <code>BillingAmount</code> をそれぞれ生成する。負の返金額を扱い始めたら、非負の制約をどこに置くか見直す。</li>
+<li><strong>期間</strong>　宿泊のチェックアウト日は宿泊に含めず、キャンペーンの終了日は対象に含めるとする。同じ 4 月 1 日から 4 月 2 日でも、前者は 1 泊、後者は 2 日間だ。<code>LocalDate</code> は共有できるが、終了日を含むかを隠した <code>DateRange.contains</code> の共有は危うい。</li>
+<li><strong>文字列</strong>　氏名と商品名が両方 50 文字まででも、商品名だけ 100 文字に増やせるなら別の型にする。長さを数える処理は、文字の数え方が同じ範囲で共有できる。</li>
+</ul>
+<h3>公開コードでは何をまとめているか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>実装</th><th>確認できる配置</th><th>自分の設計に取り入れるときの見方</th></tr></thead><tbody><tr><td>Domain Modeling Made Functional の F# サンプル</td><td><code>OrderTaking/Common.SimpleTypes.fs</code> に <code>String50</code>、<code>UnitQuantity</code>、<code>Price</code>、<code>BillingAmount</code> と対応するモジュールが並ぶ</td><td>同じファイルでも型と生成条件は別にできる。<code>Common</code> が指すのはこの注文モデル内の共有範囲だ</td></tr><tr><td>Penpot</td><td><code>common/src/app/common/geom/</code> で <code>point.cljc</code> と <code>rect.cljc</code> を分ける</td><td>共通領域の中でも、関連する演算を幾何という名前で探せる</td></tr><tr><td>euclid 0.22.14</td><td>ライブラリ側が点や矩形の汎用型を提供し、利用側が単位を指定できる</td><td>演算を再利用しながら、画面と図面を別の型として扱える</td></tr></tbody></table></div>
+<p>この 3 例からフォルダ名の普及率は分からない。共通する工夫は、同じ場所に置くことと、同じ型として交換できることを区別できる点だ。</p>
+<h2>指針</h2>
+<p>迷ったら、次の変更依頼を二つ書いてみる。</p>
+<ol>
+<li>「この仕様を変えたら、どの利用側も必ず追従してほしいか」。例えば、図面の精度を変えたら付箋とガイドが両方追従するよう、共通の座標型に置く。</li>
+<li>「どの利用側は今のままにしたいか」。例えば、画面の吸着距離だけを変えたいなら、図面の座標型にはその設定を持ち込まない。</li>
+</ol>
+<p><code>common/</code> や <code>value-objects/</code> を使う場合も、誰が参照してよいかを説明できる範囲に絞る。単に利用箇所が 2 か所に増えたことや、ファイルが長くなったことだけで共有範囲を広げる必要はない。</p>
+<h2>まとめ</h2>
+<p>一つの機能で使う型はその機能の近くに置く。複数の機能を同じルールで揃える必要が出たときに、そのルールを表す名前でまとめる。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://martinfowler.com/bliki/BoundedContext.html">Martin Fowler — Bounded Context</a></li>
+<li><a href="https://martinfowler.com/bliki/PresentationDomainDataLayering.html">Martin Fowler — Presentation Domain Data Layering</a></li>
+<li><a href="https://github.com/swlaschin/DomainModelingMadeFunctional/blob/8153616b1dc0d5a0bb9e965cbe14a46b0dd4f3cf/src/OrderTaking/Common.SimpleTypes.fs">Domain Modeling Made Functional — Common.SimpleTypes.fs</a></li>
+<li><a href="https://github.com/penpot/penpot/tree/e5613dd5bbf72645c6eae7a45cc6e086578217f4/common/src/app/common/geom">Penpot — geom ディレクトリ</a></li>
+<li><a href="https://docs.rs/euclid/0.22.14/euclid/">euclid 0.22.14 — 型と単位</a></li>
+</ul>
+</main>
+</body>
+</html>

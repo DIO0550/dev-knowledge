@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>値オブジェクトにはその値が常に守るルールを持たせる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>値オブジェクトにはその値が常に守るルールを持たせる</h1>
+  <figure>
+    <figcaption>それぞれ注文できた 60 個と 50 個をまとめられないのはなぜか？</figcaption>
+    <div class="map flow">
+      <div><b>二つの明細</b><span>60 と 50 はどちらも 1〜99</span></div>
+      <div><b>一つにまとめる</b><span>60 ＋ 50 ＝ 110</span></div>
+      <div><b>再び数量を作る</b><span>110 は上限 99 を超える</span></div>
+    </div>
+    <p>入力時の検査で保証できたのは二つの元の値までだ。例えば後者が 39 なら合計 99 で作れるが、40 なら合計 100 で失敗する。足し算の結果も同じ生成処理に戻せば、この境界が入力経路によってずれない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>値オブジェクトは値の等しさで区別する。生成を拒否したり、計算して新しい値を返したりするドメインロジックも持てる。</li>
+<li>同じ値が状況によって許されたり禁止されたりするなら、判断に必要な情報を持つ側にルールを置く。明細の数量が正しくても、注文全体が上限を超えることはある。</li>
+<li>生成時と計算後に同じ条件を通す。入力画面、ファイル読み込み、複製のどこから来ても、確定した値の意味を揃えられる。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>注文の明細に「2 個」と入力したとする。別の明細の「2 個」と取り替えても数量の意味は変わらない。どの明細を変更したかは重要なので、明細には ID が要る。このとき数量は値オブジェクトで、明細はエンティティとして扱える。</p>
+<p>では「個数が多すぎる」というエラーはどちらが返すのか。次の三つの仕様は、同じ入力欄でエラーになっても、変更するコードが異なる。</p>
+<h2>判断軸・比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>この例での仕様</th><th>判定に要るもの</th><th>ルールを置く先</th><th>そこに置く理由</th></tr></thead><tbody><tr><td>1 明細の個数は 1〜99 の整数</td><td>個数だけ</td><td><code>LineQuantity.create</code></td><td>どの明細でも 100 個という値は作れない</td></tr><tr><td>注文全体で 120 個まで</td><td>変更対象と他の明細</td><td><code>Order.changeQuantity</code></td><td>80 個は単独なら有効でも、他に 50 個あれば変更できない</td></tr><tr><td>出荷時に引当可能な在庫が必要</td><td>商品、倉庫、要求数、最新の在庫</td><td>在庫を管理する側の引当処理</td><td>数量の生成後にも在庫は変わる。確保と一緒に判定する</td></tr></tbody></table></div>
+<h3>生成時だけ正しくても、足した後に壊れる</h3>
+<p>明細をまとめる操作を考える。片方が 60 個、もう片方が 50 個なら、どちらも正しい。まとめた結果の 110 個は 1 明細に収まらない。ここでは勝手に 99 個に切り詰めると注文内容が変わるので、操作を失敗させる。</p>
+<pre tabindex="0"><code class="language-ts">declare const lineQuantity: unique symbol
+type LineQuantity = number &amp; { readonly [lineQuantity]: true }
+
+type Result&lt;T&gt; =
+  | { ok: true; value: T }
+  | { ok: false; error: "invalid-line-quantity" }
+
+function create(value: number): Result&lt;LineQuantity&gt; {
+  if (!Number.isInteger(value) || value &lt; 1 || value &gt; 99) {
+    return { ok: false, error: "invalid-line-quantity" }
+  }
+  return { ok: true, value: value as LineQuantity }
+}
+
+const LineQuantity = {
+  create,
+  add(a: LineQuantity, b: LineQuantity): Result&lt;LineQuantity&gt; {
+    return create(a + b)
+  },
+}
+</code></pre>
+<p>TypeScript では型と同名のオブジェクトに生成関数と演算をまとめられる。ここでは実行時の値が数値なので、同じ個数は <code>===</code> で等しい。型の印はコンパイル時にしか効かない。型アサーションは検証を終えた箇所に限り、外部入力の型と形式は境界で確認する。</p>
+<h3>110 個を拒否するのはどこか</h3>
+<p>次の二つは両立する。どの単位に上限を課すかが違うためだ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>操作</th><th>明細の判定</th><th>注文の判定</th><th>結果</th></tr></thead><tbody><tr><td>60 個と 50 個を別々に注文する</td><td>両方とも 99 以下</td><td>合計 110 は 120 以下</td><td>2 明細で受理</td></tr><tr><td>それを 1 明細にまとめる</td><td>110 は 99 を超える</td><td>合計は変わらない</td><td>明細の結合を拒否</td></tr><tr><td>60 個の明細を 80 個に変更する</td><td>80 は 99 以下</td><td>80 + 50 は 120 を超える</td><td>注文の変更を拒否</td></tr></tbody></table></div>
+<p>合計を <code>LineQuantity</code> で表すと、最初の注文まで拒否してしまう。注文内では例えば次の純粋関数で変更後の明細一覧を検査する。注文は追加、変更、複製の各操作で、結果を確定する前にこれを呼ぶ。</p>
+<pre tabindex="0"><code class="language-ts">function withinOrderLimit(next: readonly LineQuantity[]): boolean {
+  const total = next.reduce&lt;number&gt;((sum, quantity) =&gt; sum + quantity, 0)
+  return total &lt;= 120
+}
+</code></pre>
+<p>ここでいう集約は、一緒に整合性を保つ範囲を指す。注文が明細を管理するなら、外から明細を直接書き換えられないようにする。合計にも固有の計算が増えたら <code>OrderTotalQuantity</code> に切り出せる。全明細から正しく集計して渡す責任は注文に残る。</p>
+<h3>金額でも同じことが起きる</h3>
+<p>Scott Wlaschin の F# の注文サンプルでは、<code>Price.create</code> の範囲は 0〜1,000、<code>BillingAmount.create</code> は 0〜10,000 だ。<code>Price.multiply</code> は積を再び <code>Price.create</code> に通し、<code>BillingAmount.sumPrices</code> は合計を <code>BillingAmount.create</code> に通す。例えば 600 と 600 の合計は請求額として成立する。合計に個々の価格の上限を適用すると失敗する。</p>
+<p>ここで着目するのは、演算の結果が何を表すかである。同じ数値表現を使えても、演算の戻り値に選ぶ型で、次に検査する条件が決まる。</p>
+<h2>指針</h2>
+<ol>
+<li>ルールを「何の、どの単位で、いつ守るか」の文にする。「最大 99」だけでは明細、注文、商品別のどれか分からない。</li>
+<li>同じ入力で結論が逆になる例を探す。特定の商品だけ 5 個までなら、全商品共通の数量型に 5 を書くと他の商品まで制限する。商品別の購入制限として判定する。</li>
+<li>値が正しくても操作が禁止される場合を分ける。確定済み注文の編集禁止は注文の状態で決まり、<code>LineQuantity.create(2)</code> は引き続き成功する。</li>
+<li>テストは「値を作れない」「値は作れるが変更できない」「変更できる」を区別する。失敗した変更で元の注文が保たれることも確かめる。</li>
+</ol>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/point-and-placement-rules">座標と図形の例</a>では、正しい値でも用途によって採用できないケースを扱う。<a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/value-object-folder-structure">フォルダの分け方</a>では、この数量型と注文をどこに置くかを扱う。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://martinfowler.com/bliki/ValueObject.html">Martin Fowler — Value Object</a></li>
+<li><a href="https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/domain-model-layer-validations">Microsoft — Design validations in the domain model layer</a></li>
+<li><a href="https://github.com/swlaschin/DomainModelingMadeFunctional/blob/8153616b1dc0d5a0bb9e965cbe14a46b0dd4f3cf/src/OrderTaking/Common.SimpleTypes.fs#L289-L328">Domain Modeling Made Functional — Common.SimpleTypes.fs の Price と BillingAmount</a></li>
+</ul>
+</main>
+</body>
+</html>

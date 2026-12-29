@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>セキュリティテストでは許可された操作と拒否すべき操作を対にする</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>セキュリティテストでは許可された操作と拒否すべき操作を対にする</h1>
+  <figure>
+    <figcaption>同じ注文を読める人は、全員が取り消してよいのか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>検証用の注文 42</b><span>架空の利用者 A が作った取消可能な注文</span></div>
+      <div><b>本人 A</b><span>参照も取消も許可</span></div>
+      <div><b>別の利用者 B</b><span>参照も取消も拒否</span></div>
+      <div><b>サポート担当者</b><span>参照は許可。取消は拒否</span></div>
+    </div>
+    <p>それぞれ同じ初期状態から試す。担当者が注文内容を確認できても、取り消せる権限まで必要とは限らない。拒否の表示に加え、元の注文が有効なままで返金依頼も増えていないことを照合する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>セキュリティテストは、守るべき情報や操作に対して保護要件が満たされているかを確認する。ここでは自作アプリの認可を例にする。</li>
+<li>認証済みでも、すべての注文を扱ってよいとは限らない。主体、対象、操作の関係を表にする。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>テスト環境の架空利用者 A と B、それぞれの専用注文を用意する。一般利用者は本人の注文だけ参照・取消可能、サポート担当者には参照だけ許すという仕様を例にする。</p>
+<h2>仕組み・仕様</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>主体</th><th>対象</th><th>参照</th><th>取消</th></tr></thead><tbody><tr><td>A</td><td>A の注文</td><td>許可</td><td>許可</td></tr><tr><td>B</td><td>A の注文</td><td>拒否</td><td>拒否</td></tr><tr><td>担当者</td><td>A の注文</td><td>許可</td><td>拒否</td></tr><tr><td>未認証</td><td>A の注文</td><td>認証が必要</td><td>認証が必要</td></tr></tbody></table></div>
+<p>まず正当な操作が通ることを確認する。全員が拒否されている状態では、拒否ケースだけが緑になってしまう。拒否時は応答に注文情報が含まれず、状態や返金依頼が変わらないことも確かめる。</p>
+<h2>使いどころ・注意点</h2>
+<p>画面のボタン表示とサーバーの認可判定は別々に検証する。エラー応答は製品が定めた情報開示方針に合わせる。記録には架空の識別子だけを使う。</p>
+<p>この表の範囲は注文の認可だ。セッション、保存データ、ログなどの保護要件は OWASP ASVS などから対象を選び、別途検証する。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/api">API テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/decision">デシジョンテーブルテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://asvs.owasp.org/">OWASP — Application Security Verification Standard</a></li>
+<li><a href="https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html">OWASP — Authorization Cheat Sheet</a></li>
+</ul>
+</main>
+</body>
+</html>

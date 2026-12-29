@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring のドメインオブジェクトは new するか Bean にするかを状態と外部依存の有無で決める</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>java / design</header>
+  <h1>Spring のドメインオブジェクトは new するか Bean にするかを状態と外部依存の有無で決める</h1>
+  <figure>
+    <figcaption>割引を計算する二つのクラスを、ともに共有してよいか？</figcaption>
+    <div class="map compare">
+      <div><b>注文ごとの値</b><span>注文 A の合計は 800 円、B は 600 円</span></div>
+      <div><b>共通の処理</b><span>会員情報を照会し割引率を決めるサービス</span></div>
+    </div>
+    <p>800 円に割引率を掛ける処理を金額型に持たせても、その金額は注文 A のものだ。計算方法を持つという理由で金額まで共有すると、別の注文との区別を失う。照会先を受け取るサービスには注文ごとに値を引数で渡せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>今どきのドメイン型はデータだけの入れ物ではない。<code>ValidatedPlan</code> のように、生成時に不変条件を検証し、振る舞いも持つ不変の型だ。こうした型は値ごとに都度 <code>new</code>（またはファクトリメソッド）で作る。ロジックを持つかどうかは Bean にする理由にならない。</li>
+<li>Bean にするのは、判断に外部依存（リポジトリ・設定値・時刻・外部 API）が要る部分だけだ。それも状態を持たない協調者として作り、検証済みの型を返す側に回す。外部から読んだ値を引数で渡し、型の生成自体は純粋に保つのが第一候補になる。</li>
+<li>決め手は「new か DI か」ではなく、そのオブジェクトが可変な状態を持つか、外部依存が要るかだ。リクエストごとの可変な作業データは Bean のフィールドに置かない。</li>
+<li>メモリ：小さなオブジェクトの <code>new</code> は TLAB のポインタを進めるだけの十数命令で、2 つの int を持つオブジェクトは 16〜24 バイト程度だ。すぐ死ぬオブジェクトは若い世代の GC でほぼコストなしに回収される。リクエストごとの <code>new</code> がメモリを食う心配はほぼ要らず、小さなオブジェクトをプールや singleton で使い回す方が逆効果になりうる。</li>
+<li>スレッド安全：singleton Bean は全リクエストスレッドで共有されるので、フィールドに利用者ごとの値を入れると別ユーザーに漏れる。不変オブジェクトと状態のないオブジェクトは共有しても安全だ。</li>
+<li>テスト：Bean にしてもコンストラクタ注入なら素の Java オブジェクトのままで、テストでは <code>new</code> するだけで Spring は起動しない。テストが重くなる原因は <code>@SpringBootTest</code> などでコンテキストを起動することであり、Bean であること自体ではない。</li>
+<li>Spring 公式も「細粒度のドメインオブジェクトは通常コンテナで管理しない」としている。Bean にするのはサービス・リポジトリ・ポリシーのような状態を持たない協調者だけにする。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：Spring Boot 3〜4 系（Spring Framework 6〜7 系）、JDK 21〜27 の HotSpot。</li>
+<li>ドメインを Spring や DB から独立させたいとき、ドメインのクラスをどう生成・保持するかで次の 3 つが気になる。
+<ul>
+<li>都度 <code>new</code> すると、リクエスト（スレッド）ごとにオブジェクトが増えてメモリを食うのではないか。</li>
+<li>逆に Bean として注入すると singleton がスレッド間で共有され、情報が漏れるのではないか。</li>
+<li>Bean にすると素の Java オブジェクトではなくなり、単体テストに Spring が要って遅くなるのではないか。</li>
+</ul>
+</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>4 種類に分けて考える</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>種類</th><th>例</th><th>ロジック</th><th>作り方</th></tr></thead><tbody><tr><td>検証済みの値型</td><td><code>Point</code>、<code>Money</code>、<code>ValidatedPlan</code></td><td>生成時の不変条件チェックと、値に閉じた計算・変換</td><td>都度 <code>new</code> かファクトリメソッド。Bean にしない</td></tr><tr><td>エンティティ・集約</td><td><code>Order</code>、<code>Plan</code></td><td>状態遷移と、それに伴う不変条件</td><td>ファクトリやリポジトリが生成。Bean にしない</td></tr><tr><td>外部依存が要る判断の協調者</td><td>重複チェック付きのファクトリ、税率を設定から読むポリシー</td><td>外部から値を取ってきて、検証済みの型を返す</td><td>状態を持たない singleton Bean</td></tr><tr><td>利用ごとの可変な作業オブジェクト</td><td>集計途中のバッファ、ビルダー</td><td>一時的な組み立て</td><td>メソッド内で <code>new</code>。Bean のフィールドには置かない</td></tr></tbody></table></div>
+<p>ロジックの大半は上の 2 行（値型とエンティティ）にあり、これらは都度 <code>new</code> する。Bean になるのは 3 行目だけで、そこにも可変なフィールドは置かない。</p>
+<p>Spring のリファレンスは Bean にするものとして service・リポジトリ／DAO・コントローラ・インフラを挙げ、ドメインオブジェクトについては次のように書いている。</p>
+<blockquote>
+<p>Typically, one does not configure fine-grained domain objects in the container, because it is usually the responsibility of repositories and business logic to create and load domain objects.</p>
+</blockquote>
+<h3>検証とロジックを型に閉じ込める</h3>
+<ul>
+<li>境界で検証して、その結果を型で表す設計（Alexis King の「Parse, don't validate」）が主流になっている。検証済みであることを型名（<code>ValidatedPlan</code> など）で表し、その型の値が存在すること自体を「検証を通った証拠」にする。命名の系統は「境界を表す型の命名パターン全体マップ」にまとめてある。</li>
+<li>Khorikov の always-valid の考え方も同じで、ドメインのクラスはどの文脈でも不正な状態にならないよう自分を守るべきだとしている。</li>
+<li>Java では record のコンパクトコンストラクタで不変条件を検証できる（JEP 395）。失敗を例外ではなく値で返したいなら、静的ファクトリメソッド（スマートコンストラクタ）を入口にする。record の正準コンストラクタは record と同じ可視性になり隠せないので、コンストラクタは最後の防衛線として残す。生成経路を完全に絞りたいなら、private コンストラクタを持つ普通の final クラスにする。</li>
+</ul>
+<pre tabindex="0"><code class="language-java">// 外部依存なしで完結する検証とロジックは型に入れる。都度 new してよい
+public record ValidatedPlan(PlanName name, Period period, Money budget) {
+    public ValidatedPlan {
+        Objects.requireNonNull(name);
+        if (budget.isNegative()) {
+            throw new IllegalArgumentException("予算は 0 以上");
+        }
+    }
+
+    // 入口をここに絞り、失敗を値で返すスマートコンストラクタ（Result は自作の型）
+    // 外部から読んだ事実（nameTaken）は引数で受け取る
+    public static Result&lt;ValidatedPlan, PlanError&gt; parse(PlanDraft draft, boolean nameTaken) {
+        if (nameTaken) {
+            return Result.err(PlanError.NAME_TAKEN);
+        }
+        if (!draft.period().fitsIn(Period.ofMonths(12))) {
+            return Result.err(PlanError.PERIOD_TOO_LONG);
+        }
+        return Result.ok(new ValidatedPlan(draft.name(), draft.period(), draft.budget()));
+    }
+
+    public Money monthlyBudget() {
+        return budget.divide(period.months());
+    }
+}
+</code></pre>
+<p><code>ValidatedPlan</code> は検証も振る舞いも持つが、状態は不変で外部依存もない。リクエストごとに <code>new</code> しても、メモリとスレッド安全の両面で問題がない（後の節を参照）。テストも <code>ValidatedPlan.parse(draft, false)</code> を呼ぶだけで済む。</p>
+<h3>検証に外部依存が要るとき</h3>
+<p>「同じ名前のプランがすでにないか」のように、検証に DB などの外部の値が要る場合がある。Khorikov はこれを「ドメインモデルの完全性・純粋性・性能の 3 つは同時に満たせない」というトリレンマとして整理し、次の 3 案を挙げている。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>案</th><th>やり方</th><th>失うもの</th></tr></thead><tbody><tr><td>外部 I/O を処理の両端に寄せる</td><td>必要な値を先に全部読み、ドメインに引数で渡す</td><td>性能（読む量が多いと現実的でない）</td></tr><tr><td>外部依存をドメインに注入する</td><td>ドメインの型やドメインサービスがリポジトリを呼ぶ</td><td>純粋性（テストにモックが要る）</td></tr><tr><td>判断をドメインとアプリケーション層に分ける</td><td>重複チェックはアプリケーションサービスで行い、残りをドメインに任せる</td><td>完全性（ルールが 2 か所に分かれる）</td></tr></tbody></table></div>
+<p>Khorikov は、ルールが分かれるのは外部依存との通信と混ざるよりましだとして、純粋性を優先する（1 案か 3 案）ことを勧めている。Spring に当てはめると次の形になる。</p>
+<pre tabindex="0"><code class="language-java">// 外部の値を読むのは Bean（状態を持たないので共有して安全）
+@Service
+public class CreatePlanService {
+    private final PlanRepository plans;
+
+    public CreatePlanService(PlanRepository plans) {
+        this.plans = plans;
+    }
+
+    public Result&lt;PlanId, PlanError&gt; create(PlanDraft draft) {
+        boolean nameTaken = plans.existsByName(draft.name());          // 外部の値を取る
+        return ValidatedPlan.parse(draft, nameTaken)                    // 判断は純粋な型の中で
+            .map(plan -&gt; plans.save(Plan.from(plan)));
+    }
+}
+</code></pre>
+<p><code>parse</code> が <code>nameTaken</code> を引数で受け取るので、型の側は相変わらず <code>new</code> で作れて素の JUnit でテストできる。外部依存を持つのは Bean の側だけで、その Bean も状態を持たない。</p>
+<h3>メモリ：都度 new のコスト</h3>
+<ul>
+<li>割り当て：各スレッドは TLAB（スレッド専用の割り当て領域）を持ち、通常の割り当ては「TLAB のカーソルにサイズを足す」だけで済む。ロックも GC も関わらない（Shipilëv「JVM Anatomy Quark #4」）。Goetz は 2005 年の時点で、<code>new Object()</code> の通常経路は約 10 命令で C の malloc（60〜100 命令）より速いと書いている。</li>
+<li>サイズ：64bit HotSpot のオブジェクトヘッダは 12 バイト（圧縮クラスポインタあり）なので、int 2 つの <code>Point</code> は 8 バイト境界に揃えて 24 バイトになる（JOL での実測ではなく計算値）。Compact Object Headers（JDK 25 で製品機能、JDK 27 で既定有効）なら 16 バイトになる。</li>
+<li>回収：Oracle の GC チューニングガイドは「大半のオブジェクトは若くして死ぬ」とし、若い世代の GC コストは第一近似で生きているオブジェクトの数に比例すると説明している。リクエスト内で使い捨てたオブジェクトは死んでいるので、回収のコストにほぼ効かない。G1・Parallel は世代別で、ZGC も JDK 23 で世代別モードが既定になった。</li>
+<li>割り当て自体が消えることもある：C2 のエスケープ解析は既定で有効で、メソッドの外に出ないオブジェクトはスカラー置換されてヒープに確保されない。ただしインライン化が前提で、分岐の両側で作って合流後に使うと効かないなど制約がある（Quark #18）。効けば得をするおまけと考えればよい。</li>
+<li>問題になるのは、ホットループで秒間 GB 単位の割り当てが起きる場合や、old 世代に昇格してから死ぬ長寿命オブジェクトの場合だ。リクエストごとに数個の小さな値オブジェクトを作る程度では該当しない。</li>
+<li>プール：Bloch（『Effective Java』）は小さなオブジェクトの生成と回収は安く、プールに値するのは DB コネクションのような重いものだとしている。Goetz も、非常に重いもの以外のオブジェクトプールは性能を落とすと書いている。小さな値を使い回そうとすると、可変状態の共有という次の問題を持ち込む。</li>
+</ul>
+<pre tabindex="0"><code class="language-text">状態を持たない singleton 1 個       … 全体で数十バイト
+リクエストごとに Point を new     … 1 回 16〜24 バイトの短命なゴミ。若い世代の GC でほぼタダで消える
+</code></pre>
+<h3>スレッド安全：singleton 共有で何が漏れるか</h3>
+<ul>
+<li>Spring の既定スコープは singleton で、1 コンテナに 1 インスタンスが全リクエストスレッドから共有される。Spring は Bean をスレッドセーフにはしない。リファレンスの原則は次の一文だ。</li>
+</ul>
+<blockquote>
+<p>As a rule, you should use the prototype scope for all stateful beans and the singleton scope for stateless beans.</p>
+</blockquote>
+<ul>
+<li>漏れる典型は singleton のフィールドに利用者ごとの値を入れることだ。ローカル変数はスレッドごとのスタックにあるが、フィールドはヒープ上の 1 個を全スレッドが触る。</li>
+</ul>
+<pre tabindex="0"><code class="language-java">// ❌ singleton のフィールドにリクエストの値を入れる。並行リクエストで他人の値が見える
+@Service
+public class QuoteService {
+    private Customer current;
+
+    public Quote quote(Customer customer, Cart cart) {
+        this.current = customer;
+        return new Quote(current.id(), cart.total());
+    }
+}
+
+// ✅ 値は引数とローカル変数で流す。Bean 自体は状態を持たない
+@Service
+public class QuoteService {
+    public Quote quote(Customer customer, Cart cart) {
+        return new Quote(customer.id(), cart.total());
+    }
+}
+</code></pre>
+<ul>
+<li>同じ理由で、<code>SimpleDateFormat</code> のようなスレッドセーフでないオブジェクトをフィールドに置くのも危ない（JDK の javadoc はスレッドごとに作るか、不変の <code>DateTimeFormatter</code> を使うよう勧めている）。</li>
+<li>prototype の Bean を singleton に注入しても、注入は singleton の生成時に 1 回しか起きない。リクエストごとに別インスタンスが欲しいなら <code>ObjectProvider</code>・<code>@Lookup</code>・スコープドプロキシが要る。ドメインの値をこの仕組みで作るのは遠回りで、<code>new</code> すれば済む。</li>
+<li>ThreadLocal はスレッドプールで使い回されるワーカースレッドに値が残りうる。2026 年にも、ThreadLocal に残った認証情報が後続リクエストに引き継がれる脆弱性（Spring gRPC の CVE-2026-40968、Jetty の CVE-2026-5795）が出ている。使うなら <code>finally</code> で必ず <code>remove</code> する。JDK 25 で正式化された <code>ScopedValue</code> はこの問題を構造的に避けられる。</li>
+<li>不変なら共有してよい。JCiP（Goetz）は「Immutable objects are always thread-safe」「Stateless objects are always thread-safe」とし、JLS 17.5 は <code>final</code> フィールドがあれば同期なしで不変オブジェクトを安全に公開できると定めている（コンストラクタ中に <code>this</code> を漏らさないことが条件）。record は全フィールドが <code>final</code> なので、値オブジェクトの入れ物に向く。</li>
+</ul>
+<h3>テスト：Bean にすると単体テストが遅くなるか</h3>
+<ul>
+<li>Spring のリファレンスは、DI でコードがコンテナに依存しにくくなるべきだとして次のように書いている。</li>
+</ul>
+<blockquote>
+<p>The POJOs that make up your application should be testable in JUnit or TestNG tests, with objects simply instantiated using the <code>new</code> operator, without Spring or any other container.</p>
+</blockquote>
+<ul>
+<li><code>@Component</code> や <code>@Service</code> はクラスに付いたメタデータにすぎない。コンストラクタ注入にしておけば、テストでは <code>new PricingPolicy(...)</code> と書くだけで、Spring は起動しない。遅くなるのは <code>@SpringBootTest</code> などでアプリケーションコンテキストを起動したときで、これは別問題だ（「Spring Boot のサービスクラスを古典派スタイルで速くテストする」を参照）。</li>
+<li>テストに Spring が必要になってしまうのは、次のような書き方をしたときだ。
+<ul>
+<li>フィールド注入（<code>@Autowired</code> をフィールドに付ける）。テストから依存を渡す口がなく、Spring かリフレクションに頼ることになる。</li>
+<li>ドメインの中で <code>ApplicationContext</code> から Bean を取り出す、<code>@Value</code> で設定値を直接読む。</li>
+<li>ドメインのメソッドが <code>@Transactional</code> などのプロキシ前提の挙動に依存している。</li>
+</ul>
+</li>
+<li>ドメインのパッケージに Spring のアノテーションすら置きたくないなら、ドメインのクラスは素のまま書き、<code>@Configuration</code> の <code>@Bean</code> メソッドで登録する。ddd-by-examples/library はこの形で、DI を <code>@Configuration</code> に集めてドメインが Spring に依存しないことを ArchUnit で検証している。</li>
+</ul>
+<pre tabindex="0"><code class="language-java">// ドメイン：アノテーションなし。テストでは new するだけ
+public final class PricingPolicy {
+    private final TaxRate taxRate;
+
+    public PricingPolicy(TaxRate taxRate) {
+        this.taxRate = taxRate;
+    }
+
+    public Money priceOf(Money base) {
+        return base.plus(base.times(taxRate.value()));
+    }
+}
+
+// 組み立ては外側に寄せる
+@Configuration
+class PricingConfig {
+    @Bean
+    PricingPolicy pricingPolicy(@Value("${pricing.tax-rate}") BigDecimal rate) {
+        return new PricingPolicy(new TaxRate(rate));
+    }
+}
+</code></pre>
+<h2>指針</h2>
+<ul>
+<li>ドメインのロジックと検証は、まず検証済みの値型やエンティティの中に置く。record のコンパクトコンストラクタやスマートコンストラクタで不変条件を守り、使う場所で <code>new</code> する。Bean にもプールにもしない。メモリの心配はほぼ要らない。</li>
+<li>エンティティはリポジトリやファクトリが生成する。Bean にしない。</li>
+<li>判断に外部の値（重複の有無・設定値・時刻）が要るときは、Bean 側でその値を読み、型のファクトリに引数で渡す。型の生成は純粋なまま保つ。</li>
+<li>それでもドメインサービスやファクトリを Bean にするなら、状態を持たせない。フィールドはコンストラクタで受け取る <code>final</code> の協調者だけにし、リクエストの値は引数と戻り値で流す。</li>
+<li>Bean にするクラスはコンストラクタ注入にし、テストでは <code>new</code> で組み立てる。Spring を起動するテストは結線の確認に限る。</li>
+<li>ドメインを Spring から完全に切り離したいなら、アノテーションを付けずに <code>@Configuration</code> の <code>@Bean</code> で登録する。</li>
+<li>ThreadLocal を自作で使う場面は避け、使うなら <code>finally</code> で <code>remove</code> する。</li>
+</ul>
+<h2>まとめ</h2>
+<p>都度 <code>new</code> のメモリコストは無視できるほど小さく、singleton 共有の危険は可変なフィールドからしか生まれず、Bean でもコンストラクタ注入なら素の Java としてテストできる。検証とロジックは不変のドメイン型に入れて都度 <code>new</code> し、外部依存が要る部分だけを状態を持たない Bean にして値を引数で渡す、と分ければ 3 つの懸念は同時に解ける。</p>
+<h2>参考（参照日: 2026-12-07）</h2>
+<h3>Spring</h3>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/basics.html">Spring Framework Reference — Container Overview（細粒度のドメインオブジェクトは通常コンテナで管理しない）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html">Spring Framework Reference — Bean Scopes（stateful は prototype、stateless は singleton）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-method-injection.html">Spring Framework Reference — Method Injection（<code>@Lookup</code>）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/aop/using-aspectj.html">Spring Framework Reference — Using AspectJ to Dependency Inject Domain Objects（ドメインオブジェクトは <code>new</code> や ORM で生成される）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/docs/4.3.x/spring-framework-reference/html/unit-testing.html">Spring Framework Reference — Unit Testing（POJO は <code>new</code> で Spring なしにテストできるべき）</a></li>
+<li><a href="https://github.com/ddd-by-examples/library">ddd-by-examples/library（DI を <code>@Configuration</code> に集め、ドメインの Spring 非依存を ArchUnit で検証）</a></li>
+<li><a href="https://spring.io/security/cve-2026-40968">CVE-2026-40968（Spring gRPC、ワーカースレッドに残った認証情報）</a></li>
+<li><a href="https://tuxcare.com/cve-tracker/cve/details/cve-2026-5795/">CVE-2026-5795（Eclipse Jetty、クリアされない ThreadLocal）</a></li>
+</ul>
+<h3>JVM・メモリ</h3>
+<ul>
+<li><a href="https://shipilev.net/jvm/anatomy-quarks/4-tlab-allocation">Aleksey Shipilëv「JVM Anatomy Quark #4: TLAB allocation」</a></li>
+<li><a href="https://shipilev.net/jvm/anatomy-quarks/18-scalar-replacement/">Aleksey Shipilëv「JVM Anatomy Quark #18: Scalar Replacement」</a></li>
+<li><a href="https://docs.oracle.com/javase/8/docs/technotes/guides/vm/gctuning/generations.html">Oracle「Java Garbage Collection Tuning — Generations」</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/vm/java-hotspot-virtual-machine-performance-enhancements.html">Oracle「JDK 25 Java HotSpot VM Performance Enhancements（Escape Analysis）」</a></li>
+<li><a href="https://blogs.oracle.com/javamagazine/post/escape-analysis-in-the-hotspot-jit-compiler">Java Magazine「Escape analysis in the HotSpot JIT compiler」（2021-06-14）</a></li>
+<li><a href="https://openjdk.org/jeps/450">JEP 450: Compact Object Headers (Experimental)</a></li>
+<li><a href="https://openjdk.org/jeps/519">JEP 519: Compact Object Headers</a></li>
+<li><a href="https://openjdk.org/jeps/474">JEP 474: ZGC: Generational Mode by Default</a></li>
+<li><a href="https://almaer.com/blog/urban-performance-legends-revisited">Brian Goetz「Urban performance legends, revisited」（2005、引用経由で確認）</a></li>
+<li><a href="https://drdobbs.com/jvm/creating-and-destroying-java-objects-par/210602264?pgno=2">Joshua Bloch『Effective Java』Creating and Destroying Java Objects 抜粋（Dr. Dobb's）</a></li>
+</ul>
+<h3>検証済みの型</h3>
+<ul>
+<li><a href="https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/">Alexis King「Parse, don't validate」（2019-11-05）</a></li>
+<li><a href="https://enterprisecraftsmanship.com/posts/always-valid-domain-model/">Vladimir Khorikov「Always-Valid Domain Model」（2021-01-12）</a></li>
+<li><a href="https://enterprisecraftsmanship.com/posts/domain-model-purity-completeness/">Vladimir Khorikov「Domain model purity vs. domain model completeness (DDD Trilemma)」（2020-08-04）</a></li>
+</ul>
+<h3>スレッド安全</h3>
+<ul>
+<li><a href="https://openjdk.org/jeps/506">JEP 506: Scoped Values</a></li>
+<li><a href="https://openjdk.org/jeps/395">JEP 395: Records（コンパクトコンストラクタでの検証）</a></li>
+<li><a href="https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html">JLS SE 21 §17.5 final Field Semantics</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/text/SimpleDateFormat.html">JDK 21 API — SimpleDateFormat（スレッドごとに作るよう推奨）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot のテスト用設定は application-test.yml を 1 つの test プロファイルで足しテスト用の application.yml は置かない</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>java / testing</header>
+  <h1>Spring Boot のテスト用設定は application-test.yml を 1 つの test プロファイルで足しテスト用の application.yml は置かない</h1>
+  <figure>
+    <figcaption>テストでは接続先だけを変えたい。時間設定はどこに残すか？</figcaption>
+    <div class="map layers">
+      <div><b>本体の application.yml</b><span>待ち時間は 3 秒、接続先は通常用</span></div>
+      <div><b>application-test.yml</b><span>接続先だけテスト用に指定</span></div>
+      <div><b>test を有効化した結果</b><span>待ち時間 3 秒、接続先はテスト用</span></div>
+    </div>
+    <p>本体の待ち時間を 5 秒に変更してテストを再実行してみよう。差分だけを重ねていれば新しい 5 秒が届く。テスト側にも 3 秒をコピーしていると、設定変更の影響を見逃す。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>src/test/resources/application.yml</code> を置くと、本体の <code>application.yml</code> に「足される」のではなく丸ごと「隠れる」。テスト用の差分は <code>application-test.yml</code> に書き、<code>@ActiveProfiles("test")</code> で有効にする。</li>
+<li>テスト用プロファイルは <code>test</code> の 1 つに絞り、全テストで共通にする。プロファイルの組み合わせが違えば別のコンテキストになり、アプリが起動し直す。</li>
+<li>一部のテストだけで変えたい値は <code>@SpringBootTest(properties = ...)</code> か <code>@TestPropertySource</code> で上書きする。ただしこれもキャッシュのキーに入るので、乱用すると遅くなる。</li>
+<li>Testcontainers の接続設定は <code>@ServiceConnection</code> が公式の第一候補。コンテナから取った値を任意のプロパティに入れたいときだけ <code>@DynamicPropertySource</code> か <code>DynamicPropertyRegistrar</code> を使う。</li>
+<li>優先順位は高い順に「<code>@DynamicPropertySource</code>／<code>DynamicPropertyRegistrar</code> → <code>@TestPropertySource(properties)</code> → <code>@SpringBootTest(properties)</code> → <code>@TestPropertySource(locations)</code> → 環境変数など → 設定ファイル」である。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Boot 4.2.0 / Spring Framework 7.1.0（2026-12-08 時点）。</li>
+<li>本番側のプロファイルの分け方は <a href="https://dio0550.github.io/dev-knowledge/docs/java/config/spring-boot-profiles-and-application-yaml">プロファイルと application.yml の分け方</a>、テストでの Bean の差し替えは <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-test-bean-override">テストで Bean を差し替える</a> を参照。</li>
+<li>コンテナを Bean として定義する API E2E の最小構成は <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-api-e2e-random-port-testcontainers">API E2E は RANDOM_PORT と RestTestClient と Testcontainers で組む</a> で扱った。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>テスト用の設定ファイルの置き方</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>置き方</th><th>挙動</th><th>評価</th></tr></thead><tbody><tr><td><code>src/test/resources/application.yml</code></td><td>本体の <code>application.yml</code> と同じクラスパス上の場所なので、先に並ぶテスト側だけが読まれ本体は隠れる</td><td>本体の設定変更がテストに反映されず、全設定のコピーを保守することになる</td></tr><tr><td><code>src/test/resources/application-test.yml</code> ＋ <code>@ActiveProfiles("test")</code></td><td>本体の <code>application.yml</code> を読んだ上で差分だけ上書きする（プロファイル固有ファイルは常に非固有ファイルより優先）</td><td>差分だけ書けばよい</td></tr><tr><td><code>@TestPropertySource(locations = "classpath:xxx.properties")</code></td><td>指定したファイルを高い優先度で足す</td><td>YAML や複数ドキュメントのファイルは読めない</td></tr></tbody></table></div>
+<p>テスト用 <code>application.yml</code> が本体を隠す件は公式ドキュメントに明記されていない。Spring Boot は <code>classpath:/application.yml</code> を 1 つのリソースとして解決し、Maven / Gradle はテストのクラスパスでテスト側のリソースを本体より先に並べるため、こうなる。</p>
+<p>OSS（2026-12 時点、10 リポジトリを shallow clone して集計）では 3 つの流儀がほぼ同数だった。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>流儀</th><th>リポジトリ</th></tr></thead><tbody><tr><td><code>application-test.yml</code> ＋ <code>@ActiveProfiles("test")</code> で差分だけ足す</td><td>spring-petclinic-microservices（Config Server と Eureka を無効化するだけ）、start.spring.io（1 キーだけ上書き）、thingsboard</td></tr><tr><td>テスト用 <code>application.yml</code> で本体を隠す</td><td>jhipster-sample-app、halo、apollo、shenyu の管理画面</td></tr><tr><td>プロファイルでない専用ファイルを <code>@TestPropertySource(locations)</code> で読む</td><td>conductor、thingsboard の一部</td></tr></tbody></table></div>
+<p>JHipster と halo は設定の全コピーをテスト側に持っている。隠す流儀は実際に使われているが、本体との二重管理になる。差分だけ足す流儀のほうが保守しやすく、Spring 側のサンプル（start.spring.io、petclinic-microservices）もこちらである。</p>
+<h3>プロファイルの使い方</h3>
+<ul>
+<li><code>@ActiveProfiles</code> はコンテキストキャッシュのキーに入る。<code>@ActiveProfiles("test")</code> と <code>@ActiveProfiles({"test", "mysql"})</code> のテストが混ざると、それぞれ別のコンテキストが作られる。</li>
+<li>rieckpil.de（Philip Riecks）のコンテキストキャッシュの解説は、プロファイルを 1 つに揃え、モックの定義を標準化し、構成の「寄せ集め」を避けるよう勧めている。</li>
+<li>reflectoring.io（Tom Hombergs）は専用の <code>test</code> プロファイルは良いが「<code>local</code> など別の環境のプロファイルをテストで再利用しない」よう勧めている。一方で spring-petclinic は DB の種類のプロファイル（<code>mysql</code>、<code>postgres</code>）をテストで有効にして本体の設定を使い回しており、ここは流儀が分かれる。</li>
+<li>Spring チームが「テストにプロファイルを使うな」と述べた一次資料は見つからなかった。公式ドキュメントは <code>@ActiveProfiles</code>・<code>@TestPropertySource</code>・<code>properties</code> 属性を中立的な選択肢として並べている。</li>
+</ul>
+<h3>プロパティの上書き手段と優先順位</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>手段</th><th>向く用途</th></tr></thead><tbody><tr><td><code>application-test.yml</code></td><td>全テスト共通の差分</td></tr><tr><td><code>@SpringBootTest(properties = "...")</code>（スライスのアノテーションにもある）</td><td>そのテストクラスだけの 1〜2 キー</td></tr><tr><td><code>@TestPropertySource(properties / locations)</code></td><td>同上。ファイル単位で足したいとき</td></tr><tr><td><code>@DynamicPropertySource</code>（static メソッド）</td><td>実行時にしか分からない値（コンテナのポートなど）</td></tr><tr><td><code>DynamicPropertyRegistrar</code> の Bean（Framework 6.2 から）</td><td>同上。他の Bean（コンテナ Bean など）を注入して値を作りたいとき</td></tr><tr><td><code>@ServiceConnection</code></td><td>Testcontainers の DB・ブローカーなどの接続情報</td></tr></tbody></table></div>
+<p>優先順位について、Spring Framework のリファレンスは「動的プロパティは <code>@TestPropertySource</code>・OS の環境変数・Java システムプロパティ・<code>@PropertySource</code> より優先される」「インラインのプロパティはファイルから読んだプロパティより優先される」と書いている。Spring Boot の <code>SpringBootTestContextBootstrapper</code> は <code>@SpringBootTest(properties)</code> を <code>@TestPropertySource</code> のインラインプロパティより低い位置に入れる。まとめると TL;DR の順になる。</p>
+<p>Spring Boot の「Externalized Configuration」の一覧は <code>@DynamicPropertySource</code> より <code>@TestPropertySource</code> を上に書いており、Framework のリファレンスと食い違っている。動的プロパティが勝つという Framework 側の記述と実装を信じてよい。</p>
+<h3>@ServiceConnection と @DynamicPropertySource</h3>
+<ul>
+<li>Spring Boot のリファレンスは <code>@ServiceConnection</code> を主な方法として説明し、<code>@DynamicPropertySource</code> を「少し冗長だがより柔軟な代替」と位置づけている。<code>@ServiceConnection</code> が作る接続情報は接続関連のプロパティより優先される。</li>
+<li>コンテナは JUnit 拡張の static <code>@Container</code> ではなく Spring の Bean として定義するのが現在の公式の推奨である。JUnit 拡張はテストクラス終了時にコンテナを止めるが、キャッシュされたコンテキストは残るためである。</li>
+<li>OSS では <code>@ServiceConnection</code> を使うのは Spring チームのサンプル（petclinic、Modulith）だけで、大規模アプリは <code>@DynamicPropertySource</code>（thingsboard 14、conductor 13、halo 3）か独自の <code>ContextCustomizerFactory</code>（JHipster）だった。新規なら <code>@ServiceConnection</code> でよいが、既存コードの多数派はまだ <code>@DynamicPropertySource</code> である。</li>
+</ul>
+<h2>指針</h2>
+<h3>1. テスト用の差分は application-test.yml に書く</h3>
+<pre tabindex="0"><code class="language-text">src/
+  main/resources/
+    application.yml          # 本体
+  test/resources/
+    application-test.yml     # テスト用の差分だけ
+</code></pre>
+<pre tabindex="0"><code class="language-yaml"># application-test.yml
+spring:
+  cloud:
+    config:
+      enabled: false
+app:
+  scheduler:
+    enabled: false
+</code></pre>
+<h3>2. 構成は 1 つのメタアノテーションに集約する</h3>
+<pre tabindex="0"><code class="language-java">@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+@SpringBootTest
+@ActiveProfiles("test")
+@Import(TestcontainersConfiguration.class)
+public @interface ApplicationTest {
+}
+</code></pre>
+<pre tabindex="0"><code class="language-java">@TestConfiguration(proxyBeanMethods = false)
+public class TestcontainersConfiguration {
+
+    @Bean
+    @ServiceConnection
+    PostgreSQLContainer postgres() {
+        return new PostgreSQLContainer("postgres:17");
+    }
+
+    @Bean
+    DynamicPropertyRegistrar mockApiProperties(MockApiServer server) {
+        // 接続情報以外の値をコンテナや Bean から渡したいときだけ使う
+        return registry -&gt; registry.add("payment.base-url", server::getUrl);
+    }
+}
+</code></pre>
+<ul>
+<li>プロファイル・コンテナ・共通モックを <code>@ApplicationTest</code> に寄せると、全テストで同じキャッシュキーになりアプリの起動が 1 回で済む。JHipster の <code>@IntegrationTest</code> や thingsboard の <code>@DaoSqlTest</code> も同じ考え方である。</li>
+<li><code>@DynamicPropertySource</code> を基底クラスに置き、サブクラスごとに値が変わる場合は、公式は <code>@DirtiesContext</code> を併用するよう書いている。値がクラスごとに変わらない設計にするほうがよい。</li>
+</ul>
+<h3>3. 個別の上書きは少数にとどめる</h3>
+<pre tabindex="0"><code class="language-java">@ApplicationTest
+@TestPropertySource(properties = "app.feature.new-checkout=true")
+class NewCheckoutTests {
+}
+</code></pre>
+<ul>
+<li>これで別コンテキストが 1 つ増える。同じ上書きをするテストはまとめ、上書きの組み合わせを増やさない。</li>
+<li>thingsboard は <code>@TestPropertySource(properties = ...)</code> を 99 箇所で使い、<code>@DirtiesContext</code> も 12 箇所ある。上書きが散らばるとキャッシュが細切れになる例である。</li>
+<li>どのくらいコンテキストが作られているかは、ロガー <code>org.springframework.test.context.cache</code> を DEBUG にすると統計が出る。</li>
+</ul>
+<h3>4. スライステストでも同じ考え方を使う</h3>
+<ul>
+<li>Boot 4 ではスライスごとにモジュールが分かれた（<code>@WebMvcTest</code> は <code>spring-boot-webmvc-test</code>、パッケージは <code>org.springframework.boot.webmvc.test.autoconfigure</code>）。テスト用スターター（<code>spring-boot-starter-webmvc-test</code> など）を入れる。</li>
+<li>スライスは <code>@Configuration</code> をスキャンしないので、必要な設定は <code>@Import</code> する。オートコンフィグを足すときは <code>@Import</code> ではなく <code>@ImportAutoConfiguration</code> を使う。</li>
+<li>OSS ではスライスの利用は少なく（大規模アプリ 5 つでは <code>@WebMvcTest</code> / <code>@DataJpaTest</code> がほぼゼロ）、<code>@SpringBootTest</code> か <code>@ContextConfiguration</code> で手組みした部分コンテキストが主流だった。</li>
+</ul>
+<h2>まとめ</h2>
+<p>テスト用の設定は「本体の設定 ＋ <code>test</code> プロファイルの差分 ＋ コンテナの接続情報」を 1 つのメタアノテーションにまとめ、全テストで同じ構成を使う。個別の上書きやモックは別コンテキストを生むコストとして扱う。</p>
+<h2>参考（参照日: 2026-12-08。Spring Boot 4.2.0 / Spring Framework 7.1.0 のドキュメントソースで確認）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot Reference — Externalized Configuration（Profile Specific Files）</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/testcontainers.html">Spring Boot Reference — Testcontainers</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html">Spring Boot Reference — Testing Spring Boot Applications</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/test-modules.html">Spring Boot Reference — Test Modules</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/dynamic-property-sources.html">Spring Framework Reference — Context Configuration with Dynamic Property Sources</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/property-sources.html">Spring Framework Reference — Context Configuration with Test Property Sources</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/env-profiles.html">Spring Framework Reference — Context Configuration with Environment Profiles</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html">Spring Framework Reference — Context Caching</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide">Spring Boot 4.0 Migration Guide</a></li>
+<li><a href="https://rieckpil.de/spring-boot-test-context-caching-the-complete-guide/">rieckpil.de — Spring Boot Test Context Caching: The Complete Guide</a></li>
+<li><a href="https://reflectoring.io/spring-boot-profiles/">reflectoring.io — One-Stop Guide to Profiles with Spring Boot</a></li>
+<li>OSS 実態の集計対象: <a href="https://github.com/spring-projects/spring-petclinic">spring-petclinic</a>、<a href="https://github.com/spring-petclinic/spring-petclinic-microservices">spring-petclinic-microservices</a>、<a href="https://github.com/spring-io/start.spring.io">start.spring.io</a>、<a href="https://github.com/jhipster/jhipster-sample-app">jhipster-sample-app</a>、<a href="https://github.com/halo-dev/halo">halo</a>、<a href="https://github.com/thingsboard/thingsboard">thingsboard</a>、<a href="https://github.com/apolloconfig/apollo">apollo</a>、<a href="https://github.com/conductor-oss/conductor">conductor</a></li>
+</ul>
+</main>
+</body>
+</html>

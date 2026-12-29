@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust の loop と while let の使い分け</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / control-flow</header>
+  <h1>Rust の loop と while let の使い分け</h1>
+  <figure>
+    <figcaption>受信できなかったらループを終えてよいか？</figcaption>
+    <div class="map compare">
+      <div><b>キューを空にする</b><span><code>while let Some(job) = queue.pop_front()</code></span></div>
+      <div><b>受信をやり直す</b><span><code>loop</code> 内でタイムアウトは続行、切断は終了</span></div>
+    </div>
+    <p><code>while let Ok(job) = recv_timeout(...)</code> では、タイムアウトと切断の両方でパターンが外れる。次の 1 秒を待ちたい場合は <code>match</code> で失敗理由を分けると、空振りで処理を終えずに済む。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>停止条件が「パターンが一致しなくなること（データの不在）」なら <code>while let</code></strong>。</li>
+<li><strong>停止条件が「複雑なロジック」なら <code>loop</code> + <code>match</code></strong>。</li>
+<li><code>while let</code> は <code>loop { match EXPR { PATS =&gt; {...}, _ =&gt; break } }</code> の糖衣構文（Rust Reference 公式）。ネストが 1 段浅くなる。</li>
+<li>単純な <code>loop</code> + <code>match</code> + <code>break</code> を Clippy の <code>while_let_loop</code>（<code>style</code> グループ・デフォルト warn）が検出し、<code>while let</code> への書き換えを提案する。</li>
+<li>ただし <code>break</code> 前後に無条件の文があるケースなど、機械的に書き換えられない形では lint は発火しない＝そこは <code>loop</code> のままが正解。</li>
+<li><code>loop</code> だけが <code>break value</code> で値を返せる。<code>while</code> / <code>while let</code> は常に <code>()</code> 評価。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「<code>loop</code> を使うべきか <code>while let</code> を使うべきか」。<code>loop</code> + <code>match</code> を書くとネストがだんだん深くなる問題への対処として、どちらをいつ選ぶかを公式情報ベースで整理する。</p>
+<h2>判断基準</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th><code>while let</code></th><th><code>loop</code> (+ <code>match</code>)</th></tr></thead><tbody><tr><td>停止条件</td><td>データの不在（パターン不一致）</td><td>複雑なロジック・複数の break 条件</td></tr><tr><td>典型例</td><td><code>Vec::pop</code>、キューのドレイン、async ストリーム消費、リソースを使い切るまでのポーリング</td><td>エラー時リトライ、不正値スキップ、break 位置が本体中間/末尾、<code>break value</code></td></tr><tr><td>値を返す</td><td>不可（常に <code>()</code>）</td><td><code>break expr</code> で可能</td></tr><tr><td>ネスト</td><td>浅い</td><td>深くなりがち</td></tr></tbody></table></div>
+<p>要点は「<strong>停止条件がデータの不在なら <code>while let</code>、停止条件がロジックなら <code>loop</code></strong>」。Rust コミュニティでは <code>Option</code> を返すメソッドを消費する慣用的な手段として <code>while let</code> を扱う。</p>
+<h2>原因（なぜ <code>loop</code> + <code>match</code> はネストが深くなるか）</h2>
+<p><code>while let</code> は次の糖衣構文であることが Rust Reference に明記されている。</p>
+<pre tabindex="0"><code class="language-rust">// これは
+'label: while let PATS = EXPR {
+    /* loop body */
+}
+
+// この loop + match と等価
+'label: loop {
+    match EXPR {
+        PATS =&gt; { /* loop body */ },
+        _ =&gt; break,
+    }
+}
+</code></pre>
+<p>つまり「<code>Some</code>/<code>Ok</code> が来る間だけ回し、来なくなったら抜ける」という単純パターンを <code>loop</code> で手書きすると、<code>match</code>（or <code>if let ... else { break }</code>）の分岐が常に 1 段挟まる。break の記述、非一致ケースの処理がボイラープレートになり、本来の意図が制御フローに埋もれる。<code>while let</code> はこのノイズを畳んでネストを 1 段下げる。</p>
+<h2>解決（書き分けの具体例）</h2>
+<h3>データの不在で止まる → <code>while let</code></h3>
+<pre tabindex="0"><code class="language-rust">// Good: pop が None を返したら自然に終わる
+let mut stack = vec![1, 2, 3];
+while let Some(top) = stack.pop() {
+    println!("{top}");
+}
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// 冗長: 上と等価だが 1 段深い。Clippy が while let を提案
+let mut stack = vec![1, 2, 3];
+loop {
+    match stack.pop() {
+        Some(top) =&gt; println!("{top}"),
+        None =&gt; break,
+    }
+}
+</code></pre>
+<h3>ロジックで止まる・値を返す → <code>loop</code></h3>
+<pre tabindex="0"><code class="language-rust">// loop でないと書けない: break で値を返す
+let mut i = 1;
+let result = loop {
+    i *= 2;
+    if i &gt; 100 {
+        break i; // loop だけが break value で値を返せる
+    }
+};
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// ロジックが本質的: エラーはリトライ、特定値で break、それ以外は処理
+loop {
+    match next_event() {
+        Err(_) =&gt; continue,          // リトライ
+        Ok(Event::Quit) =&gt; break,    // 終了条件
+        Ok(ev) =&gt; handle(ev),        // 通常処理
+    }
+}
+</code></pre>
+<h3>Clippy <code>while_let_loop</code></h3>
+<ul>
+<li><code>style</code> グループ・デフォルトで warn。「この loop は while let で書ける」と検出する。</li>
+<li>一方、<code>break</code> の手前に無条件で実行される文がある等、<code>while let</code> へ機械変換できない形では発火しない。発火しない＝その <code>loop</code> は妥当、というシグナルにもなる。</li>
+<li>書き換えたくない正当な理由があれば <code>#[allow(clippy::while_let_loop)]</code> で抑止できる（Effective Rust 的には refactor を基本とし、抑止は理由があるときだけ）。</li>
+</ul>
+<h3>補足: ネスト削減には <code>let-else</code> も</h3>
+<p>ループ内で「必須の値が取り出せなければ continue/return」したい場合、<code>let ... else { break; }</code> でネストを増やさず早期離脱できる。</p>
+<pre tabindex="0"><code class="language-rust">loop {
+    let Some(x) = source.next() else { break; };
+    process(x);
+}
+</code></pre>
+<h2>まとめ</h2>
+<p>「不在で止まる」なら <code>while let</code>、「ロジックで止まる／値を返す」なら <code>loop</code>。迷ったら Clippy の <code>while_let_loop</code> が機械的に書き換え可能かを教えてくれる。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/reference/expressions/loop-expr.html">The Rust Reference – Loop expressions（<code>while let</code> の desugar、<code>loop</code> のみ break value 可）</a></li>
+<li><a href="https://doc.rust-lang.org/std/keyword.while.html">std <code>while</code> キーワード（<code>while</code> は常に <code>()</code> 評価）</a></li>
+<li><a href="https://rust-lang.github.io/rust-clippy/master/index.html">Clippy lint <code>while_let_loop</code>（style グループ）</a></li>
+<li><a href="https://github.com/rust-lang/rust-clippy/issues/1693">rust-clippy issue #1693 / #16393（書き換え不可な false positive 境界）</a></li>
+<li><a href="https://effective-rust.com/clippy.html">Effective Rust – Item 29: Listen to Clippy</a></li>
+</ul>
+</main>
+</body>
+</html>

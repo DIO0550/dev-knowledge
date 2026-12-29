@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>render hooks パターン - FC 返しは再マウント、JSX.Element 返しが本来の形</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>render hooks パターン - FC 返しは再マウント、JSX.Element 返しが本来の形</h1>
+  <figure>
+    <figcaption>親が描き直されたとき、入力欄の「abc」はどこに残るか？</figcaption>
+    <div class="map compare">
+      <div><b>毎回新しい関数を部品として返す</b><span>同じ <code>&lt;Field /&gt;</code> という表記でも、前と違う型なので作り直す</span></div>
+      <div><b>定義済みの部品の JSX を返す</b><span>型・位置・キーが同じなら入力欄の状態を引き継げる</span></div>
+    </div>
+    <p>入力欄の中で文字列を管理し、親には時計を置いて 1 秒ごとに更新する。時計が進むたびに文字が消えるなら、毎回の描画で部品の定義を作り直していないかを見る。JSX のオブジェクトが新しくなること自体は、部品の型が変わることを意味しない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「render hooks」は LINE 証券のテックブログが初出。命名は uhyo 氏ではなく <strong>uhyo 氏の当時の上司</strong></li>
+<li>戻り値が <code>React.FC</code> の場合、Custom Hook 呼び出し毎にコンポーネントがアンマウント → 再マウントされる（fizumi 氏の検証で実証）</li>
+<li>戻り値が <code>JSX.Element</code>（または <code>() =&gt; JSX.Element</code> 呼び出し結果）なら再マウントは起きない。uhyo 氏自身が JSX.Element 返しを推奨</li>
+<li>アンチパターンと呼ばれる対象は主に <strong>FC 返し版</strong>。JSX.Element 返し版はパフォーマンス問題は起きない</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>render hooks パターンの戻り値型による振る舞いの違いを技術的に整理</li>
+<li>「render hooks はアンチパターンか」という議論で対象が分かれている点を明確化</li>
+<li>実装時にどの形式を採用すべきかの判断基準</li>
+</ul>
+<h2>出自と評価</h2>
+<p>LINE 証券のテックブログ「コンポーネントをカスタムフックで提供してみた」（鈴木氏執筆、2021 年公開）が初出。uhyo 氏が後に「Render hooks」として記事化しており、その記事内で命名について以下のように記している:</p>
+<blockquote>
+<p>Render hooksという命名は私ではなく当時の私の上司です。</p>
+</blockquote>
+<p>uhyo 氏は同じ記事の冒頭で、自身が推奨しているにもかかわらず広まっていないことを認めている:</p>
+<blockquote>
+<p>私は当時から今までずっとこのパターンを推奨しているのですが、あまり流行る気配がありません。</p>
+</blockquote>
+<p>英語圏では命名されたパターンとしては定着しておらず、「JSX を hook から返す」という現象についての賛否両論が散発的にある状態（devstation の批判記事など）。</p>
+<h2>共通の前提コード</h2>
+<p>以下、3 つの実装パターン全てで共通する前提:</p>
+<pre tabindex="0"><code class="language-tsx">// Modal.tsx — どのパターンでも使う通常のコンポーネント
+import { type ReactNode } from 'react';
+
+type ModalProps = {
+  isOpen: boolean;
+  onClose: () =&gt; void;
+  children: ReactNode;
+};
+
+export function Modal({ isOpen, onClose, children }: ModalProps) {
+  if (!isOpen) return null;
+  return (
+    &lt;div role="dialog" aria-modal="true" className="modal-overlay"&gt;
+      &lt;div className="modal-content"&gt;
+        {children}
+        &lt;button onClick={onClose}&gt;閉じる&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<h2>FC 返し版 — 再マウントが起きる</h2>
+<pre tabindex="0"><code class="language-tsx">// useModal-bad.tsx
+import { useState } from 'react';
+import { Modal } from './Modal';
+
+export function useModal() {
+  const [isOpen, setIsOpen] = useState(false);
+
+  // ❌ hook の中で React.FC を定義
+  const ModalFromHook = () =&gt; (
+    &lt;Modal isOpen={isOpen} onClose={() =&gt; setIsOpen(false)}&gt;
+      &lt;p&gt;モーダルの中身&lt;/p&gt;
+    &lt;/Modal&gt;
+  );
+
+  return {
+    ModalFromHook,
+    openModal: () =&gt; setIsOpen(true),
+  };
+}
+
+// App.tsx
+import { useModal } from './useModal-bad';
+
+export function App() {
+  const { ModalFromHook, openModal } = useModal();
+  return (
+    &lt;&gt;
+      &lt;ModalFromHook /&gt;
+      &lt;button onClick={openModal}&gt;開く&lt;/button&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<p><code>ModalFromHook</code> の関数オブジェクトが毎レンダー新規生成される → React は別の型として判定 → <strong>アンマウント → 再マウント</strong>。</p>
+<h3>fizumi 氏の検証で実証されている挙動</h3>
+<p>fizumi（fneco）氏が Zenn 記事「render hooks パターンの注意点と対策」で codesandbox 付きで実演している:</p>
+<ul>
+<li><strong>memo 化なし</strong>: Custom Hook が呼び出される毎にアンマウントされる</li>
+<li><strong><code>React.memo</code> 適用</strong>: 同じくアンマウントされる（fizumi 氏の元実装では）</li>
+<li><strong><code>useCallback</code> 適用</strong>: Hook 呼び出し毎のアンマウントは無くなるが、<strong>状態が変更される毎（モーダル開閉毎）にアンマウント</strong>される</li>
+</ul>
+<p><code>React.memo</code> の挙動については記事のコメントで masaki 氏が「memo 化が効かなかったのは <code>useDisclosure</code> の返値が再生成されているからで、<code>useDisclosure</code> 内でも <code>useCallback</code> で関数を安定させれば動く」と指摘し、fizumi 氏も記事を更新している。つまり「memo 化しても絶対にアンマウントされる」のではなく「<strong>関連する全ての参照を正しくメモ化する必要があり、それを怠ると簡単に壊れる</strong>」が正確。</p>
+<h3>実害</h3>
+<pre tabindex="0"><code class="language-tsx">// useModalWithEffect-bad.tsx
+import { useEffect, useState } from 'react';
+import { Modal } from './Modal';
+
+export function useModalWithEffect(itemId: string) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [data, setData] = useState&lt;unknown&gt;(null);
+
+  // ❌ ModalFromHook が再マウントされる度に再実行される
+  const ModalFromHook = () =&gt; {
+    useEffect(() =&gt; {
+      let cancelled = false;
+      fetch(`/api/items/${itemId}`)
+        .then((res) =&gt; res.json())
+        .then((d) =&gt; {
+          if (!cancelled) setData(d);
+        });
+      return () =&gt; {
+        cancelled = true;
+      };
+    }, []);
+
+    return (
+      &lt;Modal isOpen={isOpen} onClose={() =&gt; setIsOpen(false)}&gt;
+        &lt;pre&gt;{JSON.stringify(data, null, 2)}&lt;/pre&gt;
+      &lt;/Modal&gt;
+    );
+  };
+
+  return { ModalFromHook, openModal: () =&gt; setIsOpen(true) };
+}
+</code></pre>
+<p>この例だと <code>useEffect</code> が毎レンダーで再走する。アニメーション、フォーカス管理、内部 state、全てがリセットされる。</p>
+<h2>JSX.Element 返し版 — 本来の render hooks</h2>
+<p>uhyo 氏の Qiita 記事に出てくる元々の形がこちら:</p>
+<pre tabindex="0"><code class="language-tsx">// useCheckbox.tsx (uhyo 氏の記事の例)
+import { useState } from 'react';
+
+export function useCheckbox(): readonly [boolean, JSX.Element] {
+  const [checked, setChecked] = useState(false);
+
+  // ✅ JSX.Element（ただの JS オブジェクト）。関数定義ではない
+  const checkbox = (
+    &lt;input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) =&gt; setChecked(e.currentTarget.checked)}
+    /&gt;
+  );
+
+  return [checked, checkbox] as const;
+}
+
+// App.tsx
+import { useCheckbox } from './useCheckbox';
+
+export function App() {
+  const [checked, checkbox] = useCheckbox();
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;チェック状態: {checked ? 'ON' : 'OFF'}&lt;/p&gt;
+      &lt;p&gt;{checkbox}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<p><code>checkbox</code> は <strong>state から計算された JSX.Element</strong>。React からは「ただの子要素」として見えるだけで、独立した Fiber ノードを作らない → 再マウントしない。</p>
+<p>uhyo 氏自身、Twitter (2022-05-02) で以下のように述べている（アーティス社のブログでの引用経由で確認）:</p>
+<blockquote>
+<p>React.FCを返すほうはあまり良くないと思う。というのもステートを内包させると必然的にステートが変わると別の関数オブジェクトになり、再レンダリング時にパフォーマンスのペナルティがあるから</p>
+</blockquote>
+<h3><code>() =&gt; JSX.Element</code> 返し版</h3>
+<p><code>JSX.Element</code> を返す代わりに <strong><code>() =&gt; JSX.Element</code>（JSX を返す関数）</strong> を返す形式もよく見られる:</p>
+<pre tabindex="0"><code class="language-tsx">// useCheckboxWithLabel.tsx
+import { useState, type ReactNode } from 'react';
+
+type RenderCheckbox = (label: ReactNode) =&gt; JSX.Element;
+
+export function useCheckboxWithLabel(): readonly [boolean, RenderCheckbox] {
+  const [checked, setChecked] = useState(false);
+
+  // ✅ JSX を返す関数（hooks は呼ばない）
+  const renderCheckbox: RenderCheckbox = (label) =&gt; (
+    &lt;label&gt;
+      &lt;input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) =&gt; setChecked(e.currentTarget.checked)}
+      /&gt;
+      {label}
+    &lt;/label&gt;
+  );
+
+  return [checked, renderCheckbox] as const;
+}
+
+// App.tsx
+import { useCheckboxWithLabel } from './useCheckboxWithLabel';
+
+export function App() {
+  const [agreed, renderCheckbox] = useCheckboxWithLabel();
+
+  return (
+    &lt;form&gt;
+      {renderCheckbox('利用規約に同意する')}
+      &lt;button type="submit" disabled={!agreed}&gt;送信&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}
+</code></pre>
+<p>uhyo 氏の記事ではこの形式について、引数を受け取れる拡張性のために選ばれることが多いと整理されている。型理論的には <code>T</code> と <code>() =&gt; T</code> は副作用を無視すれば同等。</p>
+<p><code>renderCheckbox</code> 内で hooks を呼んでいない点が重要（呼んだ瞬間に Hooks ルール違反の温床になる）。</p>
+<h2>折衷案 — FC を hook の外に静的定義</h2>
+<p>アーティス社のブログ「Beyond the render hooks pattern」が提案している形:</p>
+<pre tabindex="0"><code class="language-tsx">// CheckboxView.tsx — FC は hook の外で定義
+import { type FC } from 'react';
+
+type CheckboxViewProps = {
+  checked: boolean;
+  onChange: (checked: boolean) =&gt; void;
+  label: string;
+};
+
+export const CheckboxView: FC&lt;CheckboxViewProps&gt; = ({ checked, onChange, label }) =&gt; (
+  &lt;label&gt;
+    &lt;input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) =&gt; onChange(e.currentTarget.checked)}
+    /&gt;
+    {label}
+  &lt;/label&gt;
+);
+
+// useCheckbox.tsx
+import { useCallback, useState } from 'react';
+import { CheckboxView } from './CheckboxView';
+
+export function useCheckbox(initialValue = false) {
+  const [checked, setChecked] = useState(initialValue);
+
+  // 関数の参照を安定させる
+  const onChange = useCallback((next: boolean) =&gt; setChecked(next), []);
+
+  return {
+    checked,
+    setChecked,
+    // FC + props のペアで返す
+    CheckboxView,
+    checkboxProps: { checked, onChange },
+  };
+}
+
+// App.tsx
+import { useCheckbox } from './useCheckbox';
+
+export function App() {
+  const { checked, CheckboxView, checkboxProps } = useCheckbox();
+
+  return (
+    &lt;form&gt;
+      &lt;CheckboxView {...checkboxProps} label="利用規約に同意する" /&gt;
+      &lt;button type="submit" disabled={!checked}&gt;送信&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}
+</code></pre>
+<p>FC を hook 内で再生成しないので参照は安定 → 再マウントなし。<code>react-table</code> や <code>react-hook-form</code> も類似の方針（hook と FC を別管理）を採用しているとの指摘がある。</p>
+<h2>形式ごとの比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>形式</th><th>再マウント</th><th>評価</th></tr></thead><tbody><tr><td><code>[Modal, open] = useModal()</code> で <code>Modal</code> が <strong>hook 内で定義された React.FC</strong></td><td>起きる（fizumi 氏の検証あり）。完全な防止には全ての参照のメモ化が必要</td><td><strong>避けるべき</strong></td></tr><tr><td><code>[checked, checkbox] = useCheckbox()</code> で <code>checkbox</code> が <strong>JSX.Element</strong></td><td>起きない</td><td><strong>uhyo 氏推奨の本来の形</strong></td></tr><tr><td><code>[checked, renderCheckbox] = useCheckbox()</code> で関数が JSX を返す（呼び出し側で <code>{renderCheckbox()}</code>）</td><td>起きない</td><td>拡張性目的で実用例多い</td></tr><tr><td>FC を hook の外で静的定義、hook は FC + props を返す</td><td>起きない</td><td>実用的な折衷</td></tr></tbody></table></div>
+<p>「render hooks はアンチパターン」と批判される場合、対象は <strong>FC 返し版</strong>であることが多い。JSX.Element 返し版は技術的なパフォーマンス問題は起きない。</p>
+<p>ただし JSX.Element 返し版でも、JSX の中に <code>{renderXxx()}</code> のような関数呼び出しが現れることへの違和感（宣言性の低下、JSX を読んだだけで何が出てくるか分からない）は別の論点として残る。これは hook と UI の分離原則の議論（別記事 <a href="https://dio0550.github.io/dev-knowledge/docs/react/pattern/hooks%E3%81%A8UI%E3%81%AE%E5%88%86%E9%9B%A2%E5%8E%9F%E5%89%87%E3%81%A8headless%E3%81%AE%E5%AE%9F%E8%A3%852%E6%B4%BE">hooks と UI の分離原則</a> 参照）。</p>
+<h2>まとめ</h2>
+<ul>
+<li>「render hooks がアンチパターンか」の議論は「FC 返し」と「JSX.Element 返し」を区別せずに行われがちで、対象が噛み合わない</li>
+<li>採用するなら <strong>JSX.Element 返し</strong>、<strong><code>() =&gt; JSX.Element</code> 返し</strong>、または <strong>FC を hook 外で静的定義</strong> に限定する</li>
+<li>そもそも「流行る気配がない」と紹介者（uhyo 氏）自身が認めるパターンを公開 API として採用する積極的な理由は薄く、内部実装としての整理整頓用途に留めるのが穏当</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://engineering.linecorp.com/ja/blog/line-securities-frontend-3">LINE 証券「コンポーネントをカスタムフックで提供してみた」（初出）</a></li>
+<li><a href="https://qiita.com/uhyo/items/cb6983f52ac37e59f37e">uhyo「Render hooksをコンポーネントの拡張として理解する」</a></li>
+<li><a href="https://zenn.dev/fizumi/articles/083db23e25106e">fizumi「render hooks パターンの注意点と対策」</a></li>
+<li><a href="https://www.asobou.co.jp/blog/web/reactfc-renderhooks">アーティス社「Beyond the render hooks pattern」</a></li>
+<li><a href="https://devstation.hashnode.dev/why-you-shouldnt-put-jsx-in-custom-react-hooks">devstation「Why You Shouldn't Put JSX in Custom React Hooks」</a></li>
+<li><a href="https://blog.bitsrc.io/new-react-design-pattern-return-component-from-hooks-79215c3eac00">bitsrc「Return Component From Hooks」</a></li>
+</ul>
+</main>
+</body>
+</html>

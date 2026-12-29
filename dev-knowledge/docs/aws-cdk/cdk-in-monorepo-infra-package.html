@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モノレポで CDK を使うときはインフラを 1 パッケージにまとめ Lambda のロックファイルを明示する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>aws-cdk</header>
+  <h1>モノレポで CDK を使うときはインフラを 1 パッケージにまとめ Lambda のロックファイルを明示する</h1>
+  <figure>
+    <figcaption>Lambda が隣のパッケージを読むとき、どこまで必要か？</figcaption>
+    <div class="map layers">
+      <div><b>リポジトリ直下</b><span>共通の pnpm-lock.yaml がある</span></div>
+      <div><b>infra 内の関数</b><span>注文額の計算を呼ぶ</span></div>
+      <div><b>共通パッケージ</b><span>計算の実装を提供する</span></div>
+    </div>
+    <p>関数のソースが手元で見えていても、バンドルの対象が infra の内側だけなら、隣の計算コードが範囲から外れる。ルートのロックファイルを明示し、関数と参照先の両方が基準ディレクトリに入ることを確かめる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>AWS の推奨は「1 アプリ = 1 パッケージ・1 リポジトリから始め、ライフサイクルや所有チームが分かれたときだけ分割する」。同じリポジトリに複数の CDK アプリを置くことは推奨されていない。</li>
+<li>フロントエンドや共通ライブラリと同居させるモノレポでは、CDK アプリを <code>infra/</code> のような 1 パッケージにし、Lambda 本体はその中の論理単位フォルダか、ワークスペースの別パッケージに置く。</li>
+<li><code>NodejsFunction</code> はロックファイルを探してバンドルの基準ディレクトリ（<code>projectRoot</code>）を決める。ワークスペースでは <code>depsLockFilePath</code> にルートの <code>pnpm-lock.yaml</code> を明示すると、どこから実行しても結果が揃う。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：AWS CDK v2（TypeScript）を pnpm workspaces などの JS/TS モノレポに組み込むケース。</li>
+<li>「リポジトリ・パッケージをどう分けるか」と「Lambda のコードをどこに置くか」の判断。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>AWS の推奨</h3>
+<p>公式ベストプラクティスは次の順で育てることを勧めている。</p>
+<ul>
+<li>全アプリは単一リポジトリの単一パッケージから始める。このパッケージがエントリポイントで、デプロイ方法と CI/CD を定義する。</li>
+<li>複数アプリを同じリポジトリに置くことは「可能だが推奨しない」。1 アプリの変更が他アプリのデプロイを誘発するため。</li>
+<li>コードのライフサイクルや所有チームが分かれたらリポジトリを分け、共有 Construct はパッケージ化してプライベートレジストリ（CodeArtifact など）で配布する。</li>
+<li>インフラとランタイムのコードは同じパッケージに置く。Lambda 本体を別リポジトリにする必要はない。</li>
+</ul>
+<h3>モノレポでの置き方の比較</h3>
+<pre tabindex="0"><code class="language-text"># パターン 1: Lambda 本体を infra パッケージ内に同居
+repo/
+├── apps/web/              # フロントエンド
+├── infra/                 # CDK アプリ（package.json を持つ）
+│   ├── bin/app.ts
+│   └── lib/api/
+│       ├── runtime/handler.ts
+│       └── api.ts
+├── pnpm-workspace.yaml
+└── pnpm-lock.yaml
+
+# パターン 2: Lambda 本体を別パッケージに分離
+repo/
+├── apps/web/
+├── packages/api-handlers/ # Lambda 本体（ドメインロジックを web と共有したい）
+├── infra/
+│   └── lib/api/api.ts     # entry で ../packages/api-handlers を指す
+├── pnpm-workspace.yaml
+└── pnpm-lock.yaml
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>パターン 1（同居）</th><th>パターン 2（分離）</th></tr></thead><tbody><tr><td>変更の局所性</td><td>1 フォルダで完結</td><td>2 パッケージにまたがる</td></tr><tr><td>フロントエンドとの型・ロジック共有</td><td><code>infra</code> に依存させることになり不自然</td><td>共有パッケージとして自然に参照できる</td></tr><tr><td>Lambda の依存管理</td><td><code>infra</code> の依存に混ざる</td><td>ハンドラ側の <code>package.json</code> で分けられる</td></tr><tr><td>推奨度</td><td>AWS の推奨に沿う。まずこちら</td><td>共有の必要が出たら</td></tr></tbody></table></div>
+<h3>NodejsFunction とロックファイル</h3>
+<p><code>NodejsFunction</code> は esbuild でバンドルする際、ロックファイル（<code>pnpm-lock.yaml</code>・<code>yarn.lock</code>・<code>package-lock.json</code> など）を探し、その場所を既定の <code>projectRoot</code> にする。ロックファイルは原則ワークスペースのルートに 1 つしかないので、探索に任せると CDK を実行したディレクトリによって見つからない・意図しないものが見つかる、といった差が出る。</p>
+<pre tabindex="0"><code class="language-ts">import * as path from "node:path";
+
+const repoRoot = path.join(__dirname, "../../..");
+new NodejsFunction(this, "Handler", {
+  entry: path.join(__dirname, "runtime/handler.ts"),
+  depsLockFilePath: path.join(repoRoot, "pnpm-lock.yaml"),
+  projectRoot: repoRoot, // 省略時は depsLockFilePath のディレクトリ
+});
+</code></pre>
+<p>Docker バンドルを使う場合は <code>projectRoot</code> がコンテナにマウントされる範囲になるので、ハンドラが参照する全パッケージを含むディレクトリ（通常はリポジトリのルート）にする。</p>
+<h2>指針</h2>
+<ul>
+<li>まず CDK アプリは <code>infra/</code> の 1 パッケージに置き、Lambda 本体は論理単位フォルダの <code>runtime/</code> に同居させる。</li>
+<li>フロントエンドなどとロジックや型を共有する必要が出たら、ハンドラを別パッケージに切り出す。</li>
+<li>1 リポジトリに複数の CDK アプリ（<code>cdk.json</code>）を置くのは避ける。必要なら所有単位でリポジトリを分ける。</li>
+<li><code>NodejsFunction</code> では <code>depsLockFilePath</code>（必要なら <code>projectRoot</code>）をワークスペースのルート基準で明示する。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/best-practices.html">Best practices for developing and deploying cloud infrastructure with the AWS CDK</a></li>
+<li><a href="https://docs.aws.amazon.com/cdk/api/v2/docs/aws-cdk-lib.aws_lambda_nodejs-readme.html">aws-cdk-lib.aws_lambda_nodejs module</a></li>
+</ul>
+</main>
+</body>
+</html>

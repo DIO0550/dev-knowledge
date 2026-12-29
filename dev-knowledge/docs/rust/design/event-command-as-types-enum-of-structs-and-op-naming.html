@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust でイベント・命令を型にするのは一般的か — enum of structs パターンと Op という語彙</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust でイベント・命令を型にするのは一般的か — enum of structs パターンと Op という語彙</h1>
+  <figure>
+    <figcaption>「追加」と「削除」を同じ操作履歴に入れるには？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>操作の一覧</b><span><code>Vec&lt;PatchOperation&gt;</code></span></div>
+      <div><b>追加の中身</b><span>場所 <code>/title</code> と値「日記」</span></div>
+      <div><b>削除の中身</b><span>場所 <code>/draft</code> だけ</span></div>
+    </div>
+    <p>追加には新しい値が要るが、削除にその値を渡す理由はない。各操作で必要な項目を専用の構造体に持たせると、「値がない追加」を組み立てずに済む。外側の列挙型を見れば、履歴のどの操作を実行するかも分かる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>イベント・命令・メッセージを型として表現するのは Rust では一般的どころか標準的な設計</strong>。GUI（winit / crossterm）、非同期メッセージパッシング（tokio の Actor パターン）、データ操作（json-patch）と、分野を問わずエコシステム全体で採用されている。</li>
+<li>表現手段は3つ: <strong>enum（既定）</strong>、<strong>trait オブジェクト</strong>、<strong>関数ポインタ/クロージャ</strong>。選択基準は「操作の集合が閉じているか開いているか」。</li>
+<li>自分のアプリ内で操作の種類を管理できるなら <strong>enum が第一選択</strong>。各バリアントが操作固有のデータを持つ struct を内包する「enum of structs」が慣用形。</li>
+<li><code>Op</code> / <code>Operation</code> は <code>std::ops</code>、<code>syn::BinOp</code>、<code>wgpu::LoadOp</code>、<code>json_patch::PatchOperation</code> など公式・準公式レベルで使われる確立された語彙。型名・フィールド名どちらでも問題ない。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>アプリケーション内のイベント・命令（操作）を型としてモデリングすることの妥当性と、その表現手段（struct / enum / trait オブジェクト）の選択基準。</li>
+<li>型名・フィールド名としての <code>Op</code> / <code>Operation</code> の妥当性（エコシステム実例調査）。</li>
+</ul>
+<h2>原因（なぜ迷うか）</h2>
+<ul>
+<li>OOP 出身だと「操作をオブジェクトにする = Command パターン = クラス（struct）+ インターフェース」と考えがちだが、Rust には網羅性チェックが効く enum があり、どちらを軸にすべきか判断基準が欲しくなる。</li>
+<li><code>Op</code> は略語なので、<code>~Result</code> のような汎用サフィックス問題と同種の命名の懸念がないか確認したくなる。</li>
+</ul>
+<h2>解決</h2>
+<h3>1. 「イベント・命令を型にする」は Rust の標準的な設計</h3>
+<p>エコシステムを横断して確認すると、「操作をデータ（型）として表現し、後で解釈・実行する」構造はあらゆる分野で使われている:</p>
+<ul>
+<li><strong>GUI イベント</strong>: winit の <code>enum Event&lt;T&gt; { WindowEvent {..}, DeviceEvent {..}, UserEvent(T), Suspended, Resumed, .. }</code>、crossterm の <code>enum Event { FocusGained, Key(KeyEvent), Mouse(MouseEvent), Paste(String), Resize(u16, u16), .. }</code></li>
+<li><strong>非同期メッセージパッシング</strong>: tokio の Actor パターン（Alice Ryhl の記事が事実上の標準レシピ）では、アクターへの命令を enum で定義し channel 経由で送る。1つの mpsc channel に全メッセージ種を載せるために enum を使うのが推奨されている:</li>
+</ul>
+<pre tabindex="0"><code class="language-rust">enum ActorMessage {
+    GetUniqueId { respond_to: oneshot::Sender&lt;u32&gt; },
+    // 応答が必要な命令は oneshot::Sender をペイロードに含める
+}
+</code></pre>
+<ul>
+<li><strong>データ操作の記述</strong>: json-patch の <code>PatchOperation</code>（後述）</li>
+<li><strong>コンパイラ/IR</strong>: syn の <code>BinOp</code> / <code>UnOp</code>、cranelift の <code>Opcode</code> / <code>InstructionData</code></li>
+</ul>
+<p>Rust Design Patterns（rust-unofficial/patterns）の Command パターンの章でも、「一連のアクションやトランザクションをオブジェクトとしてカプセル化し、後で・別のタイミングで実行する。イベントの結果として発火することもあり、undo 可能にすることもある」というユースケースが正面から扱われており、この設計自体が疑問なく妥当とされている。</p>
+<h3>2. 表現手段の選択基準: 集合が閉じているか開いているか</h3>
+<p>Rust Design Patterns と関連 issue（rust-unofficial/patterns#252）での議論を整理すると:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>手段</th><th>向いている状況</th><th>例</th></tr></thead><tbody><tr><td><strong>enum</strong>（既定）</td><td>操作の集合を自分のアプリ/クレートで管理でき、バリアント追加が頻繁でない</td><td>winit、crossterm、json-patch、Actor メッセージ</td></tr><tr><td><strong>trait オブジェクト</strong></td><td>委譲が外部（他クレート・プラグイン）から行われ、事前に型を列挙できない。操作が多数の関数と状態を持つ独立モジュール</td><td>actix のルートハンドラ登録</td></tr><tr><td><strong>関数ポインタ / クロージャ</strong></td><td>操作が小さく、関数として定義できる。動的ディスパッチを避けたい</td><td>コールバック列</td></tr></tbody></table></div>
+<p>The Rust Programming Language の State パターンの章にも「enum を使うと、値を確認する全箇所で match が必要になり trait オブジェクト解より繰り返しが増えうる」という注記があるが、これは実際にはトレードオフとして議論があり、状態・操作ごとに同じメソッド群を struct 全部に実装するより enum + match のほうが短くなるケースも多い（match アームは関数へ抽出できる）。<strong>アプリ内部で完結するイベント・命令なら enum で閉じるのが普通</strong>、という結論はコミュニティでほぼ共有されている。</p>
+<h3>3. 慣用形は「enum of structs」— struct 単体 vs enum の二者択一ではない</h3>
+<p>各操作が固有のフィールド群を持つ場合、それぞれを名前付き struct として定義し、enum のバリアントがラップする。json-patch（RFC 6902 実装）がそのまま手本になる:</p>
+<pre tabindex="0"><code class="language-rust">pub enum PatchOperation {
+    Add(AddOperation),
+    Remove(RemoveOperation),
+    Replace(ReplaceOperation),
+    Move(MoveOperation),
+    Copy(CopyOperation),
+    Test(TestOperation),
+}
+
+// enum 側に全バリアント共通のアクセサを実装できる
+impl PatchOperation {
+    pub fn path(&amp;self) -&gt; &amp;Pointer {
+        match self {
+            Self::Add(op) =&gt; &amp;op.path,
+            Self::Remove(op) =&gt; &amp;op.path,
+            // ...
+        }
+    }
+}
+</code></pre>
+<p>この構成の利点:</p>
+<ul>
+<li>各操作の struct（<code>AddOperation</code> など）に個別の <code>impl</code> を生やせ、「Add 操作だけを受け取る関数」を型シグネチャで表現できる</li>
+<li>enum 側で <code>match</code> の網羅性チェックが効く。バリアント追加時にコンパイラが処理漏れを全箇所指摘する</li>
+<li>serde のタグ付きシリアライズと自然に対応する（JSON Patch の <code>{"op": "add", ...}</code> 形式がそのまま enum にマップされる）</li>
+<li>ペイロードなし（<code>Suspended</code>）、タプル形式（<code>Key(KeyEvent)</code>）、名前付きフィールド形式（<code>WindowEvent { .. }</code>）を自由に混在できる</li>
+</ul>
+<p>フィールドが少ない・共有されない操作はバリアントに直接インライン（<code>Resize(u16, u16)</code>）し、独立した意味を持つデータは struct に切り出す（<code>Key(KeyEvent)</code>）、という使い分けを crossterm がよく示している。</p>
+<h3>4. <code>Op</code> という語彙の実績</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>使用箇所</th><th>定義</th><th>備考</th></tr></thead><tbody><tr><td><code>std::ops</code></td><td>演算子オーバーロード用トレイト群のモジュール</td><td>標準ライブラリのモジュール名そのもの</td></tr><tr><td><code>syn::BinOp</code></td><td><code>+</code>, <code>+=</code>, <code>&amp;</code> などの二項演算子 enum</td><td>rustc の AST にも同名の型がある</td></tr><tr><td><code>syn::UnOp</code></td><td><code>enum UnOp { Deref(Star), Not(Bang), Neg(Sub) }</code></td><td></td></tr><tr><td><code>wgpu::LoadOp</code> / <code>StoreOp</code></td><td><code>enum LoadOp&lt;V&gt; { Clear(V), Load }</code></td><td>WebGPU 標準の <code>GPULoadOp</code> に対応</td></tr><tr><td><code>cranelift</code></td><td><code>Opcode</code>（命令オペコード）、<code>AtomicRmwOp</code></td><td><code>op: AtomicRmwOp</code> のようにフィールド名としても使用</td></tr><tr><td><code>json_patch</code></td><td><code>PatchOperation</code>（フル表記）</td><td>短縮せず <code>Operation</code> を使う例</td></tr></tbody></table></div>
+<p><code>Op</code>（短縮形）と <code>Operation</code>（フル表記）はどちらも実績があり、頻出する内部型なら <code>Op</code>、公開 API の可読性重視なら <code>Operation</code> が目安。「操作」という概念名詞そのものなので、<code>~Result</code> のような汎用サフィックス問題（型の中身を説明しない名前）は起きない。</p>
+<h2>まとめ</h2>
+<ul>
+<li>イベント・命令を型にするのは Rust の標準設計。アプリ内で閉じるなら enum、外部拡張が必要なら trait オブジェクト。</li>
+<li>慣用形は「enum（種類）+ struct（各操作のデータ）」の enum of structs。<code>PatchOperation</code> と crossterm の <code>Event</code> が手本。</li>
+<li><code>Op</code> / <code>Operation</code> は std・syn・wgpu・cranelift・json-patch で使われる確立された語彙で、型名にもフィールド名にも安心して使える。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://rust-unofficial.github.io/patterns/patterns/behavioural/command.html">Rust Design Patterns: Command</a></li>
+<li><a href="https://github.com/rust-unofficial/patterns/issues/252">rust-unofficial/patterns#252（Command パターンへの enum 追加議論・enum vs trait オブジェクトの使い分け）</a></li>
+<li><a href="https://ryhl.io/blog/actors-with-tokio/">Actors with Tokio (Alice Ryhl)</a></li>
+<li><a href="https://docs.rs/json-patch/latest/json_patch/enum.PatchOperation.html">json-patch: PatchOperation</a></li>
+<li><a href="https://github.com/idubrov/json-patch/blob/main/src/lib.rs">json-patch ソース（idubrov/json-patch）</a></li>
+<li><a href="https://docs.rs/winit/latest/winit/event/enum.Event.html">winit::event::Event</a></li>
+<li><a href="https://docs.rs/crossterm/latest/crossterm/event/enum.Event.html">crossterm::event::Event</a></li>
+<li><a href="https://docs.rs/syn/latest/syn/enum.BinOp.html">syn::BinOp</a></li>
+<li><a href="https://docs.rs/syn/latest/syn/enum.UnOp.html">syn::UnOp</a></li>
+<li><a href="https://docs.rs/wgpu/latest/wgpu/enum.LoadOp.html">wgpu::LoadOp</a></li>
+<li><a href="https://docs.rs/cranelift-codegen/latest/cranelift_codegen/ir/instructions/enum.Opcode.html">cranelift Opcode</a></li>
+</ul>
+</main>
+</body>
+</html>

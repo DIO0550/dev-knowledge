@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>impl ヘッダーの '_ は「それぞれ別の新しいライフタイム」になる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / ownership</header>
+  <h1>impl ヘッダーの '_ は「それぞれ別の新しいライフタイム」になる</h1>
+  <figure>
+    <figcaption><code>'_</code> が三つ並ぶと、どれが名前を借りる期間になる？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>宣言順</b><span><code>InfoReader&lt;'_, '_, '_&gt;</code></span></div>
+      <div><b>一つ目</b><span><code>name</code> の文字列を借りる期間</span></div>
+      <div><b>二つ目</b><span><code>data</code> のバイト列を借りる期間</span></div>
+      <div><b>三つ目</b><span><code>config</code> の設定を借りる期間</span></div>
+    </div>
+    <p>設定はアプリ全体で使い、バイト列は一回の読み込みだけに使う場合を考える。長さを数値で返すだけなら期間に名前は要らない。元の名前の文字列への参照を返し、その関係を示したいなら、一つ目だけを <code>'a</code> と書いて戻り値にも使える。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>impl InfoReader&lt;'_, '_, '_&gt;</code> と書くと、<code>InfoReader</code> はライフタイム引数を 3 つ取る型だと分かる。</li>
+<li>impl ヘッダーの <code>'_</code>（と省略したライフタイム）は、1 つごとに独立した新しいライフタイムパラメータになる。3 つが同じライフタイムにまとめられることはない。</li>
+<li>つまり <code>impl InfoReader&lt;'_, '_, '_&gt;</code> は <code>impl&lt;'a, 'b, 'c&gt; InfoReader&lt;'a, 'b, 'c&gt;</code> と同じ意味。</li>
+<li>impl の中でライフタイムを名前で参照したいとき（戻り値を <code>&amp;'a T</code> にするなど）は、そのライフタイムにだけ名前を付ける。残りは <code>'_</code> のままでよい。</li>
+<li>impl ヘッダーで、ライフタイムを持つ型を <code>'_</code> を付けずに書くと（例: <code>impl Trait for Wrapper&lt;T&gt;</code>）、エラー E0726 になる。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li><code>impl Foo&lt;'_, '_, '_&gt;</code> のように、impl ヘッダーに <code>'_</code>（匿名ライフタイム）を複数並べたときの意味。</li>
+<li>名前付きライフタイムと <code>'_</code> をどう使い分けるか。</li>
+<li>扱わないもの: 関数シグネチャの省略規則（入力のライフタイムを出力へ割り当てるルール）、<code>dyn Trait + '_</code> のデフォルトオブジェクトライフタイム。</li>
+</ul>
+<h2>原因</h2>
+<ul>
+<li>impl ヘッダーでのライフタイム省略は rust-lang/rust PR #49251「support elision in impl headers」で入った（2018-03、feature <code>impl_header_lifetime_elision</code>）。PR 本文には "Each <code>'_</code> or elided lifetime is a fresh parameter." とある。これは関数の引数位置で省略した場合と同じ考え方。</li>
+<li>この機能は PR #54778 で <strong>Rust 1.31（2018-12）</strong> に安定化された。1.31 はエディション 2018 と同時にリリースされたが、impl ヘッダーの省略は 2015 エディションでも使える。</li>
+<li>Rustonomicon の省略規則にも "For <code>impl</code> headers, all types are input." とある。impl ヘッダーに書く型はすべて<strong>入力位置</strong>として扱われ、入力位置で省略したライフタイムはそれぞれ別のライフタイムになる。</li>
+<li>このため、<code>'_</code> を何回書いても、<code>'_</code> どうしが同じライフタイムに揃えられることはない。</li>
+<li><code>'_</code> には名前がないので、impl の本体からは参照できない。参照したいときは <code>impl&lt;'a&gt;</code> と宣言して名前を付ける。</li>
+</ul>
+<h2>解決</h2>
+<p>検証環境: rustc 1.97.0（edition 2021）。</p>
+<p>型定義の例:</p>
+<pre tabindex="0"><code class="language-rust">struct Config;
+
+struct InfoReader&lt;'a, 'b, 'c&gt; {
+    name: &amp;'a str,
+    data: &amp;'b [u8],
+    config: &amp;'c Config,
+}
+</code></pre>
+<p>impl の中でライフタイムの名前を使わないなら、<code>'_</code> だけで書ける:</p>
+<pre tabindex="0"><code class="language-rust">// 次の 2 つは等価。3 つの '_ はそれぞれ別のライフタイム
+impl InfoReader&lt;'_, '_, '_&gt; {
+    fn len(&amp;self) -&gt; usize {
+        self.data.len()
+    }
+}
+
+// impl&lt;'a, 'b, 'c&gt; InfoReader&lt;'a, 'b, 'c&gt; { ... }
+</code></pre>
+<p>impl の中で特定のライフタイムを使うときは、そのライフタイムにだけ名前を付ける:</p>
+<pre tabindex="0"><code class="language-rust">impl&lt;'a&gt; InfoReader&lt;'a, '_, '_&gt; {
+    // &amp;self の寿命ではなく、元の借用 'a のまま name を返したい
+    fn name(&amp;self) -&gt; &amp;'a str {
+        self.name
+    }
+}
+</code></pre>
+<h3><code>'_</code> どうしが別物であることを確かめる</h3>
+<p><code>&amp;'a T</code> は共変（covariant）なので、ライフタイムが違っても短い方に縮められて通ってしまうことがある。そこで不変（invariant）な <code>Cell&lt;&amp;'a str&gt;</code> を使って確かめる:</p>
+<pre tabindex="0"><code class="language-rust">use std::cell::Cell;
+
+struct Q&lt;'a, 'b&gt;(Cell&lt;&amp;'a str&gt;, Cell&lt;&amp;'b str&gt;);
+
+impl Q&lt;'_, '_&gt; {
+    fn any(&amp;self) {}
+}
+
+impl&lt;'a&gt; Q&lt;'a, 'a&gt; {
+    fn same(&amp;self) {}
+}
+
+fn f&lt;'x, 'y&gt;(q: Q&lt;'x, 'y&gt;) {
+    q.any();  // OK: '_ はそれぞれ独立しているので 'x と 'y が違っていてよい
+    q.same(); // NG: error: lifetime may not live long enough
+              //     argument requires that `'x` must outlive `'y`（逆向きも同様）
+}
+</code></pre>
+<h3><code>'_</code> を書き忘れた場合（E0726）</h3>
+<pre tabindex="0"><code class="language-rust">use std::cell::Ref;
+use std::fmt;
+
+struct Wrapper&lt;'a, T&gt;(Ref&lt;'a, T&gt;);
+
+// NG: error[E0726]: implicit elided lifetime not allowed here
+//     help: indicate the anonymous lifetime: `Wrapper&lt;'_, T&gt;`
+// impl&lt;T: fmt::Debug&gt; fmt::Debug for Wrapper&lt;T&gt; { ... }
+
+// OK: '_ を書いて、ライフタイムを持つ型だと明示する
+impl&lt;T: fmt::Debug&gt; fmt::Debug for Wrapper&lt;'_, T&gt; {
+    fn fmt(&amp;self, f: &amp;mut fmt::Formatter&lt;'_&gt;) -&gt; fmt::Result {
+        self.0.fmt(f)
+    }
+}
+</code></pre>
+<ul>
+<li>手元の rustc 1.97.0 では、<code>--edition 2015</code> でも <code>--edition 2021</code> でも E0726 になった。</li>
+<li>E0726 の公式説明（<code>rustc --explain E0726</code>）に載っている例は async fn のものだけ。impl ヘッダーでもこのエラーが出ることは、PR #49251 の例（<code>impl MyTrait for std::cell::Ref&lt;u32&gt; { } // ERROR</code>）と実際のコンパイル結果で確認した。</li>
+</ul>
+<h3>使い分けの目安</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>やりたいこと</th><th>書き方</th></tr></thead><tbody><tr><td>impl の中でライフタイムを使わない</td><td><code>impl Foo&lt;'_, '_, '_&gt;</code></td></tr><tr><td>一部のライフタイムを戻り値などで使う</td><td><code>impl&lt;'a&gt; Foo&lt;'a, '_, '_&gt;</code></td></tr><tr><td>複数の引数に<strong>同じ</strong>ライフタイムを要求する</td><td><code>impl&lt;'a&gt; Foo&lt;'a, 'a, '_&gt;</code>（<code>'_</code> では書けない）</td></tr></tbody></table></div>
+<ul>
+<li>「全部省略するか、全部名前を付けるか」の二択ではない。名前が必要なライフタイムだけ名前を付ければよい。</li>
+<li><code>'_</code> を使えないのは、関連型の値（<code>type Item = ...</code>）の中だけ（PR #49251）。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>impl ヘッダーの <code>'_</code> は「名前を付けずに宣言した、それぞれ独立したライフタイム」。<code>'_</code> が 3 つあれば、ライフタイムパラメータが 3 つあるのと同じ。</li>
+<li>名前が必要になったら、そのライフタイムだけ <code>impl&lt;'a&gt;</code> で名前を付ける。</li>
+</ul>
+<h2>参考</h2>
+<p>（2026-10-15 確認、rustc 1.97.0 で動作確認）</p>
+<ul>
+<li><a href="https://github.com/rust-lang/rust/pull/49251">rust-lang/rust PR #49251「support elision in impl headers」（nikomatsakis, 2018-03 マージ）</a></li>
+<li><a href="https://github.com/rust-lang/rust/issues/15872">追跡 Issue #15872（<code>impl_header_lifetime_elision</code>。#54778 で 1.31 に安定化）</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2115-argument-lifetimes.html">RFC 2115 argument_lifetimes</a></li>
+<li><a href="https://doc.rust-lang.org/nomicon/lifetime-elision.html">The Rustonomicon — Lifetime Elision</a></li>
+<li><a href="https://doc.rust-lang.org/reference/lifetime-elision.html">The Rust Reference — Lifetime elision（<code>'_</code> と関数での省略の一般規則。impl ヘッダーを直接扱った記述はない）</a></li>
+<li><a href="https://blog.rust-lang.org/2018/12/06/Rust-1.31-and-rust-2018/">Announcing Rust 1.31 and Rust 2018 — More lifetime elision rules（旧 Edition Guide「The anonymous lifetime」の転送先）</a></li>
+<li><a href="https://doc.rust-lang.org/error_codes/E0726.html">E0726</a></li>
+<li><a href="https://users.rust-lang.org/t/confused-about-the-anonymous-lifetime/138106">users.rust-lang.org「Confused about the anonymous lifetime <code>'_</code>」</a></li>
+</ul>
+</main>
+</body>
+</html>

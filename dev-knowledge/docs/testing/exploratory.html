@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>探索的テストは観察から次の仮説を立てて検証する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>探索的テストは観察から次の仮説を立てて検証する</h1>
+  <figure>
+    <figcaption>戻る操作で古い価格が見えた。次に何を試すか？</figcaption>
+    <div class="map flow">
+      <div><b>観察</b><span>確認画面に 800 円が残り、更新すると 900 円</span></div>
+      <div><b>仮説</b><span>更新していない別タブも古い金額のままではないか</span></div>
+      <div><b>試す</b><span>テスト注文で古いタブの表示、警告、請求額を記録</span></div>
+    </div>
+    <p>更新していないタブだけ 800 円なら、画面ごとにいつ金額を取り直すかを追える。800 円のまま購入できるのが問題かどうかは、表示時の価格を保証する約束があるかで変わる。観察と判断待ちの事項を分けて残す。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>探索的テスト（exploratory testing）は、学習・テスト設計・実行・評価を行き来する。</li>
+<li>時間と調べる問いを決め、観察が次の操作にどう影響したかを記録する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>新しい注文確認画面で、利用者が途中で戻ったり再開したりする動作の仕様が薄い。決まった購入手順を繰り返すと、画面を開き直したときの違和感が残る。</p>
+<h2>仕組み・仕様</h2>
+<h3>30 分のセッション例</h3>
+<p>調査目的を書いた短いメモをチャーターと呼ぶ。今回は「確認中に価格が変わった場合、表示と請求額が食い違わないかを調べる」とする。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観察</th><th>次の仮説と操作</th><th>記録する結果</th></tr></thead><tbody><tr><td>戻ると割引前の金額が残る</td><td>古い画面から確定できるか</td><td>表示額、請求額、注文番号</td></tr><tr><td>再読み込みで直る</td><td>別タブでも古いか</td><td>開いた順番と更新時刻</td></tr><tr><td>片方のタブだけ警告する</td><td>警告を閉じて再送するとどうか</td><td>二重注文の有無</td></tr></tbody></table></div>
+<p>最後に発見した不具合、仕様が決まっていない点、試せなかった条件を分ける。価格保証期間が未定なら、期待額の判断を業務担当者に確認する。</p>
+<h2>使いどころ・注意点</h2>
+<p>手順が確立した不具合は固定の回帰ケースに移す。探索で次に知りたい問いが変わるため、手順の消化率だけでは成果を測りにくい。既知の必須条件を漏れなく反復する仕事は、チェックリストや自動テストに任せられる。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/regression">回帰テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/state">状態遷移テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

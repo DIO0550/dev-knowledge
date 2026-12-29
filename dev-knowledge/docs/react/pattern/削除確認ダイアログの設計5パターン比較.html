@@ -1,0 +1,1098 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>React 削除確認ダイアログの設計パターン整理 - 5 パターンの完全実装比較</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>React 削除確認ダイアログの設計パターン整理 - 5 パターンの完全実装比較</h1>
+  <figure>
+    <figcaption>確認画面で「キャンセル」を押した後、どの処理が待っているか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>共通の Provider</b><span>「項目 B を削除しますか」と表示</span></div>
+      <div><b>コールバック方式</b><span>中止時の処理を呼び、確認画面を閉じる</span></div>
+      <div><b>Promise 方式</b><span>例えば <code>false</code> で待機を終え、呼び出し側が削除せずに戻る</span></div>
+    </div>
+    <p>同じ Provider でも、結果をどう知らせるかは選べる。Promise で答えを待つ設計では、Esc で閉じる場合にも待機を終わらせる必要がある。見た目だけ閉じると、呼び出し側は回答を待ち続け、次の操作へ進めない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>実装方式は 3 つの軸の組み合わせ: <strong>state の置き場</strong>（呼び出し側 / Provider / React tree 外）、<strong>呼び出し API</strong>（props / コールバック / Promise）、<strong>UI の提供形式</strong>（ライブラリ提供 / 利用側組み立て）</li>
+<li>実在する組み合わせは大きく 5 パターン:
+<ol>
+<li><strong>プリミティブ + 呼び出し側 state</strong>（shadcn / Radix）</li>
+<li><strong>Provider + コールバック方式</strong>（<code>showConfirm({onConfirm, onCancel})</code>）</li>
+<li><strong>Provider + Promise 方式</strong>（<code>await confirm({...})</code> - material-ui-confirm 系）</li>
+<li><strong>Provider なし命令的 API</strong>（react-confirm 系、<code>createRoot</code> で動的マウント）</li>
+<li><strong>Render Hook</strong>（hook が JSX を返す。日本ローカル）</li>
+</ol>
+</li>
+<li>「Provider 方式 = Promise ベース」とは限らない。コールバック方式は Promise の resolve トリックを使わずに済むため、resolve 漏れ・stale closure・concurrent rendering 等の罠を回避できる</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>React で「アイテム削除時に確認ダイアログを出す」UI の実装方式を、実装可能な完全コードで比較</li>
+<li>5 パターンそれぞれの長所・短所・トレードオフを示す</li>
+<li>削除以外でも応用できる「確認ダイアログ」設計の決定基準</li>
+</ul>
+<h2>軸の整理</h2>
+<p>混同しがちな 3 つの軸を分離する:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>軸</th><th>選択肢</th></tr></thead><tbody><tr><td>state の置き場</td><td>(a) 呼び出し側の useState / (b) Provider の Context / (c) React tree 外（<code>createRoot</code> で動的マウント）</td></tr><tr><td>呼び出し API</td><td>(α) props 駆動（<code>open</code>, <code>onConfirm</code> 等を渡す） / (β) コールバック方式（<code>show({onConfirm})</code>） / (γ) Promise 方式（<code>await confirm()</code>）</td></tr><tr><td>Dialog UI</td><td>(i) ライブラリが提供 / (ii) 利用側が組み立て（プリミティブ）</td></tr></tbody></table></div>
+<p>「Promise-based」「Provider パターン」「Render Hook」はこの 3 軸の組み合わせの呼称。<code>Provider 方式 ≠ Promise 方式</code> であることに注意。</p>
+<h2>共通の前提コード</h2>
+<p>以下、サンプル全体で使う型と削除関数:</p>
+<pre tabindex="0"><code class="language-tsx">// types.ts
+export type Item = {
+  id: string;
+  name: string;
+};
+
+// api.ts
+export async function deleteItem(id: string): Promise&lt;void&gt; {
+  const res = await fetch(`/api/items/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`Failed to delete item ${id}`);
+}
+</code></pre>
+<p>UI ライブラリは shadcn/ui の <code>AlertDialog</code> を想定（Radix UI ベース、destructive style 対応）。</p>
+<hr>
+<h2>パターン A: プリミティブ + 呼び出し側 state（shadcn / Radix）</h2>
+<p>ライブラリは accessible なプリミティブを提供するだけで、state は呼び出し側で <code>useState</code> で管理する。</p>
+<h3>実装</h3>
+<pre tabindex="0"><code class="language-tsx">// ItemList.tsx
+import { useState } from 'react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { deleteItem } from './api';
+import type { Item } from './types';
+
+type Props = {
+  items: Item[];
+  onDeleted: (id: string) =&gt; void;
+};
+
+export function ItemList({ items, onDeleted }: Props) {
+  const [target, setTarget] = useState&lt;Item | null&gt;(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleConfirm = async () =&gt; {
+    if (!target) return;
+    setIsDeleting(true);
+    try {
+      await deleteItem(target.id);
+      onDeleted(target.id);
+      setTarget(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    &lt;&gt;
+      &lt;ul&gt;
+        {items.map((item) =&gt; (
+          &lt;li key={item.id}&gt;
+            &lt;span&gt;{item.name}&lt;/span&gt;
+            &lt;Button variant="destructive" onClick={() =&gt; setTarget(item)}&gt;
+              削除
+            &lt;/Button&gt;
+          &lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+
+      &lt;AlertDialog
+        open={target !== null}
+        onOpenChange={(open) =&gt; {
+          if (!open &amp;&amp; !isDeleting) setTarget(null);
+        }}
+      &gt;
+        &lt;AlertDialogContent&gt;
+          &lt;AlertDialogHeader&gt;
+            &lt;AlertDialogTitle&gt;削除確認&lt;/AlertDialogTitle&gt;
+            &lt;AlertDialogDescription&gt;
+              「{target?.name}」を削除します。この操作は取り消せません。
+            &lt;/AlertDialogDescription&gt;
+          &lt;/AlertDialogHeader&gt;
+          &lt;AlertDialogFooter&gt;
+            &lt;AlertDialogCancel disabled={isDeleting}&gt;キャンセル&lt;/AlertDialogCancel&gt;
+            &lt;AlertDialogAction onClick={handleConfirm} disabled={isDeleting}&gt;
+              {isDeleting ? '削除中...' : '削除'}
+            &lt;/AlertDialogAction&gt;
+          &lt;/AlertDialogFooter&gt;
+        &lt;/AlertDialogContent&gt;
+      &lt;/AlertDialog&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<h3>特徴</h3>
+<ul>
+<li><strong>state</strong>: 呼び出し側</li>
+<li><strong>API</strong>: props 駆動</li>
+<li><strong>UI</strong>: 利用側組み立て</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>長所</th><th>短所</th></tr></thead><tbody><tr><td>仕組みが透明、デバッグが容易</td><td>各 List ごとに <code>useState</code> と Dialog を書く必要</td></tr><tr><td><code>isDeleting</code> などのローカル state と自然に連携できる</td><td>削除以外の確認 UI で同じコードを書き直す</td></tr><tr><td>「target は Item or null」で開閉と対象を 1 つの state にまとめられる</td><td>アプリ全体で統一したい場合は冗長</td></tr></tbody></table></div>
+<hr>
+<h2>パターン B: Provider + コールバック方式</h2>
+<p>App root に <code>&lt;ConfirmProvider&gt;</code> を 1 つ置き、利用側は <code>showConfirm({onConfirm, onCancel})</code> を呼ぶ。<strong>Promise の resolve トリックを使わず、コールバックで結果を受け取る</strong>。</p>
+<h3>実装</h3>
+<pre tabindex="0"><code class="language-tsx">// ConfirmProvider.tsx
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+
+type ShowConfirmOptions = {
+  title?: ReactNode;
+  description: ReactNode;
+  confirmText?: string;
+  cancelText?: string;
+  destructive?: boolean;
+  onConfirm: () =&gt; void | Promise&lt;void&gt;;
+  onCancel?: () =&gt; void;
+};
+
+type ConfirmContextValue = {
+  showConfirm: (options: ShowConfirmOptions) =&gt; void;
+};
+
+const ConfirmContext = createContext&lt;ConfirmContextValue | null&gt;(null);
+
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState&lt;ShowConfirmOptions | null&gt;(null);
+  const [isPending, setIsPending] = useState(false);
+
+  const showConfirm = useCallback((options: ShowConfirmOptions) =&gt; {
+    setState(options);
+  }, []);
+
+  const handleConfirm = async () =&gt; {
+    if (!state) return;
+    setIsPending(true);
+    try {
+      await state.onConfirm();
+      setState(null);
+    } finally {
+      setIsPending(false);
+    }
+  };
+
+  const handleCancel = () =&gt; {
+    if (isPending) return;
+    state?.onCancel?.();
+    setState(null);
+  };
+
+  return (
+    &lt;ConfirmContext.Provider value={{ showConfirm }}&gt;
+      {children}
+      &lt;AlertDialog
+        open={state !== null}
+        onOpenChange={(open) =&gt; {
+          if (!open) handleCancel();
+        }}
+      &gt;
+        &lt;AlertDialogContent&gt;
+          &lt;AlertDialogHeader&gt;
+            {state?.title &amp;&amp; &lt;AlertDialogTitle&gt;{state.title}&lt;/AlertDialogTitle&gt;}
+            &lt;AlertDialogDescription&gt;{state?.description}&lt;/AlertDialogDescription&gt;
+          &lt;/AlertDialogHeader&gt;
+          &lt;AlertDialogFooter&gt;
+            &lt;AlertDialogCancel disabled={isPending}&gt;
+              {state?.cancelText ?? 'キャンセル'}
+            &lt;/AlertDialogCancel&gt;
+            &lt;AlertDialogAction
+              onClick={handleConfirm}
+              disabled={isPending}
+              className={state?.destructive ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
+            &gt;
+              {isPending ? '処理中...' : (state?.confirmText ?? 'OK')}
+            &lt;/AlertDialogAction&gt;
+          &lt;/AlertDialogFooter&gt;
+        &lt;/AlertDialogContent&gt;
+      &lt;/AlertDialog&gt;
+    &lt;/ConfirmContext.Provider&gt;
+  );
+}
+
+export function useConfirm(): ConfirmContextValue {
+  const ctx = useContext(ConfirmContext);
+  if (!ctx) {
+    throw new Error('useConfirm must be used inside ConfirmProvider');
+  }
+  return ctx;
+}
+
+// App.tsx
+import { ConfirmProvider } from './ConfirmProvider';
+import { ItemListPage } from './ItemListPage';
+
+export function App() {
+  return (
+    &lt;ConfirmProvider&gt;
+      &lt;ItemListPage /&gt;
+    &lt;/ConfirmProvider&gt;
+  );
+}
+
+// ItemList.tsx
+import { useConfirm } from './ConfirmProvider';
+import { deleteItem } from './api';
+import type { Item } from './types';
+
+type Props = {
+  items: Item[];
+  onDeleted: (id: string) =&gt; void;
+};
+
+export function ItemList({ items, onDeleted }: Props) {
+  const { showConfirm } = useConfirm();
+
+  const handleDelete = (item: Item) =&gt; {
+    showConfirm({
+      title: '削除確認',
+      description: (
+        &lt;&gt;
+          「&lt;strong&gt;{item.name}&lt;/strong&gt;」を削除します。この操作は取り消せません。
+        &lt;/&gt;
+      ),
+      confirmText: '削除',
+      destructive: true,
+      onConfirm: async () =&gt; {
+        await deleteItem(item.id);
+        onDeleted(item.id);
+      },
+    });
+  };
+
+  return (
+    &lt;ul&gt;
+      {items.map((item) =&gt; (
+        &lt;li key={item.id}&gt;
+          &lt;span&gt;{item.name}&lt;/span&gt;
+          &lt;button onClick={() =&gt; handleDelete(item)}&gt;削除&lt;/button&gt;
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+</code></pre>
+<h3>特徴</h3>
+<ul>
+<li><strong>state</strong>: Provider が保持</li>
+<li><strong>API</strong>: コールバック（<code>onConfirm</code> を渡す）</li>
+<li><strong>UI</strong>: ライブラリ（Provider 内）が提供</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>長所</th><th>短所</th></tr></thead><tbody><tr><td>Promise の resolve トリック不要 → ref 不要、resolve 漏れなし</td><td>呼び出し側コードが線形にならない（コールバックの中に処理を書く）</td></tr><tr><td><code>onConfirm: async () =&gt; {}</code> がそのまま使える</td><td>「確認後に複数ステップ続く」場合にコールバックがネスト</td></tr><tr><td>アンマウント問題が起きにくい（hanging Promise が無い）</td><td>Promise を期待するライブラリ（React Suspense 等）と直接組み合わせにくい</td></tr><tr><td>concurrent rendering と相性が良い（state 駆動のみ）</td><td></td></tr></tbody></table></div>
+<h3>Promise との関係</h3>
+<p><code>onConfirm: async () =&gt; {}</code> の戻り値 Promise を Provider が <code>await</code> する設計にしているので、削除中の loading 状態（<code>isPending</code>）を Provider 側で管理できる。<strong>「await すべき Promise」を作るのは呼び出し側、「await する」のは Provider</strong> なので、Promise が宙に浮く問題が起きない。</p>
+<hr>
+<h2>パターン C: Provider + Promise 方式（material-ui-confirm 系）</h2>
+<p>ライブラリ採用例が最も多い形。<code>await confirm({...})</code> で線形に書ける。</p>
+<h3>実装</h3>
+<pre tabindex="0"><code class="language-tsx">// ConfirmProvider.tsx
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+
+type ConfirmOptions = {
+  title?: ReactNode;
+  description: ReactNode;
+  confirmText?: string;
+  cancelText?: string;
+  destructive?: boolean;
+};
+
+type ConfirmState = ConfirmOptions &amp; {
+  open: boolean;
+};
+
+const initialState: ConfirmState = {
+  open: false,
+  description: '',
+};
+
+type ConfirmFn = (options: ConfirmOptions) =&gt; Promise&lt;boolean&gt;;
+
+const ConfirmContext = createContext&lt;ConfirmFn | null&gt;(null);
+
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState&lt;ConfirmState&gt;(initialState);
+  const resolverRef = useRef&lt;((confirmed: boolean) =&gt; void) | null&gt;(null);
+
+  const confirm = useCallback&lt;ConfirmFn&gt;((options) =&gt; {
+    return new Promise&lt;boolean&gt;((resolve) =&gt; {
+      // 前回の Promise が残っている場合は false で resolve（hanging を防ぐ）
+      resolverRef.current?.(false);
+      resolverRef.current = resolve;
+      setState({ ...options, open: true });
+    });
+  }, []);
+
+  const close = (confirmed: boolean) =&gt; {
+    resolverRef.current?.(confirmed);
+    resolverRef.current = null;
+    setState((prev) =&gt; ({ ...prev, open: false }));
+  };
+
+  return (
+    &lt;ConfirmContext.Provider value={confirm}&gt;
+      {children}
+      &lt;AlertDialog
+        open={state.open}
+        onOpenChange={(open) =&gt; {
+          if (!open) close(false);
+        }}
+      &gt;
+        &lt;AlertDialogContent&gt;
+          &lt;AlertDialogHeader&gt;
+            {state.title &amp;&amp; &lt;AlertDialogTitle&gt;{state.title}&lt;/AlertDialogTitle&gt;}
+            &lt;AlertDialogDescription&gt;{state.description}&lt;/AlertDialogDescription&gt;
+          &lt;/AlertDialogHeader&gt;
+          &lt;AlertDialogFooter&gt;
+            &lt;AlertDialogCancel onClick={() =&gt; close(false)}&gt;
+              {state.cancelText ?? 'キャンセル'}
+            &lt;/AlertDialogCancel&gt;
+            &lt;AlertDialogAction
+              onClick={() =&gt; close(true)}
+              className={state.destructive ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
+            &gt;
+              {state.confirmText ?? 'OK'}
+            &lt;/AlertDialogAction&gt;
+          &lt;/AlertDialogFooter&gt;
+        &lt;/AlertDialogContent&gt;
+      &lt;/AlertDialog&gt;
+    &lt;/ConfirmContext.Provider&gt;
+  );
+}
+
+export function useConfirm(): ConfirmFn {
+  const ctx = useContext(ConfirmContext);
+  if (!ctx) {
+    throw new Error('useConfirm must be used inside ConfirmProvider');
+  }
+  return ctx;
+}
+
+// ItemList.tsx
+import { useState } from 'react';
+import { useConfirm } from './ConfirmProvider';
+import { deleteItem } from './api';
+import type { Item } from './types';
+
+type Props = {
+  items: Item[];
+  onDeleted: (id: string) =&gt; void;
+};
+
+export function ItemList({ items, onDeleted }: Props) {
+  const confirm = useConfirm();
+  const [deletingId, setDeletingId] = useState&lt;string | null&gt;(null);
+
+  const handleDelete = async (item: Item) =&gt; {
+    const ok = await confirm({
+      title: '削除確認',
+      description: (
+        &lt;&gt;
+          「&lt;strong&gt;{item.name}&lt;/strong&gt;」を削除します。この操作は取り消せません。
+        &lt;/&gt;
+      ),
+      confirmText: '削除',
+      destructive: true,
+    });
+    if (!ok) return;
+
+    setDeletingId(item.id);
+    try {
+      await deleteItem(item.id);
+      onDeleted(item.id);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    &lt;ul&gt;
+      {items.map((item) =&gt; (
+        &lt;li key={item.id}&gt;
+          &lt;span&gt;{item.name}&lt;/span&gt;
+          &lt;button
+            onClick={() =&gt; handleDelete(item)}
+            disabled={deletingId === item.id}
+          &gt;
+            {deletingId === item.id ? '削除中...' : '削除'}
+          &lt;/button&gt;
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+</code></pre>
+<h3>特徴</h3>
+<ul>
+<li><strong>state</strong>: Provider が保持（+ <code>useRef</code> で resolver 関数を保持）</li>
+<li><strong>API</strong>: Promise（<code>await confirm()</code>）</li>
+<li><strong>UI</strong>: ライブラリ（Provider 内）が提供</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>長所</th><th>短所</th></tr></thead><tbody><tr><td>呼び出し側コードが線形（<code>if (await confirm()) { ... }</code>）</td><td>resolver を <code>useRef</code> で保持する命令的な仕掛けが必要</td></tr><tr><td>削除以外の確認 UI を統一できる</td><td>Promise が宙に浮く可能性（アンマウント、二重呼び出し）</td></tr><tr><td>既存ライブラリ（material-ui-confirm 等）の API と一致</td><td><code>await</code> 跨ぎで <code>item</code> を握り続ける stale closure 問題</td></tr><tr><td></td><td>削除中の loading state は呼び出し側で別途持つ必要（パターン B と違い Provider が <code>await</code> していないため）</td></tr></tbody></table></div>
+<p>material-ui-confirm v4 では「アンマウント時に Promise が永遠に pending になる」問題を <code>{ confirmed, reason }</code> の API に変えることで解決している（<code>reason: "unmount"</code> を返す）。自前実装する場合も同様の配慮が必要。</p>
+<hr>
+<h2>パターン D: Provider なし命令的 API（react-confirm 系）</h2>
+<p>Provider を一切置かず、グローバル関数として <code>import { confirm } from './confirm'</code> のように使う。内部で React 18 の <code>createRoot</code> API を使って Dialog を <code>document.body</code> 直下に動的マウントする。</p>
+<h3>実装（react-confirm を使う場合）</h3>
+<pre tabindex="0"><code class="language-tsx">// MyConfirmDialog.tsx
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import type { ConfirmDialogProps } from 'react-confirm';
+import type { ReactNode } from 'react';
+
+type Props = {
+  title?: ReactNode;
+  description: ReactNode;
+  confirmText?: string;
+  cancelText?: string;
+  destructive?: boolean;
+};
+
+export const MyConfirmDialog = ({
+  show,
+  proceed,
+  title,
+  description,
+  confirmText = 'OK',
+  cancelText = 'キャンセル',
+  destructive,
+}: ConfirmDialogProps&lt;Props, boolean&gt;) =&gt; (
+  &lt;AlertDialog
+    open={show}
+    onOpenChange={(open) =&gt; {
+      if (!open) proceed(false);
+    }}
+  &gt;
+    &lt;AlertDialogContent&gt;
+      &lt;AlertDialogHeader&gt;
+        {title &amp;&amp; &lt;AlertDialogTitle&gt;{title}&lt;/AlertDialogTitle&gt;}
+        &lt;AlertDialogDescription&gt;{description}&lt;/AlertDialogDescription&gt;
+      &lt;/AlertDialogHeader&gt;
+      &lt;AlertDialogFooter&gt;
+        &lt;AlertDialogCancel onClick={() =&gt; proceed(false)}&gt;
+          {cancelText}
+        &lt;/AlertDialogCancel&gt;
+        &lt;AlertDialogAction
+          onClick={() =&gt; proceed(true)}
+          className={destructive ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
+        &gt;
+          {confirmText}
+        &lt;/AlertDialogAction&gt;
+      &lt;/AlertDialogFooter&gt;
+    &lt;/AlertDialogContent&gt;
+  &lt;/AlertDialog&gt;
+);
+
+// confirm.ts
+import { confirmable, createConfirmation } from 'react-confirm';
+import { MyConfirmDialog } from './MyConfirmDialog';
+
+export const confirm = createConfirmation(confirmable(MyConfirmDialog));
+
+// ItemList.tsx
+import { useState } from 'react';
+import { confirm } from './confirm';
+import { deleteItem } from './api';
+import type { Item } from './types';
+
+type Props = {
+  items: Item[];
+  onDeleted: (id: string) =&gt; void;
+};
+
+export function ItemList({ items, onDeleted }: Props) {
+  const [deletingId, setDeletingId] = useState&lt;string | null&gt;(null);
+
+  const handleDelete = async (item: Item) =&gt; {
+    const ok = await confirm({
+      title: '削除確認',
+      description: `「${item.name}」を削除します。この操作は取り消せません。`,
+      confirmText: '削除',
+      destructive: true,
+    });
+    if (!ok) return;
+
+    setDeletingId(item.id);
+    try {
+      await deleteItem(item.id);
+      onDeleted(item.id);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    &lt;ul&gt;
+      {items.map((item) =&gt; (
+        &lt;li key={item.id}&gt;
+          &lt;span&gt;{item.name}&lt;/span&gt;
+          &lt;button
+            onClick={() =&gt; handleDelete(item)}
+            disabled={deletingId === item.id}
+          &gt;
+            {deletingId === item.id ? '削除中...' : '削除'}
+          &lt;/button&gt;
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+</code></pre>
+<p>App root には何も追加しない。<code>confirm</code> は import するだけで使える。</p>
+<h3>特徴</h3>
+<ul>
+<li><strong>state</strong>: React tree 外（<code>createRoot</code> で動的マウントされた別 root が管理）</li>
+<li><strong>API</strong>: Promise</li>
+<li><strong>UI</strong>: 利用側が組み立てた Dialog を <code>confirmable()</code> で包む</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>長所</th><th>短所</th></tr></thead><tbody><tr><td>Provider セットアップ不要</td><td>デフォルトでは <strong>Context にアクセスできない</strong>（別 root のため）</td></tr><tr><td><code>import { confirm } from './confirm'</code> だけ</td><td>Context が必要な場合 <code>ContextAwareConfirmation.ConfirmationRoot</code> を root に置く必要（実質ミニ Provider）</td></tr><tr><td><code>window.confirm()</code> のメンタルモデル</td><td>別 root にマウントするため、React DevTools 上で見えにくい</td></tr><tr><td></td><td>テストで Dialog が別 tree にマウントされる癖がある</td></tr></tbody></table></div>
+<p><code>description</code> には JSX を渡せない場合がある点に注意（ライブラリ実装による）。Context が必要なら <code>ContextAwareConfirmation</code> 版を使う:</p>
+<pre tabindex="0"><code class="language-tsx">// confirm.ts (Context Aware 版)
+import { confirmable, ContextAwareConfirmation } from 'react-confirm';
+import { MyConfirmDialog } from './MyConfirmDialog';
+
+export const confirm = ContextAwareConfirmation.createConfirmation(
+  confirmable(MyConfirmDialog)
+);
+
+// App.tsx
+import { ContextAwareConfirmation } from 'react-confirm';
+import { ThemeProvider } from './ThemeProvider';
+
+export function App() {
+  return (
+    &lt;ThemeProvider&gt;
+      &lt;ContextAwareConfirmation.ConfirmationRoot /&gt;
+      &lt;YourAppContent /&gt;
+    &lt;/ThemeProvider&gt;
+  );
+}
+</code></pre>
+<hr>
+<h2>パターン E: Render Hook（hook が JSX を返す）</h2>
+<p>LINE 証券のテックブログが初出、uhyo 氏が「render hooks」として記事化（命名は uhyo 氏の当時の上司）。日本ローカルで議論されるパターン。</p>
+<h3>実装（JSX.Element 返し版 = uhyo 氏推奨）</h3>
+<pre tabindex="0"><code class="language-tsx">// useConfirm.tsx
+import { useState, type ReactNode } from 'react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+
+type ConfirmOptions&lt;T&gt; = {
+  title?: ReactNode;
+  renderDescription: (target: T) =&gt; ReactNode;
+  confirmText?: string;
+  cancelText?: string;
+  destructive?: boolean;
+  onConfirm: (target: T) =&gt; void | Promise&lt;void&gt;;
+};
+
+export function useConfirm&lt;T&gt;(options: ConfirmOptions&lt;T&gt;) {
+  const [target, setTarget] = useState&lt;T | null&gt;(null);
+  const [isPending, setIsPending] = useState(false);
+
+  const openConfirm = (item: T) =&gt; setTarget(item);
+
+  const handleConfirm = async () =&gt; {
+    if (!target) return;
+    setIsPending(true);
+    try {
+      await options.onConfirm(target);
+      setTarget(null);
+    } finally {
+      setIsPending(false);
+    }
+  };
+
+  const handleCancel = () =&gt; {
+    if (isPending) return;
+    setTarget(null);
+  };
+
+  // JSX.Element を返す（React.FC ではない）
+  const dialog = (
+    &lt;AlertDialog
+      open={target !== null}
+      onOpenChange={(open) =&gt; {
+        if (!open) handleCancel();
+      }}
+    &gt;
+      &lt;AlertDialogContent&gt;
+        &lt;AlertDialogHeader&gt;
+          {options.title &amp;&amp; &lt;AlertDialogTitle&gt;{options.title}&lt;/AlertDialogTitle&gt;}
+          &lt;AlertDialogDescription&gt;
+            {target &amp;&amp; options.renderDescription(target)}
+          &lt;/AlertDialogDescription&gt;
+        &lt;/AlertDialogHeader&gt;
+        &lt;AlertDialogFooter&gt;
+          &lt;AlertDialogCancel disabled={isPending}&gt;
+            {options.cancelText ?? 'キャンセル'}
+          &lt;/AlertDialogCancel&gt;
+          &lt;AlertDialogAction
+            onClick={handleConfirm}
+            disabled={isPending}
+            className={options.destructive ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
+          &gt;
+            {isPending ? '処理中...' : (options.confirmText ?? 'OK')}
+          &lt;/AlertDialogAction&gt;
+        &lt;/AlertDialogFooter&gt;
+      &lt;/AlertDialogContent&gt;
+    &lt;/AlertDialog&gt;
+  );
+
+  return [dialog, openConfirm] as const;
+}
+
+// ItemList.tsx
+import { useConfirm } from './useConfirm';
+import { deleteItem } from './api';
+import type { Item } from './types';
+
+type Props = {
+  items: Item[];
+  onDeleted: (id: string) =&gt; void;
+};
+
+export function ItemList({ items, onDeleted }: Props) {
+  const [confirmDialog, openConfirm] = useConfirm&lt;Item&gt;({
+    title: '削除確認',
+    renderDescription: (item) =&gt; (
+      &lt;&gt;
+        「&lt;strong&gt;{item.name}&lt;/strong&gt;」を削除します。この操作は取り消せません。
+      &lt;/&gt;
+    ),
+    confirmText: '削除',
+    destructive: true,
+    onConfirm: async (item) =&gt; {
+      await deleteItem(item.id);
+      onDeleted(item.id);
+    },
+  });
+
+  return (
+    &lt;&gt;
+      &lt;ul&gt;
+        {items.map((item) =&gt; (
+          &lt;li key={item.id}&gt;
+            &lt;span&gt;{item.name}&lt;/span&gt;
+            &lt;button onClick={() =&gt; openConfirm(item)}&gt;削除&lt;/button&gt;
+          &lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+      {confirmDialog}
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<h3>特徴</h3>
+<ul>
+<li><strong>state</strong>: hook 内（実体は呼び出し元コンポーネントのフックとして登録）</li>
+<li><strong>API</strong>: コールバック + JSX 返却</li>
+<li><strong>UI</strong>: hook 内で JSX 構築</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>長所</th><th>短所</th></tr></thead><tbody><tr><td>Provider 不要、ローカルに閉じる</td><td>JSX に <code>{confirmDialog}</code> を置き忘れると静かに動かない</td></tr><tr><td>state と UI の凝集性が高い</td><td>UI が hook に内包され、ロジック再利用性を失う</td></tr><tr><td></td><td>命名者の uhyo 氏自身が「あまり流行る気配がありません」と評している</td></tr><tr><td></td><td>英語圏の主要ライブラリでの採用例は確認できず</td></tr></tbody></table></div>
+<p><strong>重要な落とし穴</strong>: hook 内で <code>React.FC</code> を定義して返すと、Custom Hook 呼び出し毎にコンポーネントがアンマウント・再マウントされる（fizumi 氏の検証あり）。必ず <strong><code>JSX.Element</code> を直接返す</strong>か <strong><code>() =&gt; JSX.Element</code> を返して呼び出し側で <code>{render()}</code> する</strong>形式にする。</p>
+<hr>
+<h2>全パターン比較表</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>A: プリミティブ</th><th>B: Provider + callback</th><th>C: Provider + Promise</th><th>D: Provider なし命令的</th><th>E: Render Hook</th></tr></thead><tbody><tr><td><strong>state の置き場</strong></td><td>呼び出し側</td><td>Provider</td><td>Provider + useRef</td><td>React tree 外</td><td>hook 内（実体は呼び出し元）</td></tr><tr><td><strong>API スタイル</strong></td><td>props 駆動</td><td>コールバック</td><td>Promise（await）</td><td>Promise（await）</td><td>コールバック + JSX</td></tr><tr><td><strong>Provider 必要</strong></td><td>不要</td><td>必要</td><td>必要</td><td>不要</td><td>不要</td></tr><tr><td><strong>Context アクセス</strong></td><td>自然</td><td>自然</td><td>自然</td><td>デフォルト不可</td><td>自然</td></tr><tr><td><strong>resolve 漏れリスク</strong></td><td>なし</td><td>なし</td><td>あり（要対策）</td><td>ライブラリが対策</td><td>なし</td></tr><tr><td><strong>await 跨ぎ stale closure</strong></td><td>なし</td><td>なし</td><td>あり（要規律）</td><td>あり（要規律）</td><td>なし</td></tr><tr><td><strong>呼び出し側コードの線形性</strong></td><td>△</td><td>△</td><td>◎</td><td>◎</td><td>△</td></tr><tr><td><strong>再利用範囲</strong></td><td>各 List で重複</td><td>アプリ全体</td><td>アプリ全体</td><td>アプリ全体</td><td>hook 再利用可</td></tr><tr><td><strong>ライブラリ採用例</strong></td><td>shadcn / Radix</td><td>（自前実装が多い）</td><td>material-ui-confirm 等多数</td><td>react-confirm 等</td><td>確認できず</td></tr></tbody></table></div>
+<h2>選択基準</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>規模・要件</th><th>推奨</th></tr></thead><tbody><tr><td>1〜2 箇所だけ、自社の Dialog コンポーネントがある</td><td>A（プリミティブ + 呼び出し側 state）</td></tr><tr><td>中規模・複数箇所、Promise の罠を避けたい</td><td><strong>B（Provider + コールバック）</strong></td></tr><tr><td>中規模・複数箇所、<code>await confirm()</code> で線形に書きたい</td><td>C（Provider + Promise）</td></tr><tr><td>Provider セットアップを避けたい、Context 不要</td><td>D（Provider なし命令的、react-confirm 等）</td></tr><tr><td>List ローカルで完結、Provider を導入したくない</td><td>A or E（Render Hook）</td></tr><tr><td>削除以外も含めた汎用確認 UI を全社で揃えたい</td><td>B or C</td></tr></tbody></table></div>
+<p>削除以外も含めた汎用確認 UI を全社で揃えたい場合、「Provider + Promise」は呼び出し側の書き味は良いが、resolve 漏れ・stale closure 等の罠を引き受ける必要がある。<strong>Promise の罠を避けたいなら B（コールバック方式）が筋がいい</strong>。コールバックは「処理を引数で渡す」だけのシンプルな仕組みで、Provider 側が <code>await</code> する設計にすることで loading 状態も Provider で一元管理できる。</p>
+<p><code>material-ui-confirm</code> 等の既存ライブラリを使う場合は実質 C 一択になるが、自前実装するなら B を選ぶ価値が十分にある。</p>
+<h2>まとめ</h2>
+<ul>
+<li>「Provider 方式 = Promise ベース」ではない。Provider + コールバック方式（パターン B）も実用的な選択肢</li>
+<li>軸を分解すると 5 パターン: プリミティブ / Provider+callback / Provider+Promise / Provider なし命令的 / Render Hook</li>
+<li>「Promise の罠（resolve 漏れ、await 跨ぎクロージャ）を避けたいが、Provider の統一感は欲しい」という要件には B が最適</li>
+<li>ライブラリ採用例の多さは <code>C &gt; D &gt; A</code> の順。E（Render Hook）はライブラリ採用例が確認できず、紹介者の uhyo 氏自身が「流行る気配がない」と評している</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://github.com/jonatanklosko/material-ui-confirm">material-ui-confirm（Provider + Promise）</a></li>
+<li><a href="https://primer.style/product/hooks/useConfirm/">@primer/react useConfirm（Provider + Promise）</a></li>
+<li><a href="https://github.com/DASPRiD/react-confirm-hook">react-confirm-hook（Provider + Promise）</a></li>
+<li><a href="https://github.com/wallpants/use-confirm-hook">use-confirm-hook（Provider + Promise）</a></li>
+<li><a href="https://github.com/haradakunihiko/react-confirm">react-confirm（Provider なし命令的）</a></li>
+<li><a href="https://ui.shadcn.com/docs/components/alert-dialog">shadcn/ui AlertDialog（プリミティブ）</a></li>
+<li><a href="https://www.radix-ui.com/primitives/docs/components/alert-dialog">Radix UI AlertDialog（プリミティブ）</a></li>
+<li><a href="https://amirheidarikhoram.medium.com/the-new-effortless-useconfirm-hook-for-your-confirmation-dialogs-5a38890ad9e8">Amir Heidari Khoram「The New Effortless useConfirm Hook」（React 18 <code>createRoot</code> を hook 内で利用）</a></li>
+<li><a href="https://blog.dubenko.dev/confirm-dialog-react/">Oleksandr Dubenko「Imperative confirm dialog in React」（素朴な ReactDOM.render 利用）</a></li>
+<li><a href="https://qiita.com/uhyo/items/cb6983f52ac37e59f37e">uhyo「Render hooksをコンポーネントの拡張として理解する」</a></li>
+<li><a href="https://devstation.hashnode.dev/why-you-shouldnt-put-jsx-in-custom-react-hooks">devstation「Why You Shouldn't Put JSX in Custom React Hooks」</a></li>
+</ul>
+</main>
+</body>
+</html>

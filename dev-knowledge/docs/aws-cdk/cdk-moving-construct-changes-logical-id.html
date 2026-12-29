@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDK で Construct をフォルダ整理や Stack 移動で動かすと論理 ID が変わりリソースが作り直される</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>aws-cdk</header>
+  <h1>CDK で Construct をフォルダ整理や Stack 移動で動かすと論理 ID が変わりリソースが作り直される</h1>
+  <figure>
+    <figcaption>同じテーブルの定義を移しただけで、なぜ差分が出るか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>移動前</b><span>ツリー上は Shop → Orders</span></div>
+      <div><b>ファイルだけ移動</b><span>Shop → Orders のまま</span></div>
+      <div><b>新しい親を追加</b><span>Shop → Storage → Orders に変化</span></div>
+    </div>
+    <p>ファイル名を戻しても、親が Storage のままならツリーの経路は元に戻らない。差分にテーブルの追加と削除が並んだら、変更前後の論理 ID を突き合わせる。新しいテーブルに既存の注文が移る保証はない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>CloudFormation の論理 ID は Construct ツリー上のパス（親 Construct の ID の連なり）から計算される。ファイルを動かすだけなら変わらないが、ラッパー Construct で包む・ID を変える・別 Stack に移すと変わる。</li>
+<li>論理 ID が変わると CloudFormation は「旧リソースを削除して新リソースを作成」と解釈する。DB や S3 では実データが失われるか、保持設定で孤立したリソースが残る。</li>
+<li>構造変更の前後で必ず <code>cdk diff</code> を見る。回避策はラッパー内の主リソースの ID を <code>Default</code> にする、<code>overrideLogicalId()</code> で固定する、<code>cdk refactor</code>（プレビュー）で移動として扱わせる、のいずれか。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/aws-cdk/cdk-folder-by-logical-unit">論理単位でフォルダを切る</a> 整理の一環で、Stack 直下にあった DynamoDB テーブルを <code>Database</code> Construct に包んだ。</p>
+<pre tabindex="0"><code class="language-ts">// Before: Stack 直下
+new dynamodb.Table(this, "Table", { /* ... */ });
+
+// After: Database Construct の中へ
+export class Database extends Construct {
+  readonly table: dynamodb.Table;
+  constructor(scope: Construct, id: string) {
+    super(scope, id);
+    this.table = new dynamodb.Table(this, "Table", { /* ... */ });
+  }
+}
+new Database(this, "Database");
+</code></pre>
+<p><code>cdk diff</code> に既存テーブルの <code>[-]</code> 削除と新しいテーブルの <code>[+]</code> 作成が出た。<code>tableName</code> を固定していた場合は、同名リソースの作成でデプロイ自体が失敗する。</p>
+<h2>原因</h2>
+<ul>
+<li>CDK は論理 ID を Construct のパス（例：<code>Database/Table</code>）から「パスを連結した文字列 ＋ パスのハッシュ 8 桁」として生成する。<code>Table</code> → <code>Database/Table</code> になれば論理 ID も <code>TableCD117FA1</code>（例）から <code>DatabaseTable</code> で始まる別の ID に変わる。</li>
+<li>CloudFormation はリソースを論理 ID で識別するため、論理 ID が変わったリソースは別物として扱われ、置き換え（作成＋削除）になる。</li>
+<li>別 Stack への移動も同様で、移動元 Stack では削除、移動先 Stack では新規作成になる。</li>
+<li>公式ベストプラクティスも「ステートフルリソースの論理 ID を変えない」「ステートフルリソースを名前が変わりそうな Construct の中に入れない」と注意している。</li>
+</ul>
+<p>一方、TypeScript ファイルの場所（<code>lib/</code> から <code>lib/database/</code> への移動など）や import の変更は Construct ツリーに影響しないので論理 ID は変わらない。変わるのは「どの親の下に、どの ID で new したか」である。</p>
+<h2>解決</h2>
+<h3>1. 主リソースの ID を Default にする</h3>
+<p>Construct ID が <code>Default</code> の子は論理 ID の計算でパスから除かれる。ラッパーを作るときに主リソースを <code>Default</code> で作れば、包んでも論理 ID が保たれやすい（ラッパーの ID を元のリソース ID と同じにする必要がある）。</p>
+<pre tabindex="0"><code class="language-ts">// Stack 直下の "Table" を、ID "Table" のラッパーで包み、中身を "Default" にする
+export class Database extends Construct {
+  constructor(scope: Construct, id: string) {
+    super(scope, id);
+    this.table = new dynamodb.Table(this, "Default", { /* ... */ }); // パスは Table/Default → Table と同じ扱い
+  }
+}
+new Database(this, "Table");
+</code></pre>
+<h3>2. overrideLogicalId で固定する</h3>
+<p>L1 リソースの論理 ID を旧 ID に直接上書きする。確実だが、ID がコードに直書きされて残る。</p>
+<pre tabindex="0"><code class="language-ts">const cfnTable = this.table.node.defaultChild as dynamodb.CfnTable;
+cfnTable.overrideLogicalId("TableCD117FA1"); // cdk diff で確認した旧 ID
+</code></pre>
+<h3>3. cdk refactor を使う</h3>
+<p><code>cdk refactor</code> は「デプロイ済みと同じリソース集合で、Construct ツリー上の位置だけが違う」ことを検出し、CloudFormation のリファクタリング API でリソースを作り直さずに論理 ID の変更や Stack 間移動を行う。2025 年に追加されたコマンドで、執筆時点ではプレビューのため <code>--unstable=refactor</code> が必要。</p>
+<pre tabindex="0"><code class="language-bash">cdk refactor --unstable=refactor --dry-run   # 計画だけ表示
+cdk refactor --unstable=refactor             # 確認後に適用
+</code></pre>
+<p>制約として、リファクタはプロパティ変更やリソース追加・削除と同じデプロイに混ぜられない。また同一環境（アカウント・リージョン）内の移動に限られる。同じ形のリソースが複数あり対応が曖昧なときは <code>--override-file</code> で旧パスと新パスの対応を明示する。</p>
+<h3>運用上の指針</h3>
+<ul>
+<li>フォルダ整理・Construct 化は「コード整理だけのコミット」に分け、<code>cdk diff</code> で <code>[-]</code>・<code>[+]</code> の置き換えが出ないことを確認してからマージする。</li>
+<li>ステートフルリソースには <code>removalPolicy: RETAIN</code> を付けておき、万一置き換えが走っても実体が消えないようにする。</li>
+<li>テストで <code>Template.fromStack()</code> の論理 ID をスナップショットしておくと、意図しない ID 変化を CI で検出できる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/best-practices.html">Best practices for developing and deploying cloud infrastructure with the AWS CDK</a></li>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/refactor.html">Preserve deployed resources when refactoring CDK code</a></li>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/identifiers.html">Identifiers and the AWS CDK</a></li>
+</ul>
+</main>
+</body>
+</html>

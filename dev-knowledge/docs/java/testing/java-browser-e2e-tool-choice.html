@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java プロジェクトのブラウザ E2E は新規ならフロント側の Playwright を第一候補にする</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / testing</header>
+  <h1>Java プロジェクトのブラウザ E2E は新規ならフロント側の Playwright を第一候補にする</h1>
+  <figure>
+    <figcaption>注文ボタンの不具合を誰が再現し、どこで直すか？</figcaption>
+    <div class="map flow">
+      <div><b>操作</b><span>商品を 1 点選んで注文する</span></div>
+      <div><b>観測</b><span>クリック後に注文番号が表示されない</span></div>
+      <div><b>調査</b><span>通信記録と画面の変化を照合する</span></div>
+    </div>
+    <p>API が番号を返しているのに画面に出ない場合、表示の修正と一緒にブラウザテストも更新したい。画面の担当者が同じ開発環境で再現できるかが選定材料になる。既存の Java テスト基盤を活用できる場合は、その運用負担も比べよう。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>新規でブラウザ E2E を書くなら Playwright が第一候補である。Thoughtworks Radar で Adopt、npm のダウンロード数でも Cypress・Selenium を大きく上回る。</li>
+<li>Java バックエンドの OSS でも、新しめのブラウザ E2E はフロントエンドと同じ場所に TypeScript の <code>@playwright/test</code>（または Cypress）で書く例が多い（camunda、keycloak の管理画面、JHipster の生成オプション）。</li>
+<li>Playwright for Java は API こそ同等だが、JUnit 連携（<code>@UsePlaywright</code>）がまだ experimental で、リトライ・シャーディング・HTML レポート・失敗時トレースといったテストランナー機能は <code>@playwright/test</code> にしかない。調査した OSS で採用例は見つからなかった。</li>
+<li>既存の Java 製 Selenium 資産があるなら Selenium 4 を使い続けてよい。Selenium は活発にリリースが続いている。Testcontainers の <code>BrowserWebDriverContainer</code> でブラウザを起動し、失敗時の動画を残す構成が実績豊富である。</li>
+<li>Selenide は Selenium の待機と失敗時スクリーンショットを簡潔にする薄いラッパーで、活発だがコミュニティは Java 内に閉じている。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: バックエンドが Java / Spring Boot の Web アプリで、ブラウザ操作の E2E を少数書きたいケース。何をブラウザ E2E にするか（範囲）は「Java の E2E テストは API レベルの黒箱テストを主役にしブラウザ E2E は少数に絞る」の記事を参照。</li>
+<li>2026-12-08 時点の最新版: Playwright for Java 1.65.2、Selenium 4.54.0、Selenide 7.19.3、Testcontainers 2.0.5。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>ツール比較</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th><code>@playwright/test</code>（TypeScript）</th><th>Playwright for Java</th><th>Selenium 4（Java）</th><th>Selenide</th></tr></thead><tbody><tr><td>待機</td><td>自動待機（可視・安定・有効などを待つ）と自動リトライのアサーション</td><td>同左</td><td>明示的な待機を自分で書く</td><td>自動待機あり</td></tr><tr><td>テストランナー機能</td><td>リトライ・並列ワーカー・シャーディング・HTML レポート・失敗時トレースが組み込み</td><td>なし。JUnit / Maven / Gradle で補う。トレースは <code>context.tracing().start/stop</code> を手で書く</td><td>なし。JUnit / TestNG で補う</td><td>失敗時のスクリーンショットとページソースを自動保存</td></tr><tr><td>JUnit 連携</td><td>不要</td><td><code>@UsePlaywright</code>（1.42 で追加、まだ experimental）</td><td>自前</td><td>JUnit 5 拡張あり</td></tr><tr><td>スレッド安全性</td><td>ワーカープロセス単位で分離</td><td>スレッド安全ではない。1 スレッド 1 インスタンス</td><td>セッションごとに分離</td><td>Selenium に準拠</td></tr><tr><td>ブラウザ・ドライバ管理</td><td>同梱ブラウザ</td><td>同梱ブラウザ</td><td>Selenium Manager（4.6 から同梱）がドライバとブラウザを取得</td><td>Selenium に準拠</td></tr><tr><td>AI 連携の新機能</td><td>Test Agents（planner / generator / healer）は Node 版のみ</td><td>1.64〜1.65 でエージェント向けヘルパーが追加</td><td>公式ブログで AI エージェント活用を紹介</td><td>7.16 で MCP サーバーを追加</td></tr></tbody></table></div>
+<h3>主流かどうかの裏付け</h3>
+<ul>
+<li>Thoughtworks Technology Radar: Playwright を Adopt（2023-09）とし、チームの「定番のテストフレームワーク」と評価している。Selenide はレーダーに載っていない。</li>
+<li>npm のダウンロード数（JS 側の指標）: 2024-06 に Playwright が Cypress を抜いた（Checkly）。2026-02 時点で Playwright が週約 3,000 万、Cypress が約 640 万、selenium-webdriver が約 200 万という集計がある（TestDino。ページ内で数字の揺れがあるので概数として扱う）。</li>
+<li>Maven Central はダウンロード数を公開しておらず、Java 版どうしの定量比較はできなかった。</li>
+<li>OSS 17 リポジトリの実態（2026-12 の HEAD）:
+<ul>
+<li>Java の Selenium: apache/dolphinscheduler、thingsboard、keycloak（新旧 2 世代のテスト基盤とも Selenium 4）</li>
+<li>JS 側の Playwright: camunda、keycloak の管理画面とアカウント画面</li>
+<li>JS 側の Cypress: jhipster-sample-app、gravitee</li>
+<li>Puppeteer: apereo/cas</li>
+<li>Playwright for Java と Selenide: 採用例なし</li>
+</ul>
+</li>
+<li>JHipster のジェネレーターは E2E の選択肢として Cypress と Playwright（<code>@playwright/test</code> 1.65.2）を提供している。</li>
+</ul>
+<h3>構成例: Testcontainers でブラウザを起動する（Selenium）</h3>
+<p>apache/dolphinscheduler の E2E は、アプリ一式を <code>ComposeContainer</code> で起動し、ブラウザも <code>BrowserWebDriverContainer</code> で起動して <code>RemoteWebDriver</code> から操作する。ホストのブラウザやドライバのバージョンに依存しないのが利点である。</p>
+<pre tabindex="0"><code class="language-java">// dolphinscheduler と同じ Testcontainers 1.21 系の書き方
+BrowserWebDriverContainer&lt;?&gt; browser =
+    new BrowserWebDriverContainer&lt;&gt;(DockerImageName.parse("selenium/standalone-chrome"))
+        .withRecordingMode(RECORD_FAILING, Path.of("build/videos").toFile(), MP4);
+browser.start();
+WebDriver driver = new RemoteWebDriver(browser.getSeleniumAddress(), new ChromeOptions());
+</code></pre>
+<ul>
+<li>
+<p>Testcontainers 2.0 ではアーティファクトが <code>testcontainers-selenium</code> になり、コンテナクラスはモジュールごとのパッケージ（<code>org.testcontainers.&lt;module&gt;</code>）へ移った。2.0 に上げるときは import を見直す。</p>
+</li>
+<li>
+<p>ホスト上で動くアプリにコンテナ内のブラウザからつなぐには、<code>Testcontainers.exposeHostPorts(port)</code> のあと <code>http://host.testcontainers.internal:&lt;port&gt;</code> を開く。</p>
+</li>
+<li>
+<p>Testcontainers に Java 向けの公式 Playwright モジュールはない（.NET と Node のコミュニティモジュールのみ）。</p>
+</li>
+</ul>
+<h2>指針</h2>
+<ol>
+<li>ブラウザ E2E を新しく始めるなら、フロントエンドのリポジトリ（またはディレクトリ）に <code>@playwright/test</code> で書く。Java 側は docker compose か <code>bootTestRun</code> でアプリを起動するだけにし、CI では「アプリ起動 → Playwright 実行」の 2 ステップにする。リトライ・トレース・シャーディングが設定だけで手に入る。</li>
+<li>チームが Java しか書かない、またはテストを Java のビルドに統合したい場合は Playwright for Java を選んでよい。ただしリトライは Surefire / Gradle、トレースの保存は JUnit 拡張で自前実装する前提で見積もる。<code>@UsePlaywright</code> が experimental である点も考慮する。</li>
+<li>Selenium 4 の既存資産があるなら移行を急がない。Testcontainers でブラウザを起動し、失敗時の動画を CI のアーティファクトに残す構成にすると安定しやすい。</li>
+<li>Selenium を素で書くのがつらいが Java に留まりたい場合は Selenide で待機とスクリーンショットを簡潔にする。</li>
+<li>どのツールでも、対象は少数の重要なユーザージャーニーに限定する。ツール選定より本数の絞り込みのほうが安定性への効果が大きい。</li>
+</ol>
+<h2>参考（参照日: 2026-12-08）</h2>
+<ul>
+<li><a href="https://playwright.dev/java/docs/release-notes">Playwright for Java — Release notes</a></li>
+<li><a href="https://playwright.dev/java/docs/junit">Playwright for Java — JUnit (experimental)</a></li>
+<li><a href="https://playwright.dev/java/docs/test-runners">Playwright for Java — Test runners</a></li>
+<li><a href="https://playwright.dev/java/docs/multithreading">Playwright for Java — Multithreading</a></li>
+<li><a href="https://playwright.dev/java/docs/actionability">Playwright for Java — Auto-waiting</a></li>
+<li><a href="https://playwright.dev/java/docs/trace-viewer-intro">Playwright for Java — Trace viewer</a></li>
+<li><a href="https://playwright.dev/docs/test-agents">Playwright — Test Agents</a></li>
+<li><a href="https://www.selenium.dev/documentation/selenium_manager/">Selenium — Selenium Manager</a></li>
+<li><a href="https://www.selenium.dev/documentation/webdriver/bidi/">Selenium — WebDriver BiDi</a></li>
+<li><a href="https://www.selenium.dev/blog/2026/">Selenium Blog 2026</a></li>
+<li><a href="https://selenide.org/">Selenide</a></li>
+<li><a href="https://selenide.org/2026/08/20/selenide-7.18.0/">Selenide 7.18.0 リリース</a></li>
+<li><a href="https://java.testcontainers.org/modules/webdriver_containers/">Testcontainers for Java — Webdriver Containers</a></li>
+<li><a href="https://testcontainers.com/modules/playwright/">Testcontainers — Playwright modules</a></li>
+<li><a href="https://www.thoughtworks.com/en-us/radar/languages-and-frameworks/playwright">Thoughtworks Technology Radar — Playwright</a></li>
+<li><a href="https://www.checklyhq.com/blog/playwright-surpasses-cypress-for-downloads">Checkly — Playwright surpasses Cypress for downloads（2024-06）</a></li>
+<li><a href="https://testdino.com/blog/selenium-market-share/">TestDino — Selenium market share（2026-02 時点の npm 集計）</a></li>
+<li><a href="https://github.com/apache/dolphinscheduler/tree/dev/dolphinscheduler-e2e">apache/dolphinscheduler — dolphinscheduler-e2e</a></li>
+</ul>
+</main>
+</body>
+</html>

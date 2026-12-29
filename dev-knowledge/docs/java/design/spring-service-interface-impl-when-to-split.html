@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring の Service に interface と Impl を分ける必要はなく、分けるのは実装の差し替えか境界がある場合だけ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / design</header>
+  <h1>Spring の Service に interface と Impl を分ける必要はなく、分けるのは実装の差し替えか境界がある場合だけ</h1>
+  <figure>
+    <figcaption>実装が一つでも契約を分ける意味があるのはいつか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>注文の確定</b><span>注文を保存し、外部に通知する</span></div>
+      <div><b>注文処理</b><span>同じ操作をそのまま転記しただけの interface</span></div>
+      <div><b>通知の境界</b><span>注文側は必要な通知を定め、配信側が送信方法を選ぶ</span></div>
+    </div>
+    <p>後者ではメールを別の配信方法に変更しても、注文側は通知したい事実だけを伝えられる。前者を変更するたびに二つのファイルで同じ宣言を修正しているなら、独立して守りたい契約が何かを問い直せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>XxxService</code> の interface と <code>XxxServiceImpl</code> を 1 対 1 で作る習慣には、もともと技術的な理由があった。Spring AOP（<code>@Transactional</code> など）のプロキシは、昔は interface がないと作れなかったからだ。今は Spring Boot 2.0 以降でクラスを継承する CGLIB プロキシが既定になり、Spring Framework 7.0 ではこの既定が <code>@Async</code> なども含むすべてのプロキシ処理に一貫して効くようになった。Mockito もクラスをそのままモックできる。この理由はもう成り立たない。</li>
+<li>何を主流とするかは界隈で割れる。日本の SI 向けガイドライン（TERASOLUNA 5.11）は今も interface の作成を推奨し、中国発の業務系 OSS はほぼ 100% が <code>*ServiceImpl</code> だ。一方で JHipster は「ほとんど役に立たない」として既定では interface を作らず、Spring チーム周辺のサンプルもクラスのまま書く。</li>
+<li>分ける価値があるのは次の 4 つの場合だ。実装が実際に複数ある（環境や設定で切り替える）、モジュールの公開 API と実装を分けたい、ドメインが外部への依存を port として定義する（ヘキサゴナル）、使う側ごとに狭い役割だけを見せたい。</li>
+<li>実装が 1 つしかなく、同じモジュールの中からしか使わない Service は、クラスのまま書けばよい。後から interface が必要になっても、IDE の「インタフェースの抽出」ですぐに切り出せる。</li>
+<li>分けるなら、実装クラスの名前は <code>Impl</code> ではなく、何が違うのかで付ける（<code>JpaOrderRepository</code>、<code>StripePaymentGateway</code>）。<code>Impl</code> しか付けようがないなら、それは分ける理由がないという合図だ。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：Spring Boot 3〜4（Spring Framework 6〜7）、Java 21 以降。</li>
+<li>扱うのは、アプリ自身が作る Service（業務ロジックの入口になるクラス）に interface を付けるかどうかだ。Java 一般での interface と abstract class の使い分けは <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/abstract-class-vs-interface">abstract class と interface</a> で扱った。</li>
+<li>依存の受け方（コンストラクタインジェクション）は <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/spring-constructor-injection-is-mainstream">コンストラクタインジェクションが主流</a>、パッケージの切り方は <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/spring-boot-package-structure-patterns">フォルダ構造の 8 パターン</a> を参照。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>interface を作る理由とされてきたもの</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>理由</th><th>今も成り立つか</th><th>根拠</th></tr></thead><tbody><tr><td>AOP のプロキシに interface が要る</td><td>成り立たない</td><td>Spring Boot は <code>spring.aop.proxy-target-class</code> の既定が <code>true</code> で、CGLIB でクラスをそのままプロキシする（<code>AopAutoConfiguration</code>）。Spring Framework 7.0 からは、この CGLIB の既定が <code>@Async</code> を含むすべてのプロキシ処理に一貫して適用される（Boot なしの素の Spring は今も JDK の動的プロキシが既定）</td></tr><tr><td>テストでモックを作るのに interface が要る</td><td>成り立たない</td><td>Mockito はクラスをモックできる。JHipster のドキュメントも「テストのために本番コードを変えるべきでない」と書いている</td></tr><tr><td>公開するメソッドを明確にできる</td><td>一部成り立つ</td><td>パッケージプライベートやモジュールの境界でも表現できる。モジュールの公開 API にしたいときは有効（後述）</td></tr><tr><td>別チームが並行して開発するときにスタブを作れる</td><td>場面による</td><td>層ごとに別チームが並行して作る体制なら意味がある。TERASOLUNA が挙げる理由の 1 つ</td></tr><tr><td>実装を差し替えられる</td><td>差し替えが実際にあるなら成り立つ</td><td>差し替える予定がないなら YAGNI</td></tr></tbody></table></div>
+<p>CGLIB にも制約はある。<code>final</code> のクラスはプロキシできず、<code>final</code> のメソッドにはアドバイスが効かない（例外も出ずに素通りする）。Kotlin のクラスは既定で <code>final</code> なので、<code>kotlin-spring</code> プラグインで <code>open</code> にする必要がある。interface にすれば JDK の動的プロキシを選べるので、この制約を避ける目的なら interface にも意味がある。Spring Framework 7.0 では、Bean ごとに <code>@Proxyable(INTERFACES)</code> で JDK の動的プロキシを選ぶこともできる。</p>
+<h3>界隈ごとの立場（割れている）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>立場</th><th>内容</th></tr></thead><tbody><tr><td>TERASOLUNA Server Framework for Java 5.11（NTT データ）</td><td>「Service インタフェースを作成することを推奨する」。命名は <code>XxxService</code> と <code>XxxServiceImpl</code>。理由は AOP で JDK の動的プロキシを使えること、並行開発でスタブを作りやすいこと</td></tr><tr><td>中国発の業務系 OSS（ruoyi-vue-pro、mall、dolphinscheduler）</td><td>ほぼすべての Service が interface ＋ <code>ServiceImpl</code></td></tr><tr><td>JHipster</td><td>「Service の interface はほとんど役に立たないので推奨しない」。生成オプションの既定は Service なしで、作るとしても <code>serviceClass</code>（クラスのみ）と <code>serviceImpl</code>（interface ＋ 実装）を選べる</td></tr><tr><td>Spring チーム周辺のサンプル（petclinic、restbucks）</td><td>クラスのまま書く。interface は、実装が複数あるときやモジュールの公開 API にするときに限る</td></tr></tbody></table></div>
+<p>日本の SI 案件で TERASOLUNA 系の規約に乗っているなら、規約に合わせるのが現実的だ。新しく規約を決められるなら、「分ける理由があるときだけ分ける」方が、ファイル数とジャンプの手間が半分で済む。</p>
+<h3>同じ題材で書き比べる</h3>
+<p>注文を確定する Service を題材にする。</p>
+<h4>1. interface ＋ Impl を 1 対 1 で作る</h4>
+<pre tabindex="0"><code class="language-java">public interface OrderService {
+    OrderId placeOrder(PlaceOrderCommand command);
+}
+
+@Service
+@Transactional
+public class OrderServiceImpl implements OrderService {
+    private final OrderRepository orders;
+    private final PaymentGateway payments;
+
+    public OrderServiceImpl(OrderRepository orders, PaymentGateway payments) {
+        this.orders = orders;
+        this.payments = payments;
+    }
+
+    @Override
+    public OrderId placeOrder(PlaceOrderCommand command) {
+        Order order = Order.place(command);
+        payments.authorize(order.id(), order.total());
+        return orders.save(order).id();
+    }
+}
+</code></pre>
+<p>実装は 1 つしかなく、interface は <code>OrderServiceImpl</code> の public メソッドを写しているだけだ。メソッドを足すたびに 2 ファイルを直し、IDE で定義に飛ぶと interface に着いてもう 1 回飛ぶことになる。</p>
+<h4>✅ 2. クラスのまま書く</h4>
+<pre tabindex="0"><code class="language-java">@Service
+@Transactional
+public class OrderService {
+    private final OrderRepository orders;
+    private final PaymentGateway payments;
+
+    public OrderService(OrderRepository orders, PaymentGateway payments) {
+        this.orders = orders;
+        this.payments = payments;
+    }
+
+    public OrderId placeOrder(PlaceOrderCommand command) {
+        Order order = Order.place(command);
+        payments.authorize(order.id(), order.total());
+        return orders.save(order).id();
+    }
+}
+</code></pre>
+<p><code>@Transactional</code> は CGLIB のプロキシで効く。テストでは <code>new OrderService(fakeOrders, fakePayments)</code> と書けばよく、モックが要るなら <code>mock(OrderService.class)</code> で作れる。</p>
+<h4>✅ 3. port として interface を切る（外部への依存）</h4>
+<p>上の例で interface にする価値があるのは、<code>OrderService</code> ではなく <code>PaymentGateway</code> の方だ。</p>
+<pre tabindex="0"><code class="language-java">// ドメイン側が「何をしてほしいか」を定義する
+public interface PaymentGateway {
+    void authorize(OrderId orderId, Money amount);
+}
+
+// インフラ側が外部 API で実装する。名前は「何で実装したか」で付ける
+@Component
+class StripePaymentGateway implements PaymentGateway {
+    private final RestClient stripe;
+
+    StripePaymentGateway(RestClient.Builder builder, StripeProperties props) {
+        this.stripe = builder.baseUrl(props.baseUrl()).build();
+    }
+
+    @Override
+    public void authorize(OrderId orderId, Money amount) {
+        stripe.post().uri("/v1/payment_intents")
+              .body(Map.of("amount", amount.yen(), "metadata", Map.of("order", orderId.value())))
+              .retrieve()
+              .toBodilessEntity();
+    }
+}
+
+// テストやローカル開発用の実装
+class FakePaymentGateway implements PaymentGateway {
+    final List&lt;OrderId&gt; authorized = new ArrayList&lt;&gt;();
+
+    @Override
+    public void authorize(OrderId orderId, Money amount) {
+        authorized.add(orderId);
+    }
+}
+</code></pre>
+<p>本番では Stripe、テストでは偽物というように、実装が実際に 2 つ以上ある。依存の向きも「ドメインが定義し、インフラが実装する」に揃う。<code>FakePaymentGateway</code> を使えば、モックのライブラリなしで <code>OrderService</code> を古典派スタイルでテストできる（<a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-classicist-fast-service-test">サービスクラスを古典派スタイルで速くテストする</a>）。</p>
+<h4>✅ 4. モジュールの公開 API として interface を切る</h4>
+<pre tabindex="0"><code class="language-java">// payment パッケージの外に見せるのは interface だけ
+package com.example.payment;
+
+public interface PaymentService {
+    Payment pay(OrderId orderId, CreditCard card);
+}
+
+// 実装はパッケージプライベート。外のパッケージからは new も注入もできない
+package com.example.payment;
+
+@Service
+@Transactional
+class DefaultPaymentService implements PaymentService {
+    // ...
+}
+</code></pre>
+<p>Spring チームの Oliver Drotbohm が保守する spring-restbucks は、この形を取っている（<code>PaymentService</code> が public interface、<code>PaymentServiceImpl</code> がパッケージプライベートのクラス）。境界をコンパイラで守るのが目的なので、Spring Modulith のようにモジュールの境界を検査する仕組みと相性がよい。同じパッケージの中で使うだけなら、この interface は要らない。</p>
+<h4>✅ 5. 使う側に合わせた狭い interface（役割インタフェース）</h4>
+<pre tabindex="0"><code class="language-java">// 他の機能からは「ユーザーを探す」だけを見せる
+public interface UserFinder {
+    Optional&lt;User&gt; findById(UserId id);
+}
+
+@Service
+public class UserService implements UserFinder {
+    public Optional&lt;User&gt; findById(UserId id) { /* ... */ }
+    public User register(RegisterCommand command) { /* ... */ }
+    public void changePassword(UserId id, Password newPassword) { /* ... */ }
+}
+
+@Service
+public class ArticleService {
+    private final UserFinder users;   // 登録やパスワード変更は見えない
+
+    public ArticleService(UserFinder users) {
+        this.users = users;
+    }
+}
+</code></pre>
+<p>raeperd/realworld-springboot-java は、<code>UserService</code> に <code>UserFindService</code> を実装させ、記事やプロフィールの機能にはその interface だけを渡している。interface 分離の原則（ISP）の使い方で、1 対 1 の写しではなく、使う側が要る分だけを切り出す。</p>
+<h3>OSS の実態</h3>
+<p>2026-12 時点の既定ブランチを <code>git clone --depth 1</code> し、<code>src/main</code> 配下を数えた。「interface を実装」は、<code>@Service</code> のクラスのうち、名前が <code>Service</code> で終わる interface を <code>implements</code> しているものだ。大きなリポジトリ 3 件はファイル名だけを数えた。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th><code>@Service</code> のクラス</th><th>うち interface を実装</th><th>備考</th></tr></thead><tbody><tr><td>YunaiV/ruoyi-vue-pro</td><td>640</td><td>583</td><td>ほぼ <code>XxxServiceImpl</code></td></tr><tr><td>macrozheng/mall</td><td>48</td><td>48</td><td>すべて <code>XxxServiceImpl</code></td></tr><tr><td>halo-dev/halo</td><td>18</td><td>13</td><td>ほかに <code>@Component</code> で登録して <code>*Service</code> を実装するクラスが 21 ある</td></tr><tr><td>spring-petclinic/spring-petclinic-rest</td><td>2</td><td>2</td><td>Repository は JDBC・JPA・Spring Data JPA の 3 実装をプロファイルで切り替える</td></tr><tr><td>jhipster/jhipster-sample-app</td><td>6</td><td>1</td><td>1 件は Spring Security の <code>UserDetailsService</code> の実装</td></tr><tr><td>raeperd/realworld-springboot-java</td><td>5</td><td>2</td><td>役割インタフェース（<code>UserFindService</code> など）</td></tr><tr><td>odrotbohm/spring-restbucks</td><td>5</td><td>1</td><td><code>PaymentService</code> だけ。実装はパッケージプライベート</td></tr><tr><td>spring-projects/spring-petclinic</td><td>0</td><td>0</td><td>Service 層を置かず、コントローラから Repository を呼ぶ</td></tr><tr><td>apache/dolphinscheduler（ファイル名）</td><td><code>*ServiceImpl.java</code> 47</td><td><code>*Service.java</code> 61</td><td>1 対 1 が中心</td></tr><tr><td>thingsboard/thingsboard（ファイル名）</td><td><code>*ServiceImpl.java</code> 40</td><td><code>Default*Service.java</code> 172</td><td>実装の名前に <code>Default</code> を使う</td></tr><tr><td>apereo/cas（ファイル名）</td><td><code>*ServiceImpl.java</code> 1</td><td><code>*Service.java</code> 144</td><td>実装を複数持つ拡張点が多く、<code>Default*</code> や技術名で命名する</td></tr></tbody></table></div>
+<ul>
+<li>1 対 1 の <code>Impl</code> は、中国発の業務系 OSS（ruoyi-vue-pro、mall、dolphinscheduler）に集中している。</li>
+<li>英語圏の OSS やサンプルは、クラスのまま書くか、interface を切る場合も理由がはっきりしている（複数の実装、フレームワークの拡張点、モジュールの境界、役割インタフェース）。</li>
+<li>spring-petclinic-rest の Repository は、interface を分ける正当な例だ。同じ <code>OwnerRepository</code> に JDBC・JPA・Spring Data JPA の 3 つの実装があり、<code>@Profile("jdbc")</code> などのプロファイルで切り替えている。</li>
+</ul>
+<h2>指針</h2>
+<ul>
+<li>Service はまずクラスのまま書く。<code>@Transactional</code> もモックも、interface なしで動く。</li>
+<li>次のどれかに当てはまるときだけ interface を切る。
+<ul>
+<li>実装が実際に複数ある、または環境や設定で切り替える。</li>
+<li>モジュールの外に公開する API で、実装を隠したい（実装はパッケージプライベートにする）。</li>
+<li>ドメインが外部（決済、メール、外部 API、時刻など）に求めることを port として定義する。</li>
+<li>使う側ごとに、狭い役割だけを見せたい。</li>
+</ul>
+</li>
+<li>切った interface の実装は、<code>Impl</code> ではなく違いが分かる名前にする。1 つしかなく違いを名付けられないなら <code>Default</code> を付けるか、interface を作らない。</li>
+<li><code>final</code> のクラスやメソッドには AOP が効かない。Kotlin では <code>kotlin-spring</code> プラグインを使う。</li>
+<li>チームの規約（TERASOLUNA 系など）で 1 対 1 の <code>Impl</code> が決まっているなら、規約に合わせる。新しく決められるなら、上の基準を規約にする。</li>
+</ul>
+<h2>まとめ</h2>
+<p>interface ＋ Impl の 1 対 1 は、プロキシの制約があった時代の名残だ。今は界隈ごとの慣習として残っているだけなので、実装の差し替え・公開 API・port・役割のどれかがあるときにだけ interface を切る。</p>
+<h2>参考（参照日: 2026-12-12）</h2>
+<ul>
+<li><a href="https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-7.0-Release-Notes">Spring Framework 7.0 Release Notes — Consistent proxy type defaulting</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/aop/proxying.html">Spring Framework Reference — Proxying Mechanisms</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/blob/main/core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/aop/AopAutoConfiguration.java">Spring Boot ソース — AopAutoConfiguration（proxy-target-class の既定 true）</a></li>
+<li><a href="https://terasolunaorg.github.io/guideline/current/ja/ImplementationAtEachLayer/DomainLayer.html">TERASOLUNA Server Framework for Java (5.x) Development Guideline — ドメイン層の実装</a></li>
+<li><a href="https://www.jhipster.tech/documentation-archive/v3.1.0/creating-a-service/">JHipster — Creating a service（Should we use interfaces?）</a></li>
+<li><a href="https://www.jhipster.tech/jdl/options">JHipster — JDL Options（service オプション）</a></li>
+<li><a href="https://github.com/odrotbohm/spring-restbucks/blob/main/server/src/main/java/de/odrotbohm/restbucks/payment/PaymentService.java">spring-restbucks の PaymentService</a></li>
+<li><a href="https://github.com/raeperd/realworld-springboot-java/blob/main/src/main/java/io/github/raeperd/realworld/domain/user/UserFindService.java">realworld-springboot-java の UserFindService</a></li>
+<li><a href="https://github.com/spring-petclinic/spring-petclinic-rest/tree/master/src/main/java/org/springframework/samples/petclinic/repository">spring-petclinic-rest の repository パッケージ</a></li>
+</ul>
+</main>
+</body>
+</html>

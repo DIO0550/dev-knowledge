@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>二重サブミット防止は useRef フラグではなく UI 状態（disabled）で防ぐ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>二重サブミット防止は useRef フラグではなく UI 状態（disabled）で防ぐ</h1>
+  <figure>
+    <figcaption>利用者が送信ボタンを続けて 2 回押すとどうなるか？</figcaption>
+    <div class="map timeline">
+      <div><b>最初のクリック</b><span>通信を待つ前に送信中にする</span></div>
+      <div><b>次のクリックまで</b><span>React がボタンに <code>disabled</code> を反映</span></div>
+      <div><b>2 回目のクリック</b><span>無効なボタンからは送信処理が始まらない</span></div>
+      <div><b>失敗応答</b><span>送信中を解除し、再試行できるようにする</span></div>
+    </div>
+    <p>状態を 1 か所で管理すれば「送信中」という表示とボタンの無効化が一緒に変わる。ただし、別のキーボード処理が送信関数を直接呼ぶ経路には、このボタンの無効化は効かない。送信が始まる入口を一つずつ確認する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「処理中は再実行をブロックしたい」を <code>useRef</code> フラグで実装するのはアンチパターン。</li>
+<li>ボタン経由なら <code>useState</code> + <code>disabled</code>、フォームなら React 19 の <code>useActionState</code>、任意の非同期処理なら <code>useTransition</code> の <code>isPending</code> で十分。</li>
+<li><code>useRef</code> が本当に必要なのは <code>disabled</code> 属性で防げない場面（グローバルな <code>keydown</code> イベント等）に限られる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>送信ボタン連打で二重サブミットを防ぎたいとき、<code>useState(isSubmitting)</code> で単純にガードしようとすると次のように書きがち:</p>
+<pre tabindex="0"><code class="language-ts">const [isSubmitting, setIsSubmitting] = useState(false);
+
+const handleSubmit = async () =&gt; {
+  if (isSubmitting) return;       // ❌ 古い値を読んでいる可能性
+  setIsSubmitting(true);          // ❌ 次のレンダーで反映。同じイベントループ tick では効かない
+  await submitOrder();
+  setIsSubmitting(false);
+};
+</code></pre>
+<p>連打されたとき <code>isSubmitting</code> がまだ <code>false</code> のままで素通りしてしまう。そこで「即座に変更でき、読み取りも同期的な <code>ref</code>」に手が伸びる:</p>
+<pre tabindex="0"><code class="language-ts">const isSubmittingRef = useRef(false);
+
+const handleSubmit = async () =&gt; {
+  if (isSubmittingRef.current) return;
+  isSubmittingRef.current = true;
+  try {
+    await submitOrder();
+  } finally {
+    isSubmittingRef.current = false;
+  }
+};
+</code></pre>
+<p>これだと送信中の見た目フィードバック（<code>disabled</code> やスピナー）を出すために別途 <code>state</code> も必要になり、<code>ref</code> と <code>state</code> の二重管理になる。</p>
+<h2>原因</h2>
+<p>「可変フラグで同期的にブロックする」という発想自体が命令型寄り。React の宣言的モデルに直すと、「処理のブロック」は「UI 状態による操作の制御（<code>disabled</code>）」に置き換わり、レース自体が起きなくなる。</p>
+<p>ボタンに <code>disabled={isSubmitting}</code> を付けておくと、クリックイベント内の <code>setIsSubmitting(true)</code> を React が同期的にコミットして DOM の <code>disabled</code> 属性へ反映するため、次のクリックイベントが処理される前にボタン自体が無効化される。<strong>ボタン自体が物理的なゲート</strong>として機能するので、<code>useState</code> の非同期更新が問題にならない。</p>
+<h2>解決</h2>
+<h3>通常のボタン → <code>useState</code> + <code>disabled</code></h3>
+<pre tabindex="0"><code class="language-tsx">// OrderForm.tsx
+export function OrderForm() {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async () =&gt; {
+    setIsSubmitting(true);
+    try {
+      await submitOrder();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    &lt;button disabled={isSubmitting} onClick={handleSubmit}&gt;
+      {isSubmitting ? '送信中…' : '注文確定'}
+    &lt;/button&gt;
+  );
+}
+</code></pre>
+<h3>form submit → React 19 の <code>useActionState</code></h3>
+<p><code>isPending</code> フラグを自動で返してくれるので、手動のローディングフラグが不要になる:</p>
+<pre tabindex="0"><code class="language-tsx">// CreateUserForm.tsx
+export function CreateUserForm() {
+  const [error, submitAction, isPending] = useActionState(
+    async (_prev: string | null, formData: FormData) =&gt; {
+      try {
+        await createUser({
+          name: formData.get('name') as string,
+          email: formData.get('email') as string,
+        });
+        return null;
+      } catch (e) {
+        return (e as Error).message;
+      }
+    },
+    null,
+  );
+
+  return (
+    &lt;form action={submitAction}&gt;
+      &lt;input name="name" placeholder="名前" /&gt;
+      &lt;input name="email" type="email" placeholder="メール" /&gt;
+      &lt;button type="submit" disabled={isPending}&gt;
+        {isPending ? '作成中…' : '作成'}
+      &lt;/button&gt;
+      {error &amp;&amp; &lt;p&gt;{error}&lt;/p&gt;}
+    &lt;/form&gt;
+  );
+}
+</code></pre>
+<h3>form 以外の非同期処理 → <code>useTransition</code></h3>
+<pre tabindex="0"><code class="language-tsx">// RefreshButton.tsx
+export function RefreshButton() {
+  const [isPending, startTransition] = useTransition();
+
+  const handleClick = () =&gt; {
+    startTransition(async () =&gt; {
+      await refreshDashboard();
+    });
+  };
+
+  return (
+    &lt;button disabled={isPending} onClick={handleClick}&gt;
+      {isPending ? '更新中…' : '更新'}
+    &lt;/button&gt;
+  );
+}
+</code></pre>
+<h3><code>useRef</code> が正当な唯一のケース → <code>disabled</code> で防げないイベント</h3>
+<p><code>window</code> レベルのキーイベント等、UI 状態で入力を遮断できない場面に限り、<code>ref</code> フラグが妥当:</p>
+<pre tabindex="0"><code class="language-tsx">// useConfirmOnEnter.ts
+export function useConfirmOnEnter(onConfirm: () =&gt; Promise&lt;void&gt;) {
+  const isProcessingRef = useRef(false);
+
+  useEffect(() =&gt; {
+    const handleKeyDown = async (e: KeyboardEvent) =&gt; {
+      if (e.key !== 'Enter' || isProcessingRef.current) return;
+      isProcessingRef.current = true;
+      try {
+        await onConfirm();
+      } finally {
+        isProcessingRef.current = false;
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () =&gt; window.removeEventListener('keydown', handleKeyDown);
+  }, [onConfirm]);
+}
+</code></pre>
+<p>このケースでも、まず疑うべきは「処理を冪等にできないか」「直前の処理対象との値比較で再入防止できないか」「<code>input</code> の Enter で <code>blur()</code> を呼ばせて <code>focusout</code> ハンドラに集約できないか」。フラグでブロックするのは最終手段。</p>
+<h3>判断フロー</h3>
+<ol>
+<li>UI で <code>disabled</code> にできるか? → <code>useState</code> + <code>disabled</code></li>
+<li>フォーム送信か? → <code>useActionState</code></li>
+<li>任意の非同期処理か? → <code>useTransition</code></li>
+<li>処理を冪等にできるか / 値比較で済むか? → そうする</li>
+<li>グローバルイベント等でどれにも当てはまらないか? → ここで初めて <code>useRef</code></li>
+</ol>
+<h2>まとめ</h2>
+<p>「ブロックしたい」と感じたら、まず UI 状態（<code>disabled</code>）で置き換えられないか問う。<code>ref</code> フラグは <code>disabled</code> で防げない場面に使う最終手段。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/reference/react/useActionState">React docs: useActionState</a></li>
+<li><a href="https://react.dev/reference/react/useTransition">React docs: useTransition</a></li>
+<li><a href="https://react.dev/blog/2024/12/05/react-19">React 19 release notes</a></li>
+</ul>
+</main>
+</body>
+</html>

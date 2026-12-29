@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モジュールは「単位ごとにフォルダを切り、index で公開 API を絞る」— folder-by-feature と barrel の使いどころ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>モジュールは「単位ごとにフォルダを切り、index で公開 API を絞る」— folder-by-feature と barrel の使いどころ</h1>
+  <figure>
+    <figcaption>送料計算の内部ファイルを移しても、購入画面を直さずに済むか？</figcaption>
+    <div class="map flow">
+      <div><b>購入画面</b><span><code>./shipping</code> から <code>shippingFee</code> を読み込む</span></div>
+      <div><b>公開する入口</b><span><code>shipping/index.ts</code> は送料計算だけを公開</span></div>
+      <div><b>内部の計算</b><span><code>fee.ts</code> は <code>freeShipping.ts</code> の判定関数を直接読む</span></div>
+    </div>
+    <p>無料条件を別ファイルに移したら、内部で参照している <code>fee.ts</code> の読み込み先を直す。画面まで内部ファイルを直接読んでいると移動の影響が広がる。<code>index.ts</code> を置くだけではその参照を禁止できないため、必要なら lint で検査する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「型（または機能）ごとにフォルダを切り、境界に 1 つだけ <code>index.ts</code> を置いて公開 API を絞り、隣にテストを置く」構成は、<strong>folder-by-feature ＋ public API（境界の barrel）＋ test colocation</strong> という 3 つの一般原則の組み合わせ。</li>
+<li>境界の <code>index.ts</code> は re-export のみとし、フォルダ内部からは実ファイルを直接 import して barrel のネスト（循環参照・起動遅延）を防ぐ。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>肥大化した <code>index.ts</code>（600 行超）を分割するとき、最初は「責務名」でファイルを切った（<code>plan.ts</code> / <code>linkOperation.ts</code> / <code>candidates.ts</code>）。分割はできたが、ファイル名を見ても<strong>どれが公開 API でどれが内部実装かが分からない</strong>という問題が残った。</p>
+<p>「型（または機能）名でフォルダを切り、中に <code>index.ts</code> と <code>__tests__/</code> を置く」という規約に落ち着いたが、これは自プロジェクト固有のローカルルールなのか、一般的な設計原則の一種なのかを整理する。</p>
+<p>この規約は特定の名前を持つ「業界標準ルール」ではないが、実際には<strong>広く共有されている 3 つの一般原則の組み合わせ</strong>として説明できる。</p>
+<ol>
+<li><strong>分割の軸は「技術的な種類」ではなく「機能／概念（＝ドメインの単位）」にする</strong>（folder-by-feature）</li>
+<li><strong>各単位の境界に 1 つだけ index（barrel）を置き、公開してよいものだけを re-export する</strong>（public API / encapsulation）</li>
+<li><strong>テストは対象コードの隣に置く</strong>（colocation, <code>__tests__/</code>）</li>
+</ol>
+<p>「1 型名 = 1 フォルダ」というのは、この 3 原則を <strong>「型」という粒度に当てはめた具体化</strong> であり、粒度を「機能（feature/slice）」に取れば Feature-Sliced Design などとほぼ同じ形になる。</p>
+<h2>原則 1：技術種別ではなく機能・概念で切る</h2>
+<p><code>components/</code> <code>hooks/</code> <code>utils/</code> のように<strong>技術的役割で切る</strong>（folder-by-type）と、1 つの機能を理解するのに 5〜7 個のフォルダを横断することになり、変更が多数のフォルダに散らばってリファクタリングの難度が上がる、というのがスケール時の典型的な失敗として繰り返し指摘されている。</p>
+<p>対して<strong>機能・概念単位で切る</strong>（folder-by-feature）と、関連コードが 1 か所に集まり、「一緒に変わるものが一緒に置かれる」状態になる。Feature-Sliced Design はこれを「各機能を “ミニアプリケーション” として扱う」と表現する。</p>
+<p><code>plan.ts</code> のような<strong>責務名</strong>は主観的で粒度が揺れやすいが、<strong>型名／機能名</strong>でフォルダを切ると、フォルダ名がそのまま「その単位が何であるか」を表す。ディレクトリツリーがドメインの一覧になる（フォルダ構成が自己記述的になる）。</p>
+<h2>原則 2：境界に 1 つだけ index を置き、公開 API を絞る</h2>
+<p>各単位（フォルダ）に <code>index.ts</code> を 1 つ置き、<strong>外に見せてよいものだけを re-export、それ以外は内部実装として隠す</strong>。FSD はこれを "public API file" と呼び、</p>
+<blockquote>
+<p>「このファイルは他レイヤーが使ってよいものだけを export する。内部実装は隠れたままになり、破壊的変更は public API に限定される」</p>
+</blockquote>
+<p>と説明する。これにより「どれが公開 API か」がフォルダ名＋その <code>index.ts</code> を見るだけで分かり、冒頭の「責務名ファイルだと公開/内部が分からない」問題が境界の明示で解消される。</p>
+<h3>注意：barrel は「境界に 1 つ」まで。ネストさせない</h3>
+<p>ただし <code>index.ts</code>（barrel）は<strong>万能ではなく、使いすぎると害になる</strong>ことが強く指摘されている。</p>
+<ul>
+<li><strong>循環参照</strong>：barrel から import するのが癖になり、意図せず循環依存を作りやすい。</li>
+<li><strong>開発時パフォーマンス</strong>：barrel は re-export 先を芋づる式に読み込む。ある実プロジェクトでは内部 barrel を撤去したらロードされるモジュールが 11k → 3.5k（約 68% 減）になり、起動が速くなった。</li>
+<li><strong>barrel hell</strong>：<code>index.ts</code> が別の <code>index.ts</code> を re-export…と入れ子になると、遅く絡まった依存鎖ができる。</li>
+</ul>
+<p>共通する推奨は「<strong>barrel は “外の世界が消費する単位の縁（＝公開境界）” に置くもので、アプリ内部の隅々に撒くものではない</strong>」。したがって本規約でも、</p>
+<ul>
+<li>ルート（ドメイン／機能の入口）の <code>index.ts</code> は <strong>re-export のみ</strong>にして公開 API の目次にする（＝境界の barrel）。</li>
+<li>各単位フォルダ内部からは、<strong>barrel 経由ではなく実ファイルを直接 import</strong> する（＝内部で barrel をネストさせない）。</li>
+</ul>
+<p>とするのが、可読性の利点を取りつつ barrel の弊害（循環・遅さ）を避けるバランスになる。</p>
+<p>たとえば送料の計算だけを公開する。次の各コメントはファイルの位置を表す。</p>
+<pre tabindex="0"><code class="language-ts">// shipping/freeShipping.ts
+export function qualifiesForFreeShipping(subtotalYen: number): boolean {
+  return subtotalYen &gt;= 5_000;
+}
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// shipping/fee.ts
+import { qualifiesForFreeShipping } from './freeShipping';
+
+export function shippingFee(subtotalYen: number): number {
+  return qualifiesForFreeShipping(subtotalYen) ? 0 : 500;
+}
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// shipping/index.ts
+export { shippingFee } from './fee';
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// checkout.ts
+import { shippingFee } from './shipping';
+
+const fee = shippingFee(4_000); // 500 円
+</code></pre>
+<p><code>fee.ts</code> は内部の判定を直接 import し、購入画面は <code>shipping/index.ts</code> が公開した計算だけを使う。<code>index.ts</code> から判定関数を import しようとすると型エラーになる。内部ファイルのパスを直接指定する import まで制限するには、別途 lint などで境界を検査する。</p>
+<h2>原則 3：テストはコードの隣に置く（colocation）</h2>
+<p><code>__tests__/</code> を対象コードと同じフォルダに置く（colocation）のは、モダンな JS/TS では一般的なプラクティスとして定着している。</p>
+<ul>
+<li>対象コードとテストの間の移動（ディレクトリ横断）が減る。</li>
+<li>「このコードにテストがあるか」がひと目で分かり、テストの優先度が上がる。</li>
+<li><code>src</code> と <code>test</code> で<strong>並行したフォルダ構造を二重管理しなくて済む</strong>。</li>
+<li>実例として React 本体のリポジトリも、<code>src</code> パッケージの隣に <code>__tests__/</code> を colocate している。</li>
+</ul>
+<p>なお <strong>unit テストは colocate、integration/e2e は専用フォルダ</strong>に分けるのが目安、という補足も広く共有されている。</p>
+<h2>まとめ</h2>
+<ul>
+<li>「1 型名 = 1 フォルダ（<code>index.ts</code> + <code>__tests__/</code>）」は固有ルール名ではなく、<strong>folder-by-feature ＋ public API（境界の barrel）＋ test colocation</strong> という一般原則の具体化。</li>
+<li>分割の軸は技術種別ではなく<strong>機能・概念</strong>（型）にする。フォルダ名が単位名になり自己記述的になる。</li>
+<li>境界に <strong>1 つだけ</strong> barrel を置いて公開 API を絞る。<strong>内部でネストさせない</strong>（循環・遅さ・barrel hell を避ける）。</li>
+<li>テストは対象の隣に colocate する。</li>
+<li>粒度を「型」に取るか「機能（slice）」に取るかは<strong>設計判断</strong>。小さいドメインなら型単位、大きな機能なら feature 単位、と対象の大きさで選べばよい。</li>
+</ul>
+<h2>環境・再現条件</h2>
+<ul>
+<li>TypeScript（フロントエンド）のモジュール／ドメイン層の構成に関する規約。</li>
+<li>特定ライブラリには依存しない（Vite/webpack いずれの barrel パフォーマンス議論にも通じる一般論）。</li>
+<li>発端: 自プロジェクト（Tauri + React）の 600 行 <code>index.ts</code> 分割時の知見を、一般原則に照らして整理したもの。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://feature-sliced.design/blog/frontend-folder-structure">Feature-Sliced Design, "The Perfect Folder Structure for Scalable Frontend"</a></li>
+<li><a href="https://infinum.com/handbook/frontend/react/project-structure">Infinum Frontend Handbook, "React / Project structure"</a></li>
+<li><a href="https://fadamakis.com/a-front-end-application-folder-structure-that-makes-sense-ecc0b690968b">Fotis Adamakis, "A Front-End Application Folder Structure that Makes Sense"</a></li>
+<li><a href="https://tkdodo.eu/blog/please-stop-using-barrel-files">TkDodo, "Please Stop Using Barrel Files"</a></li>
+<li><a href="https://basarat.gitbook.io/typescript/main-1/barrel">Basarat, "Barrel — TypeScript Deep Dive"</a></li>
+<li><a href="https://blog.marcnuri.com/barrel-exports-javascript-typescript">Marc Nuri, "What are Barrel Exports in JavaScript and TypeScript?"</a></li>
+<li><a href="https://itsmariodias.medium.com/colocation-of-tests-a-cross-language-perspective-982e75c872d8">Mario Dias, "Colocation of Tests: A Cross-Language Perspective"</a></li>
+<li><a href="https://www.coreycleary.me/where-to-put-your-tests-in-a-node-project-structure">Corey Cleary, "Where to put your tests in a Node project structure"</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useSuspenseQuery はローディングを Suspense に、初回エラーを ErrorBoundary に任せて data を必ず定義済みにする</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>useSuspenseQuery はローディングを Suspense に、初回エラーを ErrorBoundary に任せて data を必ず定義済みにする</h1>
+  <figure>
+    <figcaption>同じ通信エラーでも、なぜ一覧が消える場合と残る場合があるのか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>商品一覧の取得に失敗</b><span>再試行を終えても応答を得られない</span></div>
+      <div><b>初回でデータなし</b><span>表示できる一覧がなく、エラー境界が代替画面を出す</span></div>
+      <div><b>更新前の 12 件が残る</b><span>既定ではその一覧を表示し続けられる</span></div>
+    </div>
+    <p>最初の通信を待っている間の表示は Suspense が引き受け、取得できないまま終わればエラー境界に渡る。一度成功した後なら、12 件が見えていても更新成功の証拠にはならない。鮮度が重要な画面では、一覧を残したまま更新に失敗したことを知らせる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>useSuspenseQuery</code> はデータがなければ Promise を投げて Suspense に、データがないままの失敗はエラーを投げて ErrorBoundary に任せる。その代わり <code>data</code> は型上 <code>TData</code> で、<code>undefined</code> チェックが要らない。</li>
+<li>ErrorBoundary に投げるのは既定で「キャッシュにデータがないとき」だけ。バックグラウンド再取得の失敗はキャッシュのデータを表示し続ける。</li>
+<li>ErrorBoundary の「再試行」でクエリを取り直すには <code>QueryErrorResetBoundary</code>（または <code>useQueryErrorResetBoundary</code>）の <code>reset</code> を <code>onReset</code> に渡す。</li>
+<li><code>useQuery</code> でも <code>throwOnError</code> で ErrorBoundary に送れる。トースト通知などの横断的なエラー処理は <code>QueryCache</code> の <code>onError</code> に 1 箇所でまとめる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>対象は TanStack Query v5（<code>@tanstack/react-query</code> 5.108.4、React 18 以上、確認日 2026-11）。v5 で安定版になった Suspense 専用 hook（<code>useSuspenseQuery</code> / <code>useSuspenseQueries</code> / <code>useSuspenseInfiniteQuery</code>）と、エラー処理の置き場所を整理する。</p>
+<h2>仕組み・仕様</h2>
+<h3>useSuspenseQuery は useQuery の設定を固定したもの</h3>
+<p>ソースでは <code>useBaseQuery</code> に次のオプションを上書きして渡しているだけである。</p>
+<pre tabindex="0"><code class="language-ts">useBaseQuery({
+  ...options,
+  enabled: true,
+  suspense: true,
+  throwOnError: defaultThrowOnError, // (_error, query) =&gt; query.state.data === undefined
+  placeholderData: undefined,
+}, QueryObserver, queryClient)
+</code></pre>
+<p>ここから次の仕様が導かれる。</p>
+<ul>
+<li><code>enabled</code> は常に true。条件付きで止めることはできず、<code>skipToken</code> も使えない</li>
+<li><code>placeholderData</code> はない。キー変更時に fallback に戻したくなければ、キーを変える更新を <code>startTransition</code> で包む</li>
+<li>戻り値の型 <code>UseSuspenseQueryResult</code> は <code>DefinedQueryObserverResult</code> から <code>isPlaceholderData</code> を除いたもので、<code>data</code> は必ず定義済み</li>
+<li>1 コンポーネント内で複数回呼ぶと順番にサスペンドしてウォーターフォールになる。並列にしたいときは <code>useSuspenseQueries</code> を使う</li>
+<li>クエリキャンセルは効かない（公式ドキュメントの Limitations）</li>
+</ul>
+<h3>どのエラーが ErrorBoundary に届くか</h3>
+<p>react-query 側の <code>getHasError</code> は「<code>isError</code> かつ境界がリセット中でなく、fetch 中でもなく、<code>suspense</code> でデータがない、または <code>throwOnError</code> が true を返す」ときだけエラーを投げる。<code>useSuspenseQuery</code> では <code>throwOnError</code> を変更できないので、バックグラウンド再取得のエラーも境界に送りたいなら自分で投げる。</p>
+<pre tabindex="0"><code class="language-tsx">const { data, error, isFetching } = useSuspenseQuery(postsQuery)
+if (error &amp;&amp; !isFetching) throw error
+</code></pre>
+<h3>QueryErrorResetBoundary</h3>
+<p>エラーを投げたクエリは、境界がリセットされるまで再マウント時に再取得しないよう <code>retryOnMount</code> が false にされる。ErrorBoundary の再試行ボタンで取り直すには、<code>reset</code> を ErrorBoundary の <code>onReset</code> に渡す（以下は react-error-boundary の例）。</p>
+<pre tabindex="0"><code class="language-tsx">&lt;QueryErrorResetBoundary&gt;
+  {({ reset }) =&gt; (
+    &lt;ErrorBoundary
+      onReset={reset}
+      fallbackRender={({ resetErrorBoundary }) =&gt; (
+        &lt;button onClick={() =&gt; resetErrorBoundary()}&gt;再試行&lt;/button&gt;
+      )}
+    &gt;
+      &lt;Suspense fallback={&lt;Spinner /&gt;}&gt;
+        &lt;Posts /&gt;
+      &lt;/Suspense&gt;
+    &lt;/ErrorBoundary&gt;
+  )}
+&lt;/QueryErrorResetBoundary&gt;
+</code></pre>
+<p><code>useQueryErrorResetBoundary()</code> を使うと、最も近い <code>QueryErrorResetBoundary</code>（なければグローバル）の <code>reset</code> を hook で取得できる。</p>
+<h3>useQuery の throwOnError</h3>
+<p><code>useQuery</code> でも <code>throwOnError</code> を指定すれば ErrorBoundary に送れる。関数を渡すと「5xx だけ境界に送り、4xx はその場で扱う」といった振り分けができる。v4 までの <code>useErrorBoundary</code> の改名である。</p>
+<pre tabindex="0"><code class="language-ts">useQuery({ ...todosQuery, throwOnError: (error) =&gt; error.status &gt;= 500 })
+</code></pre>
+<h3>グローバルエラー処理は QueryCache の onError</h3>
+<p>v5 で <code>useQuery</code> の <code>onError</code> は削除された。hook ごとのコールバックは、同じ hook を使うコンポーネントの数だけ実行されてトーストが重複する問題があったためである。<code>QueryCache</code> のコールバックはクエリ（リクエスト）ごとに 1 回しか呼ばれない。</p>
+<pre tabindex="0"><code class="language-ts">const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (error, query) =&gt; {
+      // データ表示中の再取得失敗だけトーストで知らせ、初回失敗は ErrorBoundary に任せる
+      if (query.state.data !== undefined) toast.error(error.message)
+    },
+  }),
+})
+</code></pre>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>役割分担の目安は「初回取得の失敗 → ErrorBoundary」「表示中データの再取得失敗 → <code>QueryCache.onError</code> のトースト」「フォーム送信など局所的な失敗 → その場で <code>error</code> を表示」。</li>
+<li>ErrorBoundary と Suspense の置き場所が、エラー時・ロード時に置き換わる UI の範囲を決める。画面全体を 1 つで包むと一部の失敗で全体がフォールバックになるので、独立して表示できる単位で包む。</li>
+<li>Suspense を使うと親子コンポーネントの取得が直列になりやすい。ルート遷移やイベント時に先読み（<code>queryClient.prefetchQuery</code>、5.102.0 以降は非推奨で <code>queryClient.query(options).catch(noop)</code> が推奨）しておくと Render-as-you-fetch にできる。</li>
+<li>mutation のエラーを境界に送りたい場合も <code>throwOnError: true</code> を使える。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/suspense">Suspense — TanStack Query</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/query-cancellation">Query Cancellation — TanStack Query</a></li>
+<li><a href="https://tkdodo.eu/blog/react-query-error-handling">React Query Error Handling — TkDodo</a></li>
+<li><a href="https://tkdodo.eu/blog/breaking-react-querys-api-on-purpose">Breaking React Query's API on purpose — TkDodo</a></li>
+<li><a href="https://github.com/TanStack/query/blob/main/packages/react-query/src/useSuspenseQuery.ts">TanStack/query packages/react-query/src/useSuspenseQuery.ts</a></li>
+</ul>
+</main>
+</body>
+</html>

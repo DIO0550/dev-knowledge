@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>層の分割は mod で始め、境界の強制やビルド時間が必要になったら workspace の crate に切り出す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>層の分割は mod で始め、境界の強制やビルド時間が必要になったら workspace の crate に切り出す</h1>
+  <figure>
+    <figcaption>ドメインから DB の接続処理を呼ぶとビルドは止まる？</figcaption>
+    <div class="map compare">
+      <div><b>同一クレートの <code>mod</code></b><span><code>pub(crate)</code> の接続関数なら参照できる</span></div>
+      <div><b>別クレート</b><span><code>domain</code> の依存に <code>infra</code> がなければ参照できない</span></div>
+    </div>
+    <p><code>infra</code> が既に <code>domain</code> に通常依存していれば、逆向きの通常依存を足すと循環になる。フォルダだけ分けた段階では見過ごし得た変更を、Cargo が検出できる。実際の分割前に既存の循環を解くと、何を外へ出すべきかが見える。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Rust で層（domain / application / infrastructure など）を分ける方法は、1 crate 内の <code>mod</code> で分けるか、Cargo workspace の複数 crate に分けるかの 2 つ。</li>
+<li>依存方向を<strong>コンパイラで強制できる</strong>のは crate 分割だけ。<code>mod</code> は <code>crate::</code> 経由でどこからでも参照でき、循環も書けてしまう。可視性（<code>pub(in path)</code>）では兄弟モジュール間の許可リストは表現できない。</li>
+<li>crate はコンパイル単位なので、分割すると部分リビルドと並列化が効く。ただし generic を境界に置くと下流ごとに単相化され、orphan rule で層をまたいだ <code>impl</code> が書けなくなるなどのコストがある。</li>
+<li>指針は「まず <code>mod</code> で分け、<code>pub(crate)</code> / <code>pub(super)</code> で境界を整えて循環をなくしておく。逆向き参照が紛れ込む・ビルドが直列化する・一部を再利用したい、のどれかが出たら crate に切り出す」。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>クリーンアーキテクチャやヘキサゴナルのような層構成を Rust で組むとき、層をどの単位で分けるかの判断軸を整理する。対象は Rust 2021 / 2024 edition、Cargo 1.64 以降（workspace 継承が使える版）。層の中身や置き方そのものは扱わない。</p>
+<h2>判断軸・比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>軸</th><th>1 crate + <code>mod</code></th><th>workspace の複数 crate</th></tr></thead><tbody><tr><td>依存方向の強制</td><td>できない（<code>crate::</code> でどこでも参照でき、循環も可）</td><td>Cargo が crate グラフの非巡回を保証。<code>Cargo.toml</code> に書かない依存は書けない</td></tr><tr><td>可視性</td><td><code>pub(crate)</code> / <code>pub(super)</code> / <code>pub(in path)</code>。path は祖先モジュールに限られる</td><td>層間で共有する item は <code>pub</code> が必要。<code>pub(crate)</code> は crate の外から見えない</td></tr><tr><td>ビルド</td><td>crate 全体が 1 コンパイル単位。小さな修正でも crate 全体を再コンパイルしうる</td><td>変更のない crate は再コンパイルされない。独立した crate は並列にビルドされる</td></tr><tr><td>inline・単相化</td><td>crate 内は本体が見えるので inline しやすい</td><td>非 generic 関数は <code>#[inline]</code> がないと crate をまたいで inline されにくい。generic は呼び出し側 crate ごとに単相化される</td></tr><tr><td>orphan rule</td><td>全部が local なので、どの <code>impl</code> も書ける</td><td>外部の型に外部の trait を実装できない（例：infra 側で domain の型に外部 trait を実装する）。newtype や拡張 trait で回避が必要</td></tr><tr><td>手間</td><td><code>mod</code> 宣言だけ</td><td>crate ごとの <code>Cargo.toml</code>、<code>pub</code> API の設計、re-export が必要</td></tr></tbody></table></div>
+<h3>依存方向は mod では守れない</h3>
+<p><code>pub(in path)</code> の path は、宣言した item の祖先モジュールでなければならない。つまり「親より外に出さない」は書けるが、「<code>application</code> からは使えて <code>infrastructure</code> からは使えない」のような兄弟間の制限は書けない。</p>
+<pre tabindex="0"><code class="language-rust">// src/domain/user.rs
+pub(in crate::domain) fn normalize(name: &amp;str) -&gt; String { /* ... */ }  // domain 配下に閉じる
+
+// src/infrastructure/db.rs
+// domain が infrastructure を参照する逆向きの依存も、コンパイラは止めない
+use crate::infrastructure::db::Pool;  // domain/ の中に書いても通る
+</code></pre>
+<p>crate に分けていれば、<code>domain</code> の <code>Cargo.toml</code> に <code>infrastructure</code> を書かない限り、この <code>use</code> はコンパイルエラーになる。</p>
+<p>1 crate のまま検査したい場合は、<code>cargo-modules</code> の <code>dependencies --acyclic</code> でモジュール間の循環を検出できる。層の許可・禁止を宣言して検査するツール（<code>layered-crate</code>、<code>mille</code> など）もあるが、いずれも若い小規模プロジェクトで、ArchUnit のような定番はない。</p>
+<h3>crate 分割のビルド上の効果は形次第</h3>
+<ul>
+<li>一本の鎖（<code>domain</code> ← <code>application</code> ← <code>infrastructure</code> ← <code>app</code>）に分けても、上流を変えると下流が全部再コンパイルされ、並列化も効かない。</li>
+<li>効くのは「共通の語彙 crate」「互いに独立した機能 crate 群」「全部を束ねる leaf crate」という幅のある形。serde や DB ドライバなど重い依存は leaf 寄りに置く。</li>
+<li>crate 境界に generic 関数を置くと、具体型が決まる下流 crate ごとに同じコードが生成される。境界の API は非 generic にするか、薄い generic ラッパーから非 generic の内部関数に委譲する。</li>
+<li>効果は事前に読みにくい。<code>cargo build --timings</code> で crate ごとの Gantt チャートを見て、1 つの大きな crate がビルドを直列化しているかを確認してから判断する。</li>
+</ul>
+<h2>指針</h2>
+<ol>
+<li><strong>小〜中規模はまず <code>mod</code></strong>。層をトップレベルのモジュールにし、<code>pub(crate)</code> / <code>pub(super)</code> で外に漏らさないようにしておく。循環をなくしておけば、後から crate に切り出しやすい。</li>
+<li><strong>次のシグナルが出たら crate に切り出す</strong>。
+<ul>
+<li><code>crate::</code> 経由の逆向き参照や循環がレビューをすり抜けるようになった。</li>
+<li><code>cargo build --timings</code> で巨大な crate がビルドを直列化している、または小さな修正のたびに全体が再コンパイルされる。</li>
+<li>一部を別のバイナリやツールから再利用したい、一部だけ crates.io に公開したい。</li>
+<li>重い外部依存を一部の層だけに閉じ込めたい。</li>
+</ul>
+</li>
+<li><strong>切り出すときの注意</strong>。境界の API は非 generic に寄せる。層をまたぐ <code>impl From</code> などが多いと orphan rule で newtype だらけになるので、変換関数をどちらの crate に置くかを先に決める。</li>
+<li>公式な行数の閾値はない。matklad は 1 万〜100 万行規模の workspace を前提に推奨構成を書いており、数千行規模で層ごとに crate を作るのは割に合わないことが多い。</li>
+</ol>
+<h2>参考</h2>
+<ul>
+<li><a href="https://matklad.github.io/2021/07/09/inline-in-rust.html">Inline In Rust（matklad, 2021-07-09）</a></li>
+<li><a href="https://matklad.github.io/2021/09/04/fast-rust-builds.html">Fast Rust Builds（matklad, 2021-09-04）</a></li>
+<li><a href="https://matklad.github.io/2021/08/22/large-rust-workspaces.html">Large Rust Workspaces（matklad, 2021-08-22）</a></li>
+<li><a href="https://pingcap.com/blog/Rust-s-Huge-Compilation-Units">Rust's Huge Compilation Units（PingCAP, 2020-06-22）</a></li>
+<li><a href="https://nnethercote.github.io/perf-book/compile-times.html">The Rust Performance Book - Compile Times</a></li>
+<li><a href="https://doc.rust-lang.org/cargo/reference/timings.html">Cargo Book - Reporting build timings</a></li>
+<li><a href="https://doc.rust-lang.org/reference/visibility-and-privacy.html">The Rust Reference - Visibility and privacy</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2451-re-rebalancing-coherence.html">RFC 2451 re-rebalancing coherence（orphan rule）</a></li>
+<li><a href="https://fuchsia.googlesource.com/third_party/github.com/rust-lang/rust-analyzer/+/HEAD/docs/dev/architecture.md">rust-analyzer architecture.md（crate を API 境界として使う例）</a></li>
+<li><a href="https://github.com/regexident/cargo-modules">cargo-modules</a></li>
+<li><a href="https://users.rust-lang.org/t/soft-question-scaling-codebase-50k-loc-500k-loc/104129">Soft question: scaling codebase 50k → 500k loc（Rust Users Forum, 2023-12）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>List → Item 構造での削除確認 state は List 側に target: Item | null で持つ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / state</header>
+  <h1>List → Item 構造での削除確認 state は List 側に target: Item | null で持つ</h1>
+  <figure>
+    <figcaption>B の削除を取りやめて C を選び直すと、確認欄は何を表示するか？</figcaption>
+    <div class="map timeline">
+      <div><b>操作前</b><span><code>target = null</code> で閉じている</span></div>
+      <div><b>B の削除を選択</b><span>対象は B。名前も B と表示する</span></div>
+      <div><b>キャンセル</b><span><code>target = null</code> に戻す</span></div>
+      <div><b>C の削除を選択</b><span>対象は C。確定時も C の ID を使う</span></div>
+    </div>
+    <p>開閉フラグだけを先に更新すると、前回の対象 B が残ったまま確認欄を開く余地がある。対象が存在することを開く条件に使えば、名前の表示と削除処理は同じ対象を参照する。一覧に行が 100 件あっても、同時に確認する対象が 1 件なら保持する値は一つで済む。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>List → Item 構造で削除確認ダイアログを出すなら <strong>List 側に <code>target: Item | null</code> を 1 つ持つ</strong></li>
+<li><code>target</code> が「開閉フラグ + 対象アイテム」を兼ねるので不整合（開いてるのに target が null 等）が起きない</li>
+<li>React 公式の「Choosing the State Structure」の原則「Group related state」「Avoid contradictions in state」「Choose your state variables carefully to avoid creating 'impossible' states」の直接的な応用</li>
+<li>Item 側に置くと N 個の state が並ぶ / 削除実行ロジックの責務が混ざる / 親に削除完了を伝える callback が必要、と全部歪む</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>「List → Item でアイテム削除時に確認ダイアログを出す」設計の <strong>state 配置の判断</strong></li>
+<li>Provider への昇格タイミングの判断基準も含む</li>
+<li>削除以外の「対象アイテム単位の確認 UI」一般にも応用可能</li>
+</ul>
+<h2>React 公式の State Structure 原則</h2>
+<p>React 公式ドキュメント「Choosing the State Structure」が挙げる原則:</p>
+<blockquote>
+<ul>
+<li><strong>Group related state.</strong> If you always update two or more state variables at the same time, consider merging them into a single state variable.</li>
+<li><strong>Avoid contradictions in state.</strong> When the state is structured in a way that several pieces of state may contradict and "disagree" with each other, you leave room for mistakes.</li>
+<li><strong>Avoid redundant state.</strong> If you can calculate some information from the component's props or its existing state variables during rendering, you should not put that information into that component's state.</li>
+<li><strong>Choose your state variables carefully to avoid creating "impossible" states.</strong></li>
+</ul>
+</blockquote>
+<p>削除確認 UI の <code>isOpen</code> と <code>targetItem</code> を別々に持つのは、上の原則（関連状態の統合・矛盾の回避・冗長状態の排除・不可能な状態の排除）すべてに反する。「常に一緒に更新される」「<code>isOpen=true &amp;&amp; targetItem=null</code> という不整合状態が表現できる」「<code>targetItem !== null</code> から <code>isOpen</code> が計算できる」。</p>
+<p>→ <strong>1 つの <code>target: Item | null</code> にまとめるのが原則どおりの設計</strong>。</p>
+<h2>なぜ List 側に置くのが自然か</h2>
+<h3>1. Dialog 実体が 1 つで済む</h3>
+<p>Item 側に持たせると、N 個の Item に N 個の Dialog state（ほぼ全部 closed）が並ぶ。「同時に最大 1 つしか開かない UI」に N 個の state を用意するのは表現として不正確。</p>
+<p>List 側に <code>target: Item | null</code> を 1 つ持てば、<code>null</code> か否かで開閉、非 null ならそれが対象、と <strong>状態が 1 つに集約</strong>される。これは React 公式の「Sharing State Between Components」が言う lifting state up（複数の子で必要な state を共通の親に持ち上げる）の一般化でもある。</p>
+<h3>2. 削除実行ロジックの置き場として自然</h3>
+<p>削除後はだいたい以下のどれかをやる:</p>
+<ul>
+<li>リスト state から該当要素を除く（楽観的更新）</li>
+<li><code>refetch()</code> / <code>invalidateQueries()</code></li>
+<li>ページネーションのカーソル調整</li>
+</ul>
+<p>これらは全部 List のスコープの仕事。Item 側で削除を完結させると、「親に削除完了を伝える callback」が結局必要になり、責務が混ざる。</p>
+<h3>3. Item が pure になる</h3>
+<p>Item は「削除ボタンを押した」というイベントを親に投げるだけ。<code>onDeleteRequest(item)</code> のような 1 つの prop で済み、memo 化もしやすい。</p>
+<h2>完全実装</h2>
+<h3>共通の前提</h3>
+<pre tabindex="0"><code class="language-tsx">// types.ts
+export type Item = {
+  id: string;
+  name: string;
+};
+
+// api.ts
+export async function deleteItem(id: string): Promise&lt;void&gt; {
+  const res = await fetch(`/api/items/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`Failed to delete item ${id}`);
+}
+</code></pre>
+<h3>ItemRow（Pure コンポーネント）</h3>
+<pre tabindex="0"><code class="language-tsx">// ItemRow.tsx
+import { memo } from 'react';
+import type { Item } from './types';
+
+type Props = {
+  item: Item;
+  onDeleteRequest: (item: Item) =&gt; void;
+};
+
+export const ItemRow = memo&lt;Props&gt;(({ item, onDeleteRequest }) =&gt; {
+  return (
+    &lt;li&gt;
+      &lt;span&gt;{item.name}&lt;/span&gt;
+      &lt;button onClick={() =&gt; onDeleteRequest(item)}&gt;削除&lt;/button&gt;
+    &lt;/li&gt;
+  );
+});
+
+ItemRow.displayName = 'ItemRow';
+</code></pre>
+<p>Item は state を持たない。「削除ボタンを押した」イベントを <code>onDeleteRequest</code> で親に投げるだけ。<code>memo</code> で包めるので大量のリストでも再レンダーが抑えられる。</p>
+<h3>List（state を保持）</h3>
+<pre tabindex="0"><code class="language-tsx">// ItemList.tsx
+import { useState } from 'react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { ItemRow } from './ItemRow';
+import { deleteItem } from './api';
+import type { Item } from './types';
+
+type Props = {
+  items: Item[];
+  onItemDeleted: (id: string) =&gt; void;
+};
+
+export function ItemList({ items, onItemDeleted }: Props) {
+  // target: Item | null が「開閉フラグ + 対象アイテム」を兼ねる
+  const [target, setTarget] = useState&lt;Item | null&gt;(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleConfirm = async () =&gt; {
+    if (!target) return;
+    setIsDeleting(true);
+    try {
+      await deleteItem(target.id);
+      onItemDeleted(target.id);
+      setTarget(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleCancel = () =&gt; {
+    if (isDeleting) return;
+    setTarget(null);
+  };
+
+  return (
+    &lt;&gt;
+      &lt;ul&gt;
+        {items.map((item) =&gt; (
+          &lt;ItemRow
+            key={item.id}
+            item={item}
+            onDeleteRequest={setTarget}
+          /&gt;
+        ))}
+      &lt;/ul&gt;
+
+      &lt;AlertDialog
+        open={target !== null}
+        onOpenChange={(open) =&gt; {
+          if (!open) handleCancel();
+        }}
+      &gt;
+        &lt;AlertDialogContent&gt;
+          &lt;AlertDialogHeader&gt;
+            &lt;AlertDialogTitle&gt;削除確認&lt;/AlertDialogTitle&gt;
+            &lt;AlertDialogDescription&gt;
+              {/* target が確定する前のフレームで参照すると壊れるため null ガードする */}
+              {target
+                ? `「${target.name}」を削除します。よろしいですか？`
+                : ''}
+            &lt;/AlertDialogDescription&gt;
+          &lt;/AlertDialogHeader&gt;
+          &lt;AlertDialogFooter&gt;
+            &lt;AlertDialogCancel disabled={isDeleting}&gt;キャンセル&lt;/AlertDialogCancel&gt;
+            &lt;AlertDialogAction
+              onClick={handleConfirm}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            &gt;
+              {isDeleting ? '削除中...' : '削除'}
+            &lt;/AlertDialogAction&gt;
+          &lt;/AlertDialogFooter&gt;
+        &lt;/AlertDialogContent&gt;
+      &lt;/AlertDialog&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<h3>利用側（ページコンポーネント）</h3>
+<pre tabindex="0"><code class="language-tsx">// ItemsPage.tsx
+import { useState, useEffect } from 'react';
+import { ItemList } from './ItemList';
+import type { Item } from './types';
+
+export function ItemsPage() {
+  const [items, setItems] = useState&lt;Item[]&gt;([]);
+
+  useEffect(() =&gt; {
+    fetch('/api/items')
+      .then((res) =&gt; res.json())
+      .then(setItems);
+  }, []);
+
+  const handleItemDeleted = (id: string) =&gt; {
+    // 楽観的にローカル state からも除く
+    setItems((prev) =&gt; prev.filter((item) =&gt; item.id !== id));
+  };
+
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;アイテム一覧&lt;/h1&gt;
+      &lt;ItemList items={items} onItemDeleted={handleItemDeleted} /&gt;
+    &lt;/main&gt;
+  );
+}
+</code></pre>
+<h3>重要なポイント</h3>
+<ul>
+<li><code>target</code> が「開閉フラグ + 対象アイテム」を兼ねる。<code>isOpen</code> を別に持たない方が <strong>不整合（開いてるのに target が null、等）が表現できない設計</strong>になる</li>
+<li><code>&lt;AlertDialog&gt;</code> は <code>open={false}</code> でも children を評価することがあるので、<code>target ? ... : ''</code> のように null ガードを 1 箇所入れる</li>
+<li><code>ItemRow</code> を <code>memo</code> で包む。<code>onDeleteRequest={setTarget}</code> は <code>setTarget</code> の参照が安定しているので、props も安定し、削除対象以外の行は再レンダーされない</li>
+<li><code>isDeleting</code> は別 state。「削除確認の対象」と「削除処理の進行」は意味が違うので分けてよい（同じ更新タイミングではない）</li>
+</ul>
+<h2>アンチパターン: Item 側に state を持つ</h2>
+<pre tabindex="0"><code class="language-tsx">// ❌ Anti-pattern: ItemRow が自分の確認ダイアログ state を持つ
+function ItemRow({ item, onDelete }: { item: Item; onDelete: () =&gt; Promise&lt;void&gt; }) {
+  const [isConfirming, setIsConfirming] = useState(false);  // ← 各 Item に state
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleConfirm = async () =&gt; {
+    setIsDeleting(true);
+    try {
+      await onDelete();
+      setIsConfirming(false);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    &lt;li&gt;
+      {item.name}
+      &lt;button onClick={() =&gt; setIsConfirming(true)}&gt;削除&lt;/button&gt;
+      {isConfirming &amp;&amp; (
+        &lt;AlertDialog open onOpenChange={(o) =&gt; !o &amp;&amp; setIsConfirming(false)}&gt;
+          {/* ... 各 Item に Dialog 実体が並ぶ */}
+        &lt;/AlertDialog&gt;
+      )}
+    &lt;/li&gt;
+  );
+}
+
+function ItemList({ items }: { items: Item[] }) {
+  return (
+    &lt;ul&gt;
+      {items.map((item) =&gt; (
+        &lt;ItemRow
+          key={item.id}
+          item={item}
+          onDelete={async () =&gt; {
+            await deleteItem(item.id);
+            // ↑ Item から削除完了を List に伝える callback が結局必要
+            // List の再取得や state 更新はここではできない
+          }}
+        /&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+</code></pre>
+<p>問題:</p>
+<ol>
+<li>N 個の Item に N 個の Dialog state（ほぼ全部 closed）</li>
+<li>削除完了を List に伝える callback が結局必要 → 責務が混ざる</li>
+<li>リスト state から要素を除く処理を Item 側で書けない（自分自身を消すのは不自然）</li>
+<li>Item の <code>memo</code> 化が難しくなる（state を持つので頻繁に再レンダー）</li>
+</ol>
+<h2>State Colocation も後押し</h2>
+<p>Kent C. Dodds の「State Colocation will make your React app faster」は補完的:</p>
+<blockquote>
+<p>When we manage the state higher up in the React component tree, every update to that state results in an invalidation of the entire React tree. (...) But if you move your state further down the React tree (...) then React has less to check.</p>
+</blockquote>
+<p>「state はそれを使う場所にできるだけ近く置く」という原則。<strong>削除確認 state を更に上位（例えば Page や App ルート）に置くと、List 自体に関係ない他のコンポーネントまで再レンダーの影響範囲に入る</strong>。List で持つのはこの観点でも正しい。</p>
+<p>state を Provider 等に昇格する判断は「再利用範囲が広がった時」に行う、というのが Kent C. Dodds の主張に沿う。</p>
+<h2>Item 側に置くべきケース（少数派）</h2>
+<ul>
+<li>リスト要素ごとに削除ダイアログの内容が<strong>構造的に違う</strong>（フォームを出す、子要素一覧を出す、など Item 固有の文脈が大きい）</li>
+</ul>
+<h2>List 保持 vs Provider 昇格の境界</h2>
+<p><strong>List 保持で十分</strong>:</p>
+<ul>
+<li>ページ内の List が 1 つ、削除も List 由来</li>
+</ul>
+<p><strong>Provider / List 側へ上げるべき動機</strong>:</p>
+<ul>
+<li>同ページに削除可能な独立リストが複数ある</li>
+<li>List 以外（詳細画面、ヘッダーメニュー）からも削除を起動する</li>
+<li>削除以外の確認ダイアログも共通化したい（汎用 <code>useConfirm</code>）</li>
+<li>仮想スクロールで Item がアンマウントされても Dialog を残したい（Item 側に置くと一緒に消えてしまうため、List または Provider 側で持つ必要がある）</li>
+</ul>
+<p>これらに当てはまらないなら Provider は overkill。<strong>List ローカルの <code>useState&lt;Item | null&gt;</code> で始めて、必要になったら昇格</strong>で良い。</p>
+<h2>まとめ</h2>
+<ul>
+<li>「対象アイテム単位の確認 UI」の state は List 側に <code>target: Item | null</code> で 1 個持つ</li>
+<li>React 公式の "Group related state" / "Avoid contradictions in state" / "impossible states を作らない" の応用</li>
+<li><code>isOpen</code> を別に持たないことで「開いてるのに対象が無い」状態を型レベルで排除できる</li>
+<li>Provider への昇格は「複数 List / List 外からも起動 / 確認以外も共通化」が現れてから</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/learn/choosing-the-state-structure">React 公式「Choosing the State Structure」</a></li>
+<li><a href="https://react.dev/learn/sharing-state-between-components">React 公式「Sharing State Between Components」</a></li>
+<li><a href="https://react.dev/learn/managing-state">React 公式「Managing State」</a></li>
+<li><a href="https://kentcdodds.com/blog/state-colocation-will-make-your-react-app-faster">Kent C. Dodds「State Colocation will make your React app faster」</a></li>
+<li><a href="https://kentcdodds.com/blog/application-state-management-with-react">Kent C. Dodds「Application State Management with React」</a></li>
+</ul>
+</main>
+</body>
+</html>

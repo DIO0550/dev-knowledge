@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wire 型と domain 型の adapter boundary パターン（Tauri IPC の実例）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>wire 型と domain 型の adapter boundary パターン（Tauri IPC の実例）</h1>
+  <figure>
+    <figcaption>受信 JSON の <code>title</code> が <code>caption</code> に変わったら、どこを直すか？</figcaption>
+    <div class="map flow">
+      <div><b>通信で届く値</b><span><code>WireCard</code> は <code>caption: "Sample"</code> と文字列の ID を受け取る</span></div>
+      <div><b>境界の変換</b><span><code>fromWire</code> で <code>caption</code> を <code>title</code> に移し、ID を <code>CardId</code> に変換</span></div>
+      <div><b>画面が使う値</b><span>引き続き <code>card.title</code> で「Sample」を表示</span></div>
+    </div>
+    <p>これは受信側の名前だけが変わる場合の例だ。実際に届く新しい JSON の見本をテストに渡せば、古いキーを読み続ける変換漏れに気付ける。型を書き換えただけでは、実行時のデータに新しいキーが必ずあるとは言えない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>バックエンド IPC（<code>invoke</code>）が返す JSON 形状（<strong>wire 型</strong>）をそのままフロントエンド全体で使わず、<strong>domain 型</strong>と分離する。</li>
+<li>境界に <code>fromWire</code> adapter 関数を置き、Brand 型への変換もここに閉じ込めることで、バックエンド構造変更の影響を局所化できる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>Tauri の IPC（<code>invoke</code>）から受け取る <strong>wire 型</strong>（バックエンドが返す JSON の形）と、フロントエンドの<strong>ドメイン型</strong>を分離したい。</p>
+<h2>原因</h2>
+<p>wire 型（バックエンドが返す JSON 形状）を<strong>そのままフロントエンド全体で使う</strong>と、バックエンドの構造変更がフロント全体に波及する。IPC の戻り値の型が UI やドメインロジックに直結してしまい、境界（backend ↔ frontend）が型の上で消える。</p>
+<h2>解決</h2>
+<p><strong>wire 型と domain 型を分け、その間を変換する adapter 関数を境界に置く。</strong> 手順は次の通り。</p>
+<ol>
+<li><strong>wire 型を <code>WireXxx</code> にリネーム</strong>して「これは受信生データ」と名前で明示する。</li>
+<li><strong>adapter 関数 <code>fromWire</code> を新設</strong>し、wire → domain の変換を 1 箇所に集約する。</li>
+<li><strong>fixture JSON で adapter の変換テスト</strong>（実際の IPC 応答形状で <code>fromWire</code> や往復変換を検証）。</li>
+<li>domain 型に <strong>Brand 型</strong>を適用し、<code>string</code> などとの取り違えを型レベルで防止する（実装詳細は <a href="https://dio0550.github.io/dev-knowledge/docs/typescript/Brand%E5%9E%8B%E3%81%AFunique-symbol%E3%81%A8MappedType%E3%81%A7%E4%BB%A3%E5%85%A5%E4%B8%8D%E5%8F%AF%E3%82%92%E4%BF%9D%E8%A8%BC%E3%81%99%E3%82%8B">Brand 型を unique symbol + Mapped Type で実装</a> を参照）。</li>
+</ol>
+<pre tabindex="0"><code class="language-ts">// 1. 受信生データ（バックエンドの JSON 形状）
+type WireCard = { id: string; title: string; order: number };
+
+// 4. ドメイン型（Brand で string との混同を防ぐ）
+type CardId = Brand&lt;string, "CardId"&gt;;
+type Card = { id: CardId; title: string; order: number };
+
+// 2. 変換を境界に閉じ込める
+export function fromWire(w: WireCard): Card {
+  return { id: CardId.from(w.id), title: w.title, order: w.order };
+}
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// 3. fixture で adapter 変換テスト（@fixtures/* alias で import を簡潔に）
+import cardJson from "@fixtures/card.json";
+test("fromWire maps wire shape to domain", () =&gt; {
+  const card = fromWire(cardJson);
+  expect(card.title).toBe("Sample");
+});
+</code></pre>
+<ul>
+<li><code>@fixtures/*</code> alias（tsconfig <code>paths</code> / bundler 設定）を張ると fixture の import が簡潔になる。</li>
+<li>バックエンドが JSON 形状を変えても、影響は <code>WireCard</code> と <code>fromWire</code> に<strong>局所化</strong>される。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>IPC の戻り値をそのまま使わず、<code>WireXxx</code>（受信生データ）と domain 型を分離する。</li>
+<li>変換は <code>fromWire</code> adapter に集約し、backend の変更を境界に閉じ込める。</li>
+<li>fixture JSON のテストで adapter を守り、domain 型は Brand で取り違えを防ぐ。</li>
+</ul>
+</main>
+</body>
+</html>

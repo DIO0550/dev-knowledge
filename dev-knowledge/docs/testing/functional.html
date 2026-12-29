@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>機能と非機能は同じ操作でも合否の基準を分ける</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>機能と非機能は同じ操作でも合否の基準を分ける</h1>
+  <figure>
+    <figcaption>注文履歴が 50 ミリ秒で開いたら合格か？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>同じ履歴を検索</b><span>確定した注文 41・43 と取消済みの 42 を用意</span></div>
+      <div><b>機能の判定</b><span>新しい順に 43、41 だけが並ぶか</span></div>
+      <div><b>性能の判定</b><span>想定する混雑時に応答時間の分布と失敗率が目標内か</span></div>
+    </div>
+    <p>1 回だけ速くても混雑時の遅さは分からない。逆に毎回 50 ミリ秒でも一覧が空なら、本来の検索結果を返す時間を測れていない。負荷をかけながら既知の ID と順序も照合する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>機能テストは製品が提供する機能を確認する。非機能テストは性能や使いやすさなど、品質特性に関する要件を評価する。</li>
+<li>どちらも単体からシステム全体まで、適切な範囲で実施できる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>注文履歴で確定済みの注文を新しい順に表示したい。さらに利用者数が多い時間帯でも待たせたくない。両方の要件を「履歴が正しく出る」の 1 行で表すと、何を測ればよいか分からない。</p>
+<h2>仕組み・仕様</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>要件</th><th>何を用意するか</th><th>どう判定するか</th></tr></thead><tbody><tr><td>確定済みだけ表示</td><td>確定 2 件と取消 1 件</td><td>指定の 2 件だけが新しい順に並ぶ</td></tr><tr><td>混雑時も速い</td><td>想定したデータ量と到着率</td><td>目標とする p95 と失敗率を満たす</td></tr><tr><td>キーボードだけでも使える</td><td>複数ページ分の履歴</td><td>次のページを開いて詳細から戻れる</td></tr></tbody></table></div>
+<p>例えば検索条件の誤りで空配列を返せば応答は速くなるかもしれない。性能試験中にも既知の注文 ID を照合し、正しい処理に要した時間を調べる。</p>
+<h2>使いどころ・注意点</h2>
+<p>非機能要件を「十分に速い」で済ませると合否が分かれる。どの操作を、どの環境と負荷で、どれくらいの期間測り、どの値ならよいかを書き出す。</p>
+<p>品質特性と機能の境界には重なりもある。例えば「他人の履歴は開けない」は認可機能の規則であり、機密性を守る手段でもある。分類に迷ったら両方の観点を記録できる。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/system">システムテスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/performance">性能・負荷テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/security">セキュリティテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+<li><a href="https://grafana.com/docs/k6/latest/using-k6/thresholds/">Grafana k6 — Thresholds</a></li>
+</ul>
+</main>
+</body>
+</html>

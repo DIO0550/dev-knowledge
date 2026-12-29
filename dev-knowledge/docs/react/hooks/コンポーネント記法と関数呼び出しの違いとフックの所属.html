@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>React の &lt;A /&gt; と {a()} の違い - Fiber ノードとフックの所属</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>React の &lt;A /&gt; と {a()} の違い - Fiber ノードとフックの所属</h1>
+  <figure>
+    <figcaption>チェック欄を条件付きで消すとき、フックは誰のものか？</figcaption>
+    <div class="map compare">
+      <div><b><code>show &amp;&amp; &lt;Check /&gt;</code></b><span>チェック状態は子に属する。非表示にすると子ごと外れる</span></div>
+      <div><b><code>show &amp;&amp; Check()</code></b><span>直接呼ぶと内部のフックが親に属し、非表示時だけ呼び出しが抜ける</span></div>
+    </div>
+    <p>親がチェック欄の後で検索語の <code>useState</code> も呼ぶ例を考える。直接呼び出すと、親から見たフックの順番が「チェック、検索語」から「検索語だけ」に変わり、React が状態を対応付けられなくなる。JSX で子として渡すと親のフック順は一定だ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>&lt;A /&gt;</code> は React に「A 専用の Fiber ノードを作って」と伝える書き方。A の state, effect, key, ref はそのノードに紐づく</li>
+<li><code>{a()}</code> はただの関数呼び出し。戻り値（React Element）が<strong>親の children に展開</strong>されるだけで、A 専用のノードは作られない</li>
+<li><code>a()</code> の中で hooks を呼ぶと、それは <strong>呼び出し元のフックとして登録</strong>される</li>
+<li>React 公式ルール「Never call component functions directly」が禁じているのは「<strong>hooks を持つ関数を <code>{a()}</code> で呼ぶ</strong>」こと。hooks を持たない JSX 生成関数の呼び出しは対象外</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>React で JSX に書く <code>&lt;A /&gt;</code> と <code>{a()}</code> の振る舞いの違いを Fiber tree レベルで整理</li>
+<li>公式ルール「Never call component functions directly」の適用範囲を明確化</li>
+<li>render hooks パターンがなぜ「ライフサイクル変にならず」動くかを理解するための基礎</li>
+<li>「コンポーネントに切り出すか / ただの関数で十分か」の判断基準</li>
+</ul>
+<h2>内部メカニクス</h2>
+<h3><code>&lt;A /&gt;</code> の場合</h3>
+<pre tabindex="0"><code class="language-tsx">&lt;div&gt;&lt;A /&gt;&lt;/div&gt;
+// ↓ Babel/TS が変換
+React.createElement("div", null, React.createElement(A, null))
+</code></pre>
+<p>→ React は A を「コンポーネント」として認識し、<strong>Fiber tree に A 専用のノードを作る</strong>。state, effect, reconciliation, key, ref はこのノード単位で管理される。</p>
+<h3><code>{a()}</code> の場合</h3>
+<pre tabindex="0"><code class="language-tsx">&lt;div&gt;{a()}&lt;/div&gt;
+// ↓
+React.createElement("div", null, a())
+</code></pre>
+<p>→ <code>a()</code> は普通の関数呼び出し。戻り値（React Element）が<strong>そのまま親の children に展開</strong>される。a 専用の Fiber ノードは存在せず、<strong>a の中身は親のレンダー結果の一部として扱われる</strong>。</p>
+<p>Fiber tree のイメージ:</p>
+<pre tabindex="0"><code class="language-text">&lt;Child /&gt; の場合:              {renderThing()} の場合:
+  Parent                          Parent
+    └── div                         └── div
+          └── Child  ← ノード             └── input  ← 直接ここに展開
+                └── input                          （Parent の一部として扱われる）
+</code></pre>
+<h2>公式ルール「Never call component functions directly」</h2>
+<p>React 公式ドキュメント <code>react.dev/reference/rules/react-calls-components-and-hooks</code> には以下のルールがある:</p>
+<blockquote>
+<p>Components should only be used in JSX. Don't call them as regular functions. React should call it.</p>
+</blockquote>
+<p>そして bad example として <code>&lt;Layout&gt;{Article()}&lt;/Layout&gt;</code> が挙げられている。</p>
+<p>ただし <strong>「なぜか」の理由</strong> として示されているのは:</p>
+<blockquote>
+<p>If a component contains Hooks, it's easy to violate the Rules of Hooks when components are called directly in a loop or conditionally.</p>
+</blockquote>
+<p>つまりこのルールが厳密に問題視するのは <strong>hooks を持つ関数を <code>{a()}</code> 形式で呼ぶ</strong>ことであって、hooks を持たない純粋な JSX 生成関数は対象外と読める。</p>
+<p>公式が挙げる、<code>&lt;A /&gt;</code> 形式が必要な理由:</p>
+<ul>
+<li>Components become more than functions（hooks による local state がコンポーネントの identity に結びつく）</li>
+<li>Component types participate in reconciliation（tree 構造の認識に使われる）</li>
+<li>React can enhance your user experience（concurrent rendering 等の最適化のため）</li>
+</ul>
+<h2>hooks の所属がどう変わるか</h2>
+<h3>a() が hooks を呼ばない場合 → ただの JSX 切り出し</h3>
+<pre tabindex="0"><code class="language-tsx">// renderCheckbox は hooks を呼ばない。クロージャで checked を参照しているだけ
+import { useState } from 'react';
+
+export function App() {
+  const [checked, setChecked] = useState(false);
+
+  const renderCheckbox = () =&gt; (
+    &lt;input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) =&gt; setChecked(e.currentTarget.checked)}
+    /&gt;
+  );
+
+  // 下の 2 行は React から見て完全に同じ
+  return (
+    &lt;div&gt;
+      {renderCheckbox()}
+      &lt;input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) =&gt; setChecked(e.currentTarget.checked)}
+      /&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<p>何も問題ない。</p>
+<h3>a() が hooks を呼ぶ場合 → 親のフックとして登録</h3>
+<pre tabindex="0"><code class="language-tsx">import { useState } from 'react';
+
+// ❌ アンチパターン: hooks を呼ぶ関数を {a()} で呼ぶ
+function a() {
+  const [x, setX] = useState(0);  // ← Parent のフックとして登録される
+  return (
+    &lt;div&gt;
+      &lt;span&gt;{x}&lt;/span&gt;
+      &lt;button onClick={() =&gt; setX(x + 1)}&gt;+&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}
+
+export function Parent() {
+  return &lt;div&gt;{a()}&lt;/div&gt;;
+}
+</code></pre>
+<p>つまり「ライフサイクルが変になる」のではなく、「<strong>ライフサイクルの所有者が a から親 Parent に移る</strong>」が正確な表現。</p>
+<h3>落とし穴 1: 条件付き呼び出しで Hooks ルール違反</h3>
+<pre tabindex="0"><code class="language-tsx">import { useState } from 'react';
+
+function a() {
+  const [x, setX] = useState(0);
+  return &lt;span&gt;{x}&lt;/span&gt;;
+}
+
+export function Parent({ condition }: { condition: boolean }) {
+  // ❌ a の中で useState を呼んでいるため、Hooks ルール違反
+  // condition が変わるとフックの呼び出し順が変わり、React が壊れる
+  return &lt;div&gt;{condition &amp;&amp; a()}&lt;/div&gt;;
+}
+</code></pre>
+<h3>落とし穴 2: state がシェアされる</h3>
+<pre tabindex="0"><code class="language-tsx">import { useState } from 'react';
+
+function a() {
+  const [x, setX] = useState(0);
+  return (
+    &lt;div&gt;
+      &lt;span&gt;{x}&lt;/span&gt;
+      &lt;button onClick={() =&gt; setX(x + 1)}&gt;+&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}
+
+export function Parent() {
+  // ❌ a を 2 回呼ぶと、2 つの useState スロットが Parent に登録される
+  // 一見「2 つの独立した state」に見えるが、両方とも Parent のフック
+  // 呼び出し順に依存するため、a() の追加削除で全てが壊れる
+  return (
+    &lt;&gt;
+      &lt;div&gt;{a()}&lt;/div&gt;
+      &lt;div&gt;{a()}&lt;/div&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<p>これを <code>&lt;A /&gt;</code> 形式で書くと正しく動く:</p>
+<pre tabindex="0"><code class="language-tsx">import { useState } from 'react';
+
+function A() {
+  const [x, setX] = useState(0);  // ← A 専用の Fiber ノードに紐づく
+  return (
+    &lt;div&gt;
+      &lt;span&gt;{x}&lt;/span&gt;
+      &lt;button onClick={() =&gt; setX(x + 1)}&gt;+&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}
+
+export function Parent() {
+  // ✅ それぞれ独立した state を持つ
+  return (
+    &lt;&gt;
+      &lt;div&gt;&lt;A /&gt;&lt;/div&gt;
+      &lt;div&gt;&lt;A /&gt;&lt;/div&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<h2>render hooks がなぜ動くか</h2>
+<pre tabindex="0"><code class="language-tsx">import { useState } from 'react';
+
+export function useCheckbox() {
+  const [checked, setChecked] = useState(false);
+  //    ↑ useCheckbox を呼んだコンポーネントのフックとして登録される
+
+  const renderCheckbox = () =&gt; (
+    // ↑ この関数自体は hooks を呼ばない。クロージャで checked を参照しているだけ
+    &lt;input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) =&gt; setChecked(e.currentTarget.checked)}
+    /&gt;
+  );
+
+  return [checked, renderCheckbox] as const;
+}
+
+export function App() {
+  const [checked, renderCheckbox] = useCheckbox();
+  return &lt;div&gt;{renderCheckbox()}&lt;/div&gt;;
+  //          ↑ ただの JSX 生成関数を呼んでいるだけ。Fiber ノードは増えない
+}
+</code></pre>
+<p>React からの見え方:</p>
+<ul>
+<li><code>App</code> のフックとして <code>useState(false)</code> が登録される（<code>useCheckbox</code> 経由で）</li>
+<li><code>App</code> の render 結果として <code>&lt;div&gt;&lt;input ... /&gt;&lt;/div&gt;</code> が出てくる</li>
+<li><strong><code>useCheckbox</code> 用 / <code>renderCheckbox</code> 用の Fiber ノードは存在しない</strong></li>
+</ul>
+<p>→ 全部 App のライフサイクルに乗っかる。<code>renderCheckbox</code> 自体が hooks を呼ばない限り、Hooks ルール違反は起きない。</p>
+<p>uhyo 氏の Qiita 記事でも、フックの中で別のフックを使う場合のフックの帰属について以下のように説明している:</p>
+<blockquote>
+<p>ただし、実際のReactではステートはコンポーネントに属するものですから、コンポーネントをカスタムフックにした時点で<code>useState</code>はそのコンポーネントではなく<code>useCheckbox</code>を呼び出した親側に属するように変わります。</p>
+</blockquote>
+<h2>振る舞いマトリクス</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>hooks 使う</th><th>hooks 使わない</th></tr></thead><tbody><tr><td><code>&lt;A /&gt;</code> で使う</td><td><strong>正しい使い方</strong>（コンポーネント）</td><td>OK（state なしコンポーネント）</td></tr><tr><td><code>{a()}</code> で使う</td><td><strong>危険</strong>（親のフックになる、条件付き呼び出しで Hooks ルール違反）</td><td><strong>完全に OK</strong>（ただの JSX 展開）</td></tr></tbody></table></div>
+<p>公式ルールが警告しているのは左下のセル。render hooks の <code>renderCheckbox</code> は右下のセル（hooks 使わない × <code>{a()}</code> 形式）に該当するので、Hooks ルール上の問題は起きない。</p>
+<h2>判断基準</h2>
+<ul>
+<li><strong><code>&lt;A /&gt;</code> を使うべき</strong> → 独立したライフサイクル / 独立した state / key で識別したい / memo で再レンダー切り離したい場合。「ツリーにぶら下げて React に管理させたい」とき</li>
+</ul>
+<pre tabindex="0"><code class="language-tsx">// 各 ItemRow が独自の hover state や animation state を持ちたい
+function ItemRow({ item }: { item: Item }) {
+  const [isHovered, setIsHovered] = useState(false);
+  return (
+    &lt;li
+      onMouseEnter={() =&gt; setIsHovered(true)}
+      onMouseLeave={() =&gt; setIsHovered(false)}
+      style={{ background: isHovered ? '#eee' : 'transparent' }}
+    &gt;
+      {item.name}
+    &lt;/li&gt;
+  );
+}
+
+function ItemList({ items }: { items: Item[] }) {
+  return (
+    &lt;ul&gt;
+      {items.map((item) =&gt; (
+        &lt;ItemRow key={item.id} item={item} /&gt;  // ← それぞれ独立した isHovered
+      ))}
+    &lt;/ul&gt;
+  );
+}
+</code></pre>
+<ul>
+<li><strong><code>{a()}</code> でいい</strong> → 単に JSX を切り出したいだけで、独立した管理対象にする必要がないとき。<strong>ただしその関数内で hooks を使ってはいけない</strong></li>
+</ul>
+<pre tabindex="0"><code class="language-tsx">// 単に JSX の切り出し。hooks は使わない
+function App() {
+  const [items, setItems] = useState&lt;Item[]&gt;([]);
+
+  const renderEmptyState = () =&gt; (
+    &lt;div className="empty"&gt;
+      &lt;p&gt;アイテムがありません&lt;/p&gt;
+      &lt;button onClick={() =&gt; fetchItems().then(setItems)}&gt;再読み込み&lt;/button&gt;
+    &lt;/div&gt;
+  );
+
+  return (
+    &lt;div&gt;
+      {items.length === 0 ? renderEmptyState() : &lt;ItemList items={items} /&gt;}
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<h2>まとめ</h2>
+<ul>
+<li><code>&lt;A /&gt;</code> は Fiber ノードを作る、<code>{a()}</code> は親に取り込まれる</li>
+<li>hooks は呼び出し元コンポーネントに登録される</li>
+<li>公式ルール「Never call component functions directly」は厳密には「hooks を持つ関数を <code>{a()}</code> で呼ぶな」が本質</li>
+<li>「コンポーネントに切り出すかどうか」の判断基準は <strong>ライフサイクルを分けたいかどうか</strong></li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/reference/rules/react-calls-components-and-hooks">React 公式「React calls Components and Hooks」</a></li>
+<li><a href="https://react.dev/reference/rules/rules-of-hooks">React 公式「Rules of Hooks」</a></li>
+<li><a href="https://react.dev/reference/rules/components-and-hooks-must-be-pure">React 公式「Components and Hooks must be pure」</a></li>
+<li><a href="https://qiita.com/uhyo/items/cb6983f52ac37e59f37e">uhyo「Render hooksをコンポーネントの拡張として理解する」</a></li>
+</ul>
+</main>
+</body>
+</html>

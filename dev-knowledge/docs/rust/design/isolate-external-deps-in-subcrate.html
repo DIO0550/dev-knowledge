@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外部依存を自前サブクレートに分離して差し替えの影響範囲を局所化する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>外部依存を自前サブクレートに分離して差し替えの影響範囲を局所化する</h1>
+  <figure>
+    <figcaption>ディレクトリの走査方法を替えたら、呼び出し元も直す？</figcaption>
+    <div class="map flow">
+      <div><b>呼び出し元</b><span><code>src</code> 以下の一覧を要求</span></div>
+      <div><b>専用クレート</b><span>走査結果からパスを取り出し、エラーも変換</span></div>
+      <div><b>呼び出し元</b><span><code>PathBuf</code> の一覧から <code>.rs</code> を抽出</span></div>
+    </div>
+    <p>ファイル名だけが欲しい処理まで <code>walkdir::DirEntry</code> を受け取っていると、別の走査実装に替えた際に型が合わなくなる。戻り値の成功側を変えた後は、失敗側にも元のライブラリ名が残っていないか確認する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>walkdir</code> のような重い外部ライブラリを本体クレートに直接持つと、差し替え時に影響範囲が本体全体に広がる。</li>
+<li><strong>外部依存を専用のサブクレートに閉じ込め、<code>pub</code> API に外部 crate の型を出さない</strong>ことで、差し替えの影響を 1 箇所（そのサブクレート）に局所化できる。</li>
+<li><code>serde</code> 等のエコシステム標準（事実上の言語基盤）は分離対象外。分離コストに見合わないため。</li>
+</ul></aside>
+
+<h2>問題</h2>
+<p><code>walkdir</code> 等の重い外部ライブラリの依存を本体クレートに直接持つと、ライブラリ差し替え時に影響範囲が広がる。</p>
+<ul>
+<li>本体クレートのあちこちで <code>walkdir::DirEntry</code> や <code>walkdir::Error</code> を直接扱っていると、別ライブラリに乗り換える際にそれらを参照している箇所すべてを修正することになる。</li>
+<li>外部 crate の型がシグネチャに漏れ出していると、呼び出し側のコードまで外部 crate に間接的に依存する。</li>
+</ul>
+<h2>原因</h2>
+<p>Cargo.toml レベルで依存を分離することで、外部ライブラリ差し替えの影響を 1 箇所に閉じ込めることが目的。</p>
+<ul>
+<li>依存の「所有者」を専用サブクレートに一本化すれば、外部 crate を知っているのはそのサブクレートだけになる。</li>
+<li>ただし <code>serde</code> のようなエコシステム標準は、実質的にどこでも使われる共通語彙であり、分離しても得られる隔離効果が薄い。<strong>分離対象は「差し替え候補になり得る／重い／代替がある」外部ライブラリ</strong>に絞る。</li>
+</ul>
+<h2>解決</h2>
+<p><code>spec-board-fs</code> としてファイルシステム走査用のサブクレートを作成し、以下の境界ルールを確立する。</p>
+<h3>境界ルール</h3>
+<ol>
+<li><strong><code>pub</code> API に外部 crate の型を出さない</strong>
+<ul>
+<li><code>walkdir::DirEntry</code> をそのまま返さず、<code>Vec&lt;PathBuf&gt;</code>（または自前の型）で返す。</li>
+<li><code>walkdir::Error</code> を <code>std::io::Error</code> に詰め直して返す。エラー型も外部 crate に依存させない。</li>
+</ul>
+</li>
+<li><strong>tauri 非依存</strong>
+<ul>
+<li>このサブクレートは tauri（アプリ層のフレームワーク）に依存しない。純粋な FS 走査ロジックとして独立させ、再利用・単体テストを容易にする。</li>
+</ul>
+</li>
+</ol>
+<h3>コード例</h3>
+<pre tabindex="0"><code class="language-rust">// ❌ 外部 crate の型が pub API に漏れている
+//    walkdir を差し替えると、この関数の呼び出し側すべてが影響を受ける
+pub fn list_entries(root: &amp;Path) -&gt; Result&lt;Vec&lt;walkdir::DirEntry&gt;, walkdir::Error&gt; {
+    walkdir::WalkDir::new(root).into_iter().collect()
+}
+
+// ✅ 外部 crate の型を境界の内側に閉じ込める
+//    戻り値は std の型のみ。walkdir を知っているのはこの関数の内部だけ
+pub fn list_entries(root: &amp;Path) -&gt; Result&lt;Vec&lt;PathBuf&gt;, std::io::Error&gt; {
+    let mut paths = Vec::new();
+    for entry in walkdir::WalkDir::new(root) {
+        // walkdir::Error を std::io::Error に詰め直す
+        let entry = entry.map_err(|e| std::io::Error::other(e))?;
+        paths.push(entry.into_path());
+    }
+    Ok(paths)
+}
+</code></pre>
+<p>こうしておけば、<code>walkdir</code> を別の走査ライブラリに差し替えても、修正は <code>spec-board-fs</code> の内部実装に閉じる。本体クレートや tauri 層のコードは一切変更不要になる。</p>
+<h2>まとめ</h2>
+<ul>
+<li>差し替え候補になり得る外部依存は、<strong>専用サブクレートに分離し、<code>pub</code> API から外部 crate の型を締め出す</strong>（型・エラーとも std か自前型に詰め直す）。</li>
+<li>分離対象は「重い／代替がある／差し替えたくなる」ライブラリに限定する。<code>serde</code> 等のエコシステム標準は分離しない。</li>
+<li>効果: 外部ライブラリ差し替えの影響が 1 クレートに局所化され、上位層（本体・tauri）は無変更で済む。</li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>indexmap を入れるか — 挿入順保持マップの標準ライブラリ代替と依存コストの評価</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>indexmap を入れるか — 挿入順保持マップの標準ライブラリ代替と依存コストの評価</h1>
+  <figure>
+    <figcaption>C、A、B の順に追加してから C を消したら？</figcaption>
+    <div class="map compare">
+      <div><b><code>shift_remove</code></b><span>後ろを詰めて A、B の順に残す</span></div>
+      <div><b><code>swap_remove</code></b><span>末尾の B を先頭に移し、B、A になる</span></div>
+    </div>
+    <p>削除する前は同じ <code>IndexMap</code> でも、見えていた並びを保つ必要があるかで操作が変わる。先頭を削って後ろを詰めるには、残った要素の位置を更新する手間がかかる。挿入と検索の速度だけで、削除を繰り返す画面の性能は判断できない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>標準ライブラリの <code>HashMap</code> は走査順が不定、<code>BTreeMap</code> はキー昇順（<code>Ord</code> 順）であり、どちらも<strong>挿入順は保持しない</strong>。</li>
+<li><strong>要素数が小さい・走査が主目的なら <code>Vec&lt;(K, V)&gt;</code> のみで十分</strong>。一方、<strong>参照 <code>O(1)</code> と順序維持を保った削除を両立したいなら <code>indexmap</code></strong> を選ぶ（自前の <code>Vec</code> ＋ <code>HashMap</code> は削除時の index 整合がバグの温床になりやすい）。</li>
+<li>外部クレート追加の是非は感覚ではなく計測で決める。まず <code>cargo tree -i indexmap</code> で既に推移的依存（transitive dependency）に含まれていないかを確認するのが最も早い。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>挿入順序を保持するマップが必要な場面で、<code>indexmap</code> クレートを導入するか、標準ライブラリだけで済ませるかの判断軸と、外部クレートの依存コストを定量評価する手順を整理する。</p>
+<ul>
+<li>対象：<code>indexmap</code> 2.x 前提。</li>
+<li>前提として、標準ライブラリの 2 つのマップは挿入順の代替にならない。
+<ul>
+<li><code>std::collections::HashMap</code>：イテレーション順が<strong>不定</strong>（ハッシュと内部状態に依存し実行ごとに変わりうる）。</li>
+<li><code>std::collections::BTreeMap</code>：<strong>キーの昇順</strong>（<code>Ord</code> 順）でイテレートする。<code>1, 3, 2</code> の順で挿入しても <code>1, 2, 3</code> で返るため、挿入順は失われる。</li>
+</ul>
+</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>標準ライブラリでの代替パターン</h3>
+<h4>パターン A：<code>Vec&lt;(K, V)&gt;</code> のみ（線形探索）</h4>
+<p>最小構成。小規模なデータで挿入順の走査が主目的なら最有力になる。</p>
+<pre tabindex="0"><code class="language-rust">struct VecMap&lt;K, V&gt; {
+    items: Vec&lt;(K, V)&gt;,
+}
+
+impl&lt;K: PartialEq, V&gt; VecMap&lt;K, V&gt; {
+    fn get(&amp;self, key: &amp;K) -&gt; Option&lt;&amp;V&gt; {
+        // 線形探索: O(n)
+        self.items.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    fn insert(&amp;mut self, key: K, value: V) {
+        // 既存キーは更新、なければ末尾追加で挿入順を保つ: O(n)
+        if let Some(slot) = self.items.iter_mut().find(|(k, _)| *k == key) {
+            slot.1 = value;
+        } else {
+            self.items.push((key, value));
+        }
+    }
+}
+</code></pre>
+<ul>
+<li><strong>計算量</strong>：<code>get</code> / <code>insert</code> とも <code>O(n)</code>。イテレーションは挿入順のまま。</li>
+<li><strong>向く場面</strong>：要素数が小さい（数十〜数百程度）、ルックアップ頻度が低い、順序付き走査が主目的。</li>
+<li><strong>利点</strong>：依存ゼロで実装が自明。小規模データではキャッシュ局所性が高く、<code>HashMap</code> より速いこともある（閾値はベンチマークで確認）。</li>
+</ul>
+<h4>パターン B：<code>Vec&lt;(K, V)&gt;</code> ＋ <code>HashMap&lt;K, usize&gt;</code>（<code>O(1)</code> 参照 ＋ 挿入順保持）</h4>
+<p><code>indexmap</code> 相当を標準ライブラリだけで組む定番構成。</p>
+<pre tabindex="0"><code class="language-rust">use std::collections::HashMap;
+use std::hash::Hash;
+
+struct OrderedMap&lt;K, V&gt; {
+    order: Vec&lt;(K, V)&gt;,       // 挿入順にデータを保持
+    index: HashMap&lt;K, usize&gt;, // key -&gt; order 内の添字
+}
+
+impl&lt;K: Eq + Hash + Clone, V&gt; OrderedMap&lt;K, V&gt; {
+    fn get(&amp;self, key: &amp;K) -&gt; Option&lt;&amp;V&gt; {
+        let &amp;i = self.index.get(key)?; // O(1)
+        Some(&amp;self.order[i].1)
+    }
+
+    fn insert(&amp;mut self, key: K, value: V) {
+        if let Some(&amp;i) = self.index.get(&amp;key) {
+            self.order[i].1 = value; // 既存キーは値だけ更新
+        } else {
+            self.index.insert(key.clone(), self.order.len());
+            self.order.push((key, value)); // 末尾追加で挿入順維持: 償却 O(1)
+        }
+    }
+}
+</code></pre>
+<ul>
+<li>償却 <code>O(1)</code> の参照・挿入と挿入順イテレーションを両立できる。</li>
+<li><strong>キーの二重保持</strong>（<code>index</code> と <code>order</code> の両方に <code>K</code> を持つ）が発生する。<code>indexmap</code> は内部構造で <code>K</code> を 1 回だけ保持してこれを回避している。</li>
+<li><strong>削除が最大の難所</strong>：挿入と参照だけなら数十行で書けるが、削除・順序維持・index 整合を同時に満たそうとすると一気に複雑化する。
+<ul>
+<li><code>Vec::swap_remove(pos)</code>：<code>O(1)</code> で削除できるが、(1) <code>index</code> から削除キーを消す、(2) 末尾から移動してきた要素の <code>index</code> を <code>pos</code> へ張り替える、の 2 手が必須。しかも<strong>挿入順が崩れる</strong>。</li>
+<li><code>Vec::remove(pos)</code>：後続をシフトするため挿入順は保たれるが <code>O(n)</code> になり、<code>pos</code> より後ろの全キーの <code>index</code> を -1 する再構築が要る。</li>
+<li>tombstone（論理削除）：順序と <code>O(1)</code> 削除は保てるが、削除が積もるとメモリと走査コストが膨らみ定期的な compaction が必要になる。</li>
+</ul>
+</li>
+</ul>
+<h3><code>indexmap</code>（2.x）との比較</h3>
+<p><code>indexmap</code> は実質的なデファクトスタンダードであり、<code>serde_json</code> の <code>preserve_order</code> フィーチャも内部で <code>indexmap</code> を使用している（無効時は <code>BTreeMap</code> によるキー順）。主な特徴は次の通り。</p>
+<ul>
+<li><code>O(1)</code> 平均のルックアップと挿入順イテレーションを、キーの二重保持なしで提供。</li>
+<li>削除を 2 系統の API で明示的に分離（2.x では旧 <code>remove</code> は非推奨）：
+<ul>
+<li><code>swap_remove</code>：<code>O(1)</code>、末尾と入れ替えるため<strong>順序が崩れる</strong>。</li>
+<li><code>shift_remove</code>：<code>O(n)</code>、後続をシフトして<strong>挿入順を維持する</strong>。</li>
+</ul>
+</li>
+<li>インデックスアクセス（<code>get_index</code> 等）、スライスビュー、ソート、Entry API などが揃っており、デフォルトハッシャも標準と同じ <code>RandomState</code>（SipHash）。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>選択</th></tr></thead><tbody><tr><td>要素数が小さい・参照が低頻度・主目的が挿入順の走査</td><td><strong><code>Vec&lt;(K, V)&gt;</code> で十分</strong></td></tr><tr><td>削除がない・稀・末尾削除のみ</td><td><strong><code>Vec&lt;(K, V)&gt;</code>（または自前 <code>OrderedMap</code>）で十分</strong></td></tr><tr><td>要素数が大きく<strong>キー参照が高頻度</strong></td><td><code>indexmap</code></td></tr><tr><td><strong>挿入順維持 ＋ 頻繁な削除</strong>が同時に必要</td><td><code>indexmap</code>（自前は index ずれバグのリスクが高い）</td></tr><tr><td>インデックスアクセスやソート等の付加操作を使う</td><td><code>indexmap</code></td></tr></tbody></table></div>
+<h2>指針</h2>
+<h3>採否のショートカット</h3>
+<p>「参照 <code>O(1)</code> が必須」かつ「削除しつつ順序維持が必要」の<strong>両方</strong>を満たすなら <code>indexmap</code> を入れる。どちらか一方だけ（特に要素数が小さい場合）なら標準ライブラリで足りることが多い。</p>
+<h3>依存コストの計測手順</h3>
+<p>クレート追加の是非は感覚ではなく、ベースライン測定 → 追加 → 再測定の差分で判断する。</p>
+<ol>
+<li><strong><code>cargo tree</code></strong>：依存ツリーと推移的依存を確認する。
+<ul>
+<li><code>cargo tree -i indexmap</code>（逆依存）で他クレート経由ですでに導入済みかを確認する。すでに依存グラフに存在する場合、追加の実コストはほぼゼロになる。</li>
+<li><code>cargo tree --duplicate</code> で同一クレートの複数バージョン混在（例：<code>indexmap</code> 1.x と 2.x の同居）を検出する。</li>
+</ul>
+</li>
+<li><strong><code>cargo build --timings</code></strong>：クレート単位のコンパイル時間を HTML で出力し、追加前後の差分を見る。</li>
+<li><strong><code>cargo bloat --release --crates</code></strong>：リリースバイナリへのサイズ寄与をクレート単位で測る（<code>cargo install cargo-bloat</code>）。</li>
+<li><strong><code>cargo-udeps</code></strong>（nightly）：宣言済みだが未使用の依存を検出する。</li>
+</ol>
+<p>なお <code>indexmap</code> 2.x の必須依存は <code>equivalent</code> と <code>hashbrown</code>（標準 <code>HashMap</code> の実装本体）のみで、<code>serde</code> / <code>rayon</code> 等はデフォルト無効のオプショナル依存であるため、2.x のデフォルト構成自体は軽量。</p>
+<h3><code>indexmap</code> 1.x → 2.x のバージョン差異</h3>
+<ul>
+<li>2.0 で MSRV が引き上げられた（2.0.0 時点で Rust 1.63 以降、マイナーアップデートで随時引き上げ）。</li>
+<li><code>remove</code> / <code>remove_entry</code> / <code>take</code> が 2.x で非推奨となり、順序への影響を明示する <code>swap_remove</code> 系・<code>shift_remove</code> 系へ置き換わった。1.x の旧 <code>remove</code> は <code>swap_remove</code> 相当（順序が崩れる）だったため、移行時は意図を確認して使い分ける。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>挿入順の走査だけなら <code>Vec&lt;(K, V)&gt;</code>、<code>O(1)</code> 参照と順序維持削除の両立が必要なら <code>indexmap</code> を選ぶ。</li>
+<li>依存コストの判断はまず <code>cargo tree -i indexmap</code> で既に依存グラフに入っているかを確認し、新規追加になる場合は <code>cargo build --timings</code> と <code>cargo bloat</code> で実測する。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.rs/indexmap/latest/indexmap/">indexmap - Rust Documentation（docs.rs）</a></li>
+<li><a href="https://github.com/indexmap-rs/indexmap/blob/main/RELEASES.md">indexmap RELEASES.md（GitHub）</a></li>
+<li><a href="https://nnethercote.github.io/perf-book/compile-times.html">Compile Times | The Rust Performance Book</a></li>
+<li><a href="https://corrode.dev/blog/tips-for-faster-rust-compile-times/">Tips For Faster Rust Compile Times | corrode Rust Consulting</a></li>
+</ul>
+</main>
+</body>
+</html>

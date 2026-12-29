@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モデルベーステストは簡略化した仕様と実装を操作ごとに照合する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>モデルベーステストは簡略化した仕様と実装を操作ごとに照合する</h1>
+  <figure>
+    <figcaption>同じ予約を二度取り消したら、在庫はいくつ残るか？</figcaption>
+    <div class="map timeline">
+      <div><b>初期在庫 2</b><span>予約 A、B が両方有効なら空き 0</span></div>
+      <div><b>A を取消</b><span>残る予約は B。空きは 2 − 1 で 1</span></div>
+      <div><b>A を再取消</b><span>残る予約はやはり B。空きは 1 のまま</span></div>
+    </div>
+    <p>取消を受け取るたびに在庫を足す実装は最後に 2 を返してしまう。モデルは有効な番号だけを数えるため、消えた A をもう一度減らすことがない。再取消を操作候補から除くと、このずれを試せなくなる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>モデルベーステスト（MBT）は仕様を表すモデルからケースや期待結果を導く。ここではコマンド列を生成して実装と比べる方式を扱う。</li>
+<li>モデルを簡単な規則で書くと、実装と同じ誤りを再現するリスクを下げられる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>予約とキャンセルを繰り返した後に在庫がずれる。実装はイベントを差分集計する。テストでは有効な予約番号の集合だけを持ち、初期在庫 2 から集合の大きさを引けば残数を表せる。</p>
+<h2>仕組み・仕様</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>操作</th><th>モデルの有効予約</th><th>期待する残数</th></tr></thead><tbody><tr><td>A を予約</td><td>A</td><td>1</td></tr><tr><td>B を予約</td><td>A、B</td><td>0</td></tr><tr><td>A を取消</td><td>B</td><td>1</td></tr><tr><td>A を再度取消</td><td>B</td><td>1</td></tr></tbody></table></div>
+<p>fast-check のコマンドで表すなら <code>check</code> がモデル上の実行前提を、<code>run</code> が実際の操作とモデル更新、照合を担当する。<code>fc.commands</code> で列を生成し、同期なら <code>fc.modelRun</code>、非同期なら <code>fc.asyncModelRun</code> を使う。</p>
+<p>最後の行だけ実装が 2 を返せば、取消済みの予約まで加算したと分かる。開始時にモデルと実装をリセットし、操作ごとの残数を比較する。</p>
+<h2>使いどころ・注意点</h2>
+<p><code>check</code> で「有効な予約の取消」だけを許すと、肝心の再取消が走らない。拒否や無変更を検証する操作も明示的に用意する。</p>
+<p>単純な数個の遷移なら手書きの状態遷移表で十分なこともある。長い操作列で失敗したら seed、path、コマンド用の replayPath と失敗列を残す。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/state">状態遷移テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/property">プロパティベーステスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://fast-check.dev/docs/guides/model-based-testing/">fast-check — Model based testing</a></li>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

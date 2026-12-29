@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>決済額を表す record は通貨の単位に合わせて BigDecimal のスケールをそろえる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / core</header>
+  <h1>決済額を表す record は通貨の単位に合わせて BigDecimal のスケールをそろえる</h1>
+  <figure>
+    <figcaption>決済額 10.0 と 10.00 は同じキーになるか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>入力</b><span>数値は同じで小数部は 1 桁と 2 桁</span></div>
+      <div><b>そのまま使う</b><span>equals が false になり別のキーになる</span></div>
+      <div><b>小数 2 桁に統一</b><span>両方が 10.00 になり同じキーになる</span></div>
+    </div>
+    <p>小数 2 桁の通貨で、他の項目も同じとする。検索前に compareTo で一致を確認しても、Map の照合に使う値の桁数は変化しない。10.001 のように桁を落とす場合は、丸めるか入力を断るかを別途決める。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>BigDecimal</code> の <code>compareTo</code> は数値を比較し、<code>equals</code> はスケールも比較する。<code>10.0</code> と <code>10.00</code> は前者で同値、後者で別の値になる。</li>
+<li>確定した決済額には通貨ごとの単位を持たせる。計算途中の単価や税額には必要な精度を残し、丸める時点を決める。</li>
+<li><code>setScale(2, RoundingMode.UNNECESSARY)</code> は、値を変えずに小数点以下 2 桁で表せる金額だけを受け付ける。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>注文 API が返す金額は <code>10.0</code>、決済明細の金額は <code>10.00</code>。どちらも 10 ドルなのに、金額をそのまま record に入れて照合すると不一致になる。</p>
+<p>JDK 21 で次を <code>PriceCheck.java</code> に保存し、<code>java PriceCheck.java</code> で実行する。</p>
+<pre tabindex="0"><code class="language-java">import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.HashSet;
+import java.util.List;
+
+class PriceCheck {
+    record RawPrice(BigDecimal amount) {}
+
+    record Usd(BigDecimal amount) {
+        Usd {
+            amount = amount.setScale(2, RoundingMode.UNNECESSARY);
+        }
+    }
+
+    public static void main(String[] args) {
+        var order = new BigDecimal("10.0");
+        var payment = new BigDecimal("10.00");
+
+        System.out.println(order.compareTo(payment));
+        System.out.println(new RawPrice(order).equals(new RawPrice(payment)));
+        System.out.println(new HashSet&lt;&gt;(List.of(order, payment)).size());
+
+        var prices = List.of(new Usd(order), new Usd(payment));
+        System.out.println(prices.get(0).equals(prices.get(1)));
+        System.out.println(new HashSet&lt;&gt;(prices).size());
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-text">0
+false
+2
+true
+1
+</code></pre>
+<h2>原因</h2>
+<p><code>BigDecimal</code> は整数とスケールの組で数を表す。<code>10.0</code> は整数 100 を 10 で割った値、<code>10.00</code> は整数 1000 を 100 で割った値だ。数値は等しくても、スケールはそれぞれ 1 と 2 になる。</p>
+<p>record が自動生成する <code>equals</code> は参照型の各要素をその型の等価性に従って比較する。<code>RawPrice</code> の比較には <code>BigDecimal.equals</code> が使われる。照合処理の 1 か所を <code>compareTo</code> に直しても、<code>HashSet</code> に 2 件残る理由はここにある。</p>
+<h2>解決</h2>
+<p>同じ通貨の金額が数値として一致するかをその場で判定するなら <code>order.compareTo(payment) == 0</code> でよい。今回のように値の等価性を複数の場所で使う場合は、ドルをセント単位で扱うという決まりを <code>Usd</code> に置く。これで record の <code>equals</code> と <code>hashCode</code> を両方とも自動生成に任せられる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>入力</th><th><code>Usd</code> の生成結果</th><th>理由</th></tr></thead><tbody><tr><td><code>10.0</code></td><td><code>10.00</code></td><td>末尾に 0 を足せる</td></tr><tr><td><code>10.000</code></td><td><code>10.00</code></td><td>末尾の 0 を取り除ける</td></tr><tr><td><code>10.005</code></td><td><code>ArithmeticException</code></td><td>セント単位にするには丸めが必要</td></tr></tbody></table></div>
+<p>請求額をセント単位に確定する処理と、入力された文字列の桁数を検査する処理は分ける。<code>10.000</code> という表記自体を禁止したいなら、入力時に桁数も検査する。税額計算などで丸めが必要なら、どの段階で何桁に丸めるかを計算側で決めてから <code>Usd</code> を作る。</p>
+<h3>通貨の単位と等価性をどこで決めるか</h3>
+<p>Java SE 25 でも <code>BigDecimal.equals</code> はスケールを区別する。次の 3 実装は通貨を考慮する点で共通しているが、桁数や等価性の扱いは異なる（2026 年 12 月 12 日確認）。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>実装</th><th>金額の扱い</th><th>向いている要件</th></tr></thead><tbody><tr><td><a href="https://github.com/JodaOrg/joda-money/blob/39d5bbf91c01dcac8234cc2fb3ac167320df670c/src/main/java/org/joda/money/Money.java#L70-L98">Joda-Money の Money.of</a></td><td>2 引数版は通貨の桁数を超える入力を拒否する。丸め方法を渡せる 3 引数版は指定された方法で桁数をそろえる</td><td>入力桁数の超過と、計算結果の丸めを区別する</td></tr><tr><td><a href="https://github.com/apache/fineract/blob/7b90ff0d09034946e5427ff4f3156261138edf37/fineract-core/src/main/java/org/apache/fineract/organisation/monetary/domain/Money.java#L40-L54">Apache Fineract の Money</a></td><td>生成時に通貨設定の桁数と丸め方法を適用する。整数単位の通貨には指定された倍数に丸める処理もある</td><td>通貨別の運用ルールを金額型に集める</td></tr><tr><td><a href="https://github.com/JavaMoney/jsr354-ri/blob/dd0e4bf3b5ff60ce6c2db384711cd01bbcbd22a3/moneta-core/src/main/java/org/javamoney/moneta/Money.java#L676-L711">Moneta の Money</a></td><td>通貨が一致し、金額の <code>compareTo</code> が 0 なら同じ Money と判定する。<code>hashCode</code> では末尾の 0 を除いた数値を使う</td><td>表現の桁数が異なる金額も同じキーとして扱う</td></tr></tbody></table></div>
+<p>差が出るのは文字列 <code>"10.000"</code> から作ったドル額だ。この記事の <code>Usd</code> は <code>10.00</code> として受け入れる。Joda-Money の <code>Money.of(USD, amount)</code> はスケール 3 の時点で拒否する。要件を決めるときは、端数のある <code>10.005</code> と、余分な 0 だけの <code>10.000</code> を別々にテストするとよい。</p>
+<h2>まとめ</h2>
+<p>この例の <code>Usd</code> はセント単位の確定額に使う。複数の通貨を扱うなら通貨も等価性に含め、計算途中の金額は確定時まで必要な精度を保つ。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html">Java SE 21 API — BigDecimal の数値比較と等価性</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html#setScale(int,java.math.RoundingMode)">Java SE 21 API — BigDecimal.setScale</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html">Java SE 21 API — Record.equals と hashCode</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html">Java SE 25 API — BigDecimal の比較とスケール</a></li>
+<li><a href="https://www.joda.org/joda-money/userguide.html">Joda-Money User Guide — Money と BigMoney</a></li>
+</ul>
+</main>
+</body>
+</html>

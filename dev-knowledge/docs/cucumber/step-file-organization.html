@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ステップ定義は業務領域でまとめ、必要な部分だけ分ける</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>cucumber</header>
+  <h1>ステップ定義は業務領域でまとめ、必要な部分だけ分ける</h1>
+  <figure>
+    <figcaption>「注文番号」を「受付番号」に直すとき何ファイル開くか？</figcaption>
+    <div class="map compare">
+      <div><b>キーワード別</b><span>準備、操作、照合を横断して注文の文を探す</span></div>
+      <div><b>業務別</b><span>注文の定義を開き、一連のステップを確認する</span></div>
+    </div>
+    <p>決済と配送の文に触れずに済むなら、注文を一つの単位にする利点がある。逆に注文の準備だけで大量のデータ作成が必要になったら、その処理を関数に出すだけで登録文の並びは維持できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>最初は注文・決済・配送など、同じ変更で一緒に直すステップを同じファイルに置く。</li>
+<li>準備や検証が独立して増えてきたら、領域の中で必要な部分だけ <code>*.given.ts</code> や <code>*.then.ts</code> に分ける。</li>
+<li>1 ステップが複雑になったときは、文の登録と操作の実装を先に分ける。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>Cucumber.js で注文の再送をテストする。Gherkin で書く <code>.feature</code> は仕様を読む人のための単位で、ステップ定義はその文を実行する関数だ。両者を同じ粒度で分ける必要はない。</p>
+<pre tabindex="0"><code class="language-gherkin"># language: ja
+機能: 注文の再送
+  シナリオ: 送信結果が分からず同じ注文を送り直す
+    前提 購入者が商品を3個注文した
+    もし 同じ受付キーで3個の注文を再送する
+    ならば 最初と同じ注文番号が返る
+    かつ 注文履歴には商品3個の注文が1件だけ残る
+</code></pre>
+<p>この例では「同じ注文」を同じ購入者・受付キー・数量の組とする。前提でキーを作り、操作で再利用し、結果で注文番号と履歴を照合する。この仕様が変わるたびに 3 ファイルを開くなら、まず 1 つにまとめておくと追いやすい。</p>
+<h2>判断軸・比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>分割方法</th><th>向く場面</th><th>注意点</th></tr></thead><tbody><tr><td><code>orders/retry.steps.ts</code></td><td>再送に使う文を一緒に変更する</td><td>キャンセルでも使う「注文済み」の定義を複製しない</td></tr><tr><td><code>orders/order.given.ts</code> など</td><td>注文の前提だけで複数の状態や権限を扱う</td><td>空の When・Then を先回りして作らない</td></tr><tr><td>全体の <code>given.ts</code>・<code>when.ts</code>・<code>then.ts</code></td><td>共通の UI 操作を薄い登録一覧として提供する</td><td>認証・注文・決済の実装まで集めると変更理由が混ざる</td></tr><tr><td>1 ステップ 1 ファイル</td><td>個々の操作に独立した処理・テストがある</td><td>文と関数を結ぶ数行だけを大量に分けると追跡箇所が増える</td></tr></tbody></table></div>
+<h3>再送とキャンセルで前提を共有する例</h3>
+<pre tabindex="0"><code class="language-text">e2e/
+  features/orders/
+    retry.feature
+    cancel.feature
+  steps/orders/
+    order.given.ts    # 両方で使う注文済みの前提
+    retry.steps.ts    # 再送の When と Then
+    cancel.steps.ts   # キャンセルの When と Then
+  clients/orders.ts   # HTTP 送信
+  support/world.ts    # シナリオ内の注文番号・受付キー
+</code></pre>
+<p>同じ文を別の feature から使えるようにするには、両方の実行で共通の定義を読み込む。ファイル移動時に古い定義を残すと <a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/ambiguous-step-matching">別のフォルダでも曖昧一致になる</a>。</p>
+<h2>指針</h2>
+<ul>
+<li>文言の重複を減らしたいときは、同じ業務概念を表す文を 1 か所に登録する。処理だけ同じなら <a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/step-dependencies">通常の関数を共有する</a>。</li>
+<li>履歴の照合だけが複雑になったら、先に <code>assertions/order-history.ts</code> を切り出す。登録ファイルを 3 分割しても照合ロジック自体は短くならない。</li>
+<li>判断に迷う場合は <a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/step-layout-case-studies">公開プロジェクトの分割例</a> で、ファイル名と実装先の両方を比べる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://cucumber.io/docs/gherkin/step-organization/">Cucumber 公式のステップ整理指針</a></li>
+<li><a href="https://cucumber.io/docs/guides/anti-patterns/">Cucumber 公式のアンチパターン</a></li>
+</ul>
+</main>
+</body>
+</html>

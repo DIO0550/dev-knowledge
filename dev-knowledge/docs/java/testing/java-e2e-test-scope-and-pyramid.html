@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java の E2E テストは API レベルの黒箱テストを主役にしブラウザ E2E は少数に絞る</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / testing</header>
+  <h1>Java の E2E テストは API レベルの黒箱テストを主役にしブラウザ E2E は少数に絞る</h1>
+  <figure>
+    <figcaption>注文の割引条件が 20 通りある。どこから試すか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>購入処理</b><span>同じ割引計算を複数の経路から呼ぶ</span></div>
+      <div><b>単体</b><span>境界値を含む 20 通りの金額を検査</span></div>
+      <div><b>HTTP</b><span>入力が保存され、合計を読み返せるか検査</span></div>
+      <div><b>ブラウザ</b><span>ボタン操作で割引後の金額が見えるか検査</span></div>
+    </div>
+    <p>割引率が変わるだけなら、毎回画面を立ち上げる必要は薄い。反対に注文ボタンが押せない障害は、20 通りの金額がすべて正しくても残る。調べたい失敗が現れる入口を選ぼう。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Java / Spring Boot の OSS で「E2E」と呼ばれているものの多くは、ブラウザ操作ではなく「アプリ全体を起動し、本物の DB などを Testcontainers で立てて HTTP で叩く」API レベルの黒箱テストである。</li>
+<li>テストピラミッドの原則（E2E は遅く壊れやすいので最小限、見つけたバグは下の層で再現する）は Fowler・Google・Spring 公式で一致しており、2026 年時点でも変わっていない。</li>
+<li>層の切り方は「ユニット → スライス（<code>@WebMvcTest</code> 等）→ API 黒箱（<code>@SpringBootTest(RANDOM_PORT)</code> ＋ Testcontainers）→ 少数のブラウザ E2E」が主流。サービス間の整合はブラウザ E2E ではなく契約テスト（Spring Cloud Contract / Pact）で担保する。</li>
+<li>大きなプラットフォーム系 OSS は、ビルド済みの Docker イメージを docker compose で丸ごと起動して叩く専用モジュール（<code>*-e2e</code>、<code>black-box-tests</code> など）を持ち、通常のビルドから切り離して CI の別ジョブで回す。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Java 17 以降・Spring Boot 4.x（2026-12 時点の最新は 4.2.0）。3.x 系は OSS サポートが終了している。</li>
+<li>「E2E テスト」という言葉は人によって指す範囲が違う。ブラウザを自動操作するテストだけを指す人もいれば、HTTP API を外から叩くテストも含める人もいる。範囲を決めないまま「E2E を書こう」とすると、遅くて壊れやすいブラウザテストが増えがちになる。</li>
+<li>本記事では用語と層の切り方を整理し、どこに何を書くべきかの指針を示す。API E2E の具体的な書き方、ブラウザ E2E のツール選定、CI での安定化はそれぞれ別記事に分けた。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>用語の整理</h3>
+<p>Fowler の bliki の定義を使うと、テストの「広さ」を次のように区別できる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>用語</th><th>定義</th><th>Spring Boot での対応</th></tr></thead><tbody><tr><td>BroadStackTest（E2E、full-stack test）</td><td>大きなアプリケーションの大部分を動かすテスト</td><td><code>@SpringBootTest(RANDOM_PORT)</code> で全体を起動し、本物の DB 等とつないで HTTP で叩く／ブラウザで操作する</td></tr><tr><td>SubcutaneousTest</td><td>UI のすぐ下から叩くテスト。UI テストより速いが UI 側のロジックは検証できない</td><td>MockMvc や <code>RestTestClient</code> の MockMvc モードでコントローラ以下を叩く</td></tr><tr><td>ComponentTest</td><td>対象を一部に限定し、内部インターフェースとテストダブルで切り離すテスト</td><td><code>@WebMvcTest</code> や <code>@DataJpaTest</code> などのスライステスト</td></tr></tbody></table></div>
+<h3>主要な出典が言っていること</h3>
+<ul>
+<li>Fowler「TestPyramid」（2012）: UI を通した E2E は「壊れやすく、書くのが高く、実行に時間がかかる」。高レベルのテストでバグが見つかったら、まずユニットテストで再現する。</li>
+<li>Ham Vocke「The Practical Test Pyramid」（2018）: サンプルアプリそのものが Spring Boot で、ブラウザ E2E に Selenium、REST の E2E に REST Assured を使っている。E2E は「悪名高いほど flaky」なので、価値の高いユーザージャーニーだけに絞り最小限にする。「テストはピラミッドのできるだけ下に押し下げる」。</li>
+<li>Google Testing Blog「Just Say No to More End-to-End Tests」（2015）: E2E はフィードバックが遅く、flaky で、原因の切り分けがつらい。出発点の目安として unit / integration / E2E を 70 / 20 / 10 にする案を示している。</li>
+<li>Spring Framework 公式（MockMvc と HtmlUnit の章）: E2E の欠点としてデータ準備の手間、遅さ、並列化しにくさ、生成 ID やタイムスタンプの検証の難しさを挙げ、細かい検証は速いテストへ移し「単純なワークフローを確かめる少数の本物の E2E」を残すよう勧めている。</li>
+<li>Thoughtworks Technology Radar: Component testing を Adopt（2024-10）とし、ブラウザ E2E ではなくコンポーネントテストに重心を置くよう勧めている。Playwright は E2E 用の定番として Adopt（2023-09）。</li>
+</ul>
+<h3>OSS の実態（2026-12 時点の HEAD を 17 リポジトリ調査）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>パターン</th><th>例</th><th>中身</th></tr></thead><tbody><tr><td>アプリ内の API 黒箱テスト</td><td>spring-petclinic、start.spring.io、jhipster-sample-app</td><td><code>@SpringBootTest(RANDOM_PORT)</code> ＋ <code>RestTestClient</code> / <code>RestClient</code> ＋ Testcontainers（<code>@ServiceConnection</code>）</td></tr><tr><td>専用 E2E モジュール（API）</td><td>apache/shardingsphere <code>test/e2e</code>、apache/seatunnel <code>seatunnel-e2e</code>、apache/dolphinscheduler <code>dolphinscheduler-api-test</code>、conductor <code>e2e/</code></td><td>ビルド済みイメージを Testcontainers の <code>ComposeContainer</code> / <code>GenericContainer</code> や <code>docker compose up</code> で起動し、HTTP クライアントや SDK で叩く</td></tr><tr><td>専用 E2E モジュール（ブラウザ）</td><td>apache/dolphinscheduler <code>dolphinscheduler-e2e</code>、thingsboard <code>msa/black-box-tests</code>、keycloak <code>tests</code></td><td>Java の Selenium。ブラウザも Testcontainers の <code>BrowserWebDriverContainer</code> で起動する例がある</td></tr><tr><td>フロント側の JS で書くブラウザ E2E</td><td>jhipster-sample-app（Cypress）、camunda と keycloak 管理画面（<code>@playwright/test</code>）、apereo/cas（Puppeteer）</td><td>バックエンドは Java、ブラウザ E2E はフロントエンドと同じリポジトリに TypeScript / JavaScript で置く</td></tr><tr><td>自動 E2E なし</td><td>halo、mall、ruoyi-vue-pro</td><td>スライス／インメモリ DB のテストのみ</td></tr></tbody></table></div>
+<p>読み取れる傾向は次のとおり。</p>
+<ul>
+<li>ブラウザ E2E を持つのは調査対象の約半数で、持っていても API レベルのテストのほうが厚い。</li>
+<li>本物の依存の用意は Testcontainers が大半を占める。システム全体を起動する場合は、プロジェクトの docker compose ファイルをそのまま <code>ComposeContainer</code> に渡す形が多い。</li>
+<li>実行は通常のビルドから切り離している。Maven Failsafe の <code>*IT</code> 命名、別モジュール、デフォルト skip のプロパティ（<code>-DskipIT=false</code> 等）、夜間ジョブなどを使う。</li>
+</ul>
+<h3>サービス間の整合は契約テストで見る</h3>
+<p>マイクロサービス構成で「全サービスを立てて E2E」をやると、デプロイ・環境占有・遅さ・デバッグの難しさが一気に来る。Spring Cloud Contract の公式ドキュメントもこの問題を正面から挙げ、消費者駆動契約（CDC）で生成したスタブ（既定は WireMock）をプロデューサー側で検証する方式を勧めている。Pact JVM も同じ位置づけである。全サービス結合の E2E は、ヘルスチェック程度のスモークテストに留める例が多い（spring-petclinic-microservices は Helm の test フックで curl するだけ）。</p>
+<h2>指針</h2>
+<ol>
+<li>「E2E」はまず API レベルの黒箱テストとして書く。<code>@SpringBootTest(webEnvironment = RANDOM_PORT)</code> でアプリを起動し、DB やメッセージブローカーは Testcontainers で本物を立て、外部 API は WireMock でスタブする。</li>
+<li>ブラウザ E2E は、ログイン → 主要操作 → 結果確認のような価値の高いユーザージャーニー数本に絞る。画面ごとの入力チェックなどは下の層に押し下げる。</li>
+<li>E2E で見つかったバグは、修正前に下の層（ユニット／スライス）で再現テストを書く。E2E を増やして守らない。</li>
+<li>複数サービスの整合は契約テストに任せ、全サービス結合はスモークテストに留める。</li>
+<li>E2E は通常の <code>test</code> とは別のタスク・別モジュールに分け、CI で並列ジョブや夜間ジョブとして回す。</li>
+</ol>
+<h2>まとめ</h2>
+<p>Java の E2E は「アプリ全体＋本物の依存を立てて HTTP で叩く」API 黒箱テストを主役にし、ブラウザ E2E は少数のユーザージャーニーに絞る。これは一次資料の原則と、2026 年時点の主要 OSS の実態の両方に一致する。</p>
+<h2>参考（参照日: 2026-12-08）</h2>
+<ul>
+<li><a href="https://martinfowler.com/bliki/TestPyramid.html">Martin Fowler — TestPyramid</a></li>
+<li><a href="https://martinfowler.com/bliki/BroadStackTest.html">Martin Fowler — BroadStackTest</a></li>
+<li><a href="https://martinfowler.com/bliki/SubcutaneousTest.html">Martin Fowler — SubcutaneousTest</a></li>
+<li><a href="https://martinfowler.com/bliki/ComponentTest.html">Martin Fowler — ComponentTest</a></li>
+<li><a href="https://martinfowler.com/articles/practical-test-pyramid.html">Ham Vocke — The Practical Test Pyramid</a></li>
+<li><a href="https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html">Google Testing Blog — Just Say No to More End-to-End Tests</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/mockmvc/htmlunit/why.html">Spring Framework Reference — MockMvc and HtmlUnit: Why HtmlUnit Integration?</a></li>
+<li><a href="https://docs.spring.io/spring-cloud-contract/reference/getting-started/introducing-spring-cloud-contract.html">Spring Cloud Contract — Introducing Spring Cloud Contract</a></li>
+<li><a href="https://docs.pact.io/implementation_guides/jvm">Pact — JVM implementation guide</a></li>
+<li><a href="https://www.thoughtworks.com/radar/techniques/component-testing">Thoughtworks Technology Radar — Component testing</a></li>
+<li><a href="https://www.thoughtworks.com/en-us/radar/languages-and-frameworks/playwright">Thoughtworks Technology Radar — Playwright</a></li>
+<li><a href="https://endoflife.date/spring-boot">endoflife.date — Spring Boot（サポート期間）</a></li>
+<li>OSS 調査対象（いずれも GitHub）: spring-projects/spring-petclinic、spring-petclinic/spring-petclinic-microservices、spring-io/start.spring.io、jhipster/jhipster-sample-app、apache/dolphinscheduler、apache/shardingsphere、apache/seatunnel、thingsboard/thingsboard、keycloak/keycloak、camunda/camunda、apereo/cas、conductor-oss/conductor、alibaba/nacos、gravitee-io/gravitee-api-management、halo-dev/halo、macrozheng/mall、YunaiV/ruoyi-vue-pro</li>
+</ul>
+</main>
+</body>
+</html>

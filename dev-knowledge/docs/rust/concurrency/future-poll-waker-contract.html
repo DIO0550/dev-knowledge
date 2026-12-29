@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Future::poll の契約 ― Pending を返すときに Waker を登録する暗黙のルール</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / concurrency</header>
+  <h1>Future::poll の契約 ― Pending を返すときに Waker を登録する暗黙のルール</h1>
+  <figure>
+    <figcaption>タイマーの期限が来ても再開しないのはなぜ？</figcaption>
+    <div class="map flow">
+      <div><b>10 時 00 分</b><span>期限を確認し、<code>Waker</code> を保存して <code>Pending</code></span></div>
+      <div><b>10 時 01 分</b><span>タイマーが期限到達を記録して <code>wake</code></span></div>
+      <div><b>次の <code>poll</code></b><span>記録を読み、<code>Ready(())</code> を返す</span></div>
+    </div>
+    <p><code>Pending</code> は次に呼ぶ時刻を伝えない。期限を過ぎたと記録しても、呼び戻しを依頼しなければ休んだままになり得る。期限の確認と登録の間に通知が抜けないよう、両方を同じロックの中で行う。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>Future::poll</code> は <code>Poll::Ready(T)</code> か <code>Poll::Pending</code> を返す1メソッドの契約。</li>
+<li><strong><code>Pending</code> を返すときは、引数 <code>Context</code> から取り出した <code>Waker</code> を I/O ドライバなどに登録する</strong>ことが暗黙の義務。</li>
+<li>Waker が登録されていない <code>Pending</code> は「永久に再開されないタスク」になる ― バグとして気付きづらい。</li>
+<li>ランタイムは <code>Pending</code> を返したタスクを休眠させ、<code>waker.wake()</code> が呼ばれて初めて再 poll する。<strong>ビジーループではない</strong>。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p><code>async</code>/<code>await</code> を使う側ではなく、<code>Future</code> を<strong>手で実装する側</strong>または<strong>ランタイムの挙動を理解したい側</strong>の知識。<code>tokio::time::sleep</code> のようなライブラリ提供の Future を <code>.await</code> するだけなら、この契約を意識せずに済む。ただし、自前で <code>impl Future</code> を書くとき、あるいは「なぜ Pending を返すタスクが CPU を食わないのか」を腹落ちさせたいときに必須。</p>
+<h2>原因 ― poll の契約は実は2つある</h2>
+<p><code>std::future::Future</code> トレイトの定義はシンプルだ。</p>
+<pre tabindex="0"><code class="language-rust">pub trait Future {
+    type Output;
+    fn poll(self: Pin&lt;&amp;mut Self&gt;, cx: &amp;mut Context&lt;'_&gt;) -&gt; Poll&lt;Self::Output&gt;;
+}
+
+pub enum Poll&lt;T&gt; {
+    Ready(T),
+    Pending,
+}
+</code></pre>
+<p>型シグネチャだけ見ると <code>Pending</code> を返せば終わりに思える。しかし<strong>実行モデル上の契約</strong>は型では表現されない。それは以下の通り:</p>
+<ol>
+<li><strong><code>Ready(v)</code> を返したら、二度と poll してはならない</strong>（呼ぶ側の責務）。</li>
+<li><strong><code>Pending</code> を返すときは、再開する準備（= Waker 登録）を済ませてからにする</strong>（実装側の責務）。</li>
+</ol>
+<p>ランタイムは <code>Pending</code> を返したタスクを「キューから外して休眠」させる。再び poll キューに戻すトリガは、登録された <code>Waker</code> の <code>wake()</code> が呼ばれること<strong>だけ</strong>である。だから Waker を登録せずに <code>Pending</code> を返した Future は、永遠に再開されない。</p>
+<pre tabindex="0"><code class="language-rust">// ❌ 壊れた実装: Waker を登録せずに Pending を返す
+impl Future for MyFut {
+    type Output = ();
+    fn poll(self: Pin&lt;&amp;mut Self&gt;, _cx: &amp;mut Context&lt;'_&gt;) -&gt; Poll&lt;()&gt; {
+        if self.is_ready() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending   // ← Waker を保存していない。永久に poll されない
+        }
+    }
+}
+</code></pre>
+<h2>解決 ― 「進められない理由」を保持する側に Waker を渡す</h2>
+<p>正しい実装では、「進められない原因」になっている側（チャネルの受信側、I/O ドライバ、タイマーなど）に Waker のクローンを渡してから <code>Pending</code> を返す。原因が解消されたタイミングで、その側が <code>waker.wake()</code> を呼んでくれる。</p>
+<pre tabindex="0"><code class="language-rust">use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
+
+struct SharedState {
+    completed: bool,
+    waker: Option&lt;Waker&gt;,
+}
+
+struct MyFut {
+    state: Arc&lt;Mutex&lt;SharedState&gt;&gt;,
+}
+
+impl Future for MyFut {
+    type Output = ();
+    fn poll(self: Pin&lt;&amp;mut Self&gt;, cx: &amp;mut Context&lt;'_&gt;) -&gt; Poll&lt;()&gt; {
+        let mut s = self.state.lock().unwrap();
+        if s.completed {
+            Poll::Ready(())
+        } else {
+            // ★ Pending を返す前に、最新の Waker を保存する
+            s.waker = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+}
+
+// 別スレッド／別タスクから呼ばれる「完了通知」側
+fn complete(state: &amp;Arc&lt;Mutex&lt;SharedState&gt;&gt;) {
+    let mut s = state.lock().unwrap();
+    s.completed = true;
+    if let Some(w) = s.waker.take() {
+        w.wake();   // ← これでランタイムがタスクを再 poll する
+    }
+}
+</code></pre>
+<h3>Waker は poll のたびに更新する</h3>
+<p>注意点として、<strong>同じタスクでも <code>Context::waker()</code> から取れる Waker は poll の呼び出しごとに変わり得る</strong>。タスクが別のワーカースレッドへ移動するなどの理由で、古い Waker は無効になることがある。よって <code>Pending</code> を返すたびに <code>waker = Some(cx.waker().clone())</code> で<strong>上書きするのが正しい</strong>。古い Waker を残し続けると、wake が空振りする可能性がある。</p>
+<h2>まとめ</h2>
+<p><code>Pending</code> を返すコードを書くなら、その同じ行までに <code>Waker</code> をどこかに保存していること。これが守られていれば、<code>Pending</code> のタスクは CPU を一切食わずに眠り続け、外部イベントだけで起きる ― これが「協調的マルチタスキング」の根っこの仕組み。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/future/trait.Future.html"><code>std::future::Future</code> ― Rust Standard Library</a></li>
+<li><a href="https://doc.rust-lang.org/std/task/struct.Waker.html"><code>std::task::Waker</code> ― Rust Standard Library</a></li>
+<li><a href="https://rust-lang.github.io/async-book/02_execution/02_future.html">Async Book ― Under the Hood: Executing Futures and Tasks</a></li>
+<li><a href="https://tokio.rs/tokio/tutorial/async">Tokio Tutorial ― Async in depth</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>React の条件レンダリングは switch と if をどう使い分けるか（render 関数方式は避ける）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>React の条件レンダリングは switch と if をどう使い分けるか（render 関数方式は避ける）</h1>
+  <figure>
+    <figcaption>「権限がない」と「読み込み中」が重なったら、どちらを表示するか？</figcaption>
+    <div class="map compare">
+      <div><b>優先順位がある条件</b><span>権限がなければ先に案内を返す。続いて取得中かを <code>if</code> で調べる</span></div>
+      <div><b>種類が 1 つに決まる条件</b><span>取得済みの <code>kind</code> が画像か動画かを <code>switch</code> で選ぶ</span></div>
+    </div>
+    <p>権限と通信状態は別々の値なので、両方に該当する場合の順番に意味がある。一方、1 個の <code>kind</code> は同時に画像と動画にはならない。分岐の置き場所を独立した表示部品にすれば、その部品で使うフックも親から切り離せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>JSX を返す関数を <code>{renderContent()}</code> のように通常の関数として呼ぶ方式は避ける。</strong> コンポーネント化して JSX（<code>&lt;ContentView /&gt;</code>）で使う。</li>
+<li>分岐は「判定対象が何か」で使い分ける：<strong>単一の判別子（<code>kind</code> / <code>type</code> / <code>status</code>）との等価比較なら switch + early return</strong>、<strong>複数条件の組み合わせ・範囲・優先順位のある判定なら if ガード節</strong>。</li>
+<li><code>React.memo</code> はコンポーネント型にしか効かない。render 関数方式は memo 不可・hooks 不可・React Compiler 非対応の三重苦。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<ul>
+<li>variant ごとの UI 出し分けを実装する際、次の 2 案で迷った。
+<ol>
+<li>switch を持つただの関数を定義し、親の JSX 内で <code>{renderContent(content)}</code> と呼ぶ</li>
+<li>コンポーネントとして定義し、内部で if / switch の early return で分岐する</li>
+</ol>
+</li>
+<li>案 1 は <code>React.memo</code> が使えないのではという懸念があった。</li>
+</ul>
+<h2>原因</h2>
+<ul>
+<li><strong>render 関数方式は React から見るとコンポーネントではない。</strong> 関数として呼んだ時点で、その中身は親コンポーネントの JSX にインライン展開された扱いになり、独立したレンダリング単位（reconciliation の参加者）にならない。</li>
+<li>そのため：
+<ul>
+<li><strong><code>React.memo</code> が効かない</strong>（memo は props 比較で再レンダリングをスキップする仕組みなので、コンポーネント型が前提。関数呼び出しは毎回実行される）。</li>
+<li><strong>hooks が使えない</strong>（state が親に紐づき、条件分岐と組み合わさると "Rendered more hooks than during the previous render" の原因になる）。</li>
+<li><strong>React Compiler で壊れる</strong>（Compiler はコンポーネント境界を前提に最適化するため、JSX を返す関数の直接呼び出しは非対応パターンとして知られている）。</li>
+</ul>
+</li>
+<li>react.dev の Rules of React（"React calls Components and Hooks"）でも、コンポーネントを通常の関数として直接呼ばず JSX でのみ使うことが明示されている。React に呼ばせることで、ツリー上の同一性に紐づく state、reconciliation への参加、再レンダリングのスキップ、DevTools での認識が得られる。</li>
+</ul>
+<h2>解決</h2>
+<p><strong>方針：分岐は必ずコンポーネント内の early return として書く。switch / if の選択は判定対象で決める。</strong></p>
+<h3>switch が向くケース：単一の判別子で分岐が決まる</h3>
+<p>discriminated union の <code>kind</code> との等価比較だけで分岐が完結する場合。case ごとに narrowing が効き、default 不要で網羅性チェックに任せられる（variant 追加時にコンパイルエラーで漏れを検出できる）。</p>
+<pre tabindex="0"><code class="language-tsx">type Content =
+  | { kind: "text"; body: string }
+  | { kind: "image"; url: string }
+  | { kind: "video"; url: string; duration: number };
+
+// ✅ コンポーネント化 + switch + early return
+function ContentView({ content }: { content: Content }) {
+  switch (content.kind) {
+    case "text":
+      return &lt;TextView body={content.body} /&gt;;
+    case "image":
+      return &lt;ImageView url={content.url} /&gt;;
+    case "video":
+      return &lt;VideoView url={content.url} duration={content.duration} /&gt;;
+  }
+}
+
+// 親では JSX で使う（memo の適用単位にもなる）
+&lt;ContentView content={content} /&gt;
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// 🔴 避ける：render 関数方式（memo 不可・hooks 不可・Compiler 非対応）
+function renderContent(content: Content) {
+  switch (content.kind) { /* ... */ }
+}
+// 親: {renderContent(content)}
+</code></pre>
+<h3>if ガード節が向くケース：判定が単一の値に還元できない</h3>
+<ul>
+<li>複数変数の組み合わせ（<code>!user</code>、<code>user.isSuspended</code> など）</li>
+<li>範囲・比較（<code>items.length === 0</code>、<code>score &gt;= 80</code>）</li>
+<li><strong>判定順序に意味がある</strong>場合（error と empty が同時に真になりうるが error を優先したい等）。switch の case は概念的に排他・対等だが、if 連鎖は「上から順に評価する」優先順位を構造で表現できる。</li>
+</ul>
+<p>if-else のネストではなく、単一 if のガード節を並べてメインの return を最後に置く形にする。</p>
+<pre tabindex="0"><code class="language-tsx">function UserList({ users, error, isLoading }: Props) {
+  if (isLoading) return &lt;Spinner /&gt;;
+  if (error) return &lt;ErrorView error={error} /&gt;;
+  if (users.length === 0) return &lt;EmptyState /&gt;;
+
+  return (
+    &lt;ul&gt;
+      {users.map((u) =&gt; (
+        &lt;UserRow key={u.id} user={u} /&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+</code></pre>
+<h3>判断基準まとめ</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>選択</th></tr></thead><tbody><tr><td>variant ごとに渡す props が違う・narrowing が必要</td><td>switch + early return</td></tr><tr><td>kind → 均質で不活性な対応表（ロジックなし、翻訳境界）</td><td><code>Record</code> lookup も可</td></tr><tr><td>複数条件の組み合わせ・範囲・優先順位あり</td><td>if ガード節</td></tr></tbody></table></div>
+<ul>
+<li>無理に switch へ寄せると <code>switch (true)</code> や boolean への畳み込み前処理が必要になり可読性が落ちる。そうなったら if のサイン。</li>
+<li>逆に、型設計で状況を discriminated union の <code>status</code> に畳み込めれば（illegal states unrepresentable）、if 連鎖を switch に戻せる。</li>
+<li>各 case の中身が育ったら case ごとに独立コンポーネントへ切り出す。memo の適用単位も自然に手に入る。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>「値が何か」で分けるなら switch、「状況がどうか」で分けるなら if。ただしどちらも<strong>コンポーネント内の early return</strong> として書き、JSX を返す関数の直接呼び出しはしない。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/reference/rules/react-calls-components-and-hooks">React 公式: Rules of React — React calls Components and Hooks</a></li>
+<li><a href="https://www.robinwieruch.de/conditional-rendering-react/">Robin Wieruch: React Conditional Rendering</a></li>
+<li><a href="https://fausto95.substack.com/p/render-functions-and-react-components">Render Functions &amp; React Components — React Compiler で壊れる例</a></li>
+<li><a href="https://dev.to/carlosrafael22/one-practical-difference-between-component-syntax-and-component-in-react-with-usestate-3pjd">Component() 直接呼び出しと useState の実害</a></li>
+<li><a href="https://sebhastian.com/react-switch/">switch と if の使い分け</a></li>
+</ul>
+</main>
+</body>
+</html>

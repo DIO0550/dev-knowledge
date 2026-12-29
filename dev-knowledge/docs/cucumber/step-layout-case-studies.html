@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ステップの分割方針は登録と実装の両方から読み取る</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>cucumber</header>
+  <h1>ステップの分割方針は登録と実装の両方から読み取る</h1>
+  <figure>
+    <figcaption>登録先が 3 ファイルなら、実装も 3 ファイルなのか？</figcaption>
+    <div class="map flow">
+      <div><b>シナリオ</b><span>「注文が確定する」</span></div>
+      <div><b>登録先</b><span>Then の式を見つける</span></div>
+      <div><b>呼び出し先</b><span>履歴を読む関数と照合処理を追う</span></div>
+    </div>
+    <p>例えば照合の文言だけを変えるなら、登録先までで調査を終えられる。合計金額の算出方法まで変えるなら、呼び出し先も変更候補だ。公開事例を比較するときも、どちらを数えたかでファイル数の意味が変わる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>同じ TypeScript と Cucumber.js でも、業務ごとにまとめる例と、業務の中で Given・When・Then を分ける例がある。</li>
+<li>登録ファイルが 3 つでも、操作と検証が数十ファイルに分かれていることがある。登録先から実装先まで追う。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>2026 年 12 月 18 日に公開リポジトリ 18 件の構成を比較した。うち 17 件から選んだ 228 ファイルで登録箇所を集計し、<a href="https://github.com/owncloud/web/blob/b16a34fdf5569d2fd63b1ff3c575c1a4ee569ad3/tests/e2e/specs/file-action/rename.spec.ts#L1-L18">ownCloud Web</a> は通常の Playwright 関数を使う対照例とした。以下では配置の違いが分かりやすい例を取り上げる。製品、SDK、自己テスト、雛形、公開サンプルを含み、採用率を推定できる標本ではない。</p>
+<p>TypeScript の 176 ファイルは構文解析で import の別名を解決し、呼び出し位置を行単位の集計と照合した。G・W・T はそれぞれ Given・When・Then の静的な登録箇所数。動的に増える定義やシナリオの実行回数は含めない。</p>
+<h2>判断軸・比較</h2>
+<h3>Potentiel は業務の中で種別を分ける</h3>
+<p><a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/README.md#L1-L6">フランスの行政サービス Potentiel</a> の <code>packages/specifications/src/</code> には feature が 123 ファイルある。<code>stepDefinitions/</code> 以下の 97 ファイルはすべて名前の種別と中の登録が一致した。フランス語の関数名は Cucumber.js からの import 別名だ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>ファイルの末尾</th><th align="right">ファイル数</th><th align="right">登録箇所数</th></tr></thead><tbody><tr><td><code>.given.ts</code></td><td align="right">26</td><td align="right">108</td></tr><tr><td><code>.when.ts</code></td><td align="right">33</td><td align="right">220</td></tr><tr><td><code>.then.ts</code></td><td align="right">38</td><td align="right">164</td></tr></tbody></table></div>
+<p>39 ディレクトリのうち 3 種類揃うのは 22、2 種類が 12、1 種類が 5。例えば <a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/projet/laur%C3%A9at/actionnaire/demanderChangementActionnaire.feature#L12-L16">株主変更の申請</a> では <a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/projet/laur%C3%A9at/actionnaire/stepDefinitions/actionnaire.given.ts#L11-L20">前提の作成</a>、<a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/projet/laur%C3%A9at/actionnaire/stepDefinitions/actionnaire.when.ts#L162-L190">申請処理</a>、<a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/projet/laur%C3%A9at/actionnaire/stepDefinitions/actionnaire.then.ts#L12-L36">照会結果の検証</a> が別々にある。申請はアプリ内のユースケースを呼ぶ。ファイル名だけでは実 HTTP を通すかは分からない。</p>
+<h3>Bark CMS は対象の近くに複数の種別を置く</h3>
+<p><a href="https://github.com/barkhalla/bark-cms/blob/0b5cd4fb329c5ffc2fe93ded94e6258582e13593/cucumber.mjs#L1-L15">読み込み対象</a> の <code>features/steps/</code> 全 51 ファイルのうち 44 ファイルで複数の種別が同居し、26 ファイルで 3 種類すべてが登録されていた。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>ファイル</th><th align="right">G</th><th align="right">W</th><th align="right">T</th></tr></thead><tbody><tr><td><a href="https://github.com/barkhalla/bark-cms/blob/0b5cd4fb329c5ffc2fe93ded94e6258582e13593/features/steps/given.steps.ts#L21-L54">given.steps.ts</a></td><td align="right">5</td><td align="right">0</td><td align="right">0</td></tr><tr><td><a href="https://github.com/barkhalla/bark-cms/blob/0b5cd4fb329c5ffc2fe93ded94e6258582e13593/features/steps/bucket.steps.ts#L20-L42">bucket.steps.ts</a></td><td align="right">2</td><td align="right">4</td><td align="right">7</td></tr><tr><td><a href="https://github.com/barkhalla/bark-cms/blob/0b5cd4fb329c5ffc2fe93ded94e6258582e13593/features/steps/entries.steps.ts#L8-L60">entries.steps.ts</a></td><td align="right">0</td><td align="right">5</td><td align="right">10</td></tr><tr><td><a href="https://github.com/barkhalla/bark-cms/blob/0b5cd4fb329c5ffc2fe93ded94e6258582e13593/features/steps/cli.steps.ts">cli.steps.ts</a></td><td align="right">9</td><td align="right">7</td><td align="right">25</td></tr></tbody></table></div>
+<p><code>given.steps.ts</code> は設定に関する前提を扱う。ほかにも 30 ファイルに Given がある。保存先の挙動を変更するときは <code>bucket.steps.ts</code> で準備から確認まで追える。</p>
+<h3>登録と実装を別の単位にする例</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>プロジェクト</th><th>登録先</th><th>実装の分け方</th></tr></thead><tbody><tr><td>WebdriverIO の雛形</td><td><a href="https://github.com/webdriverio/cucumber-boilerplate/blob/48d85478b6f43d3142e5e520576d838794a0bf67/src/steps/given.ts#L21-L33">Given</a>・<a href="https://github.com/webdriverio/cucumber-boilerplate/blob/48d85478b6f43d3142e5e520576d838794a0bf67/src/steps/when.ts#L1-L31">When</a>・<a href="https://github.com/webdriverio/cucumber-boilerplate/blob/48d85478b6f43d3142e5e520576d838794a0bf67/src/steps/then.ts#L1-L46">Then</a></td><td><code>src/support/action/</code> に 22 ファイル、<code>check/</code> に 28 ファイル。<a href="https://github.com/webdriverio/cucumber-boilerplate/blob/48d85478b6f43d3142e5e520576d838794a0bf67/src/support/action/clickElement.ts">クリック操作</a> などを別関数で実装</td></tr><tr><td>Gotenberg</td><td><a href="https://github.com/gotenberg/gotenberg/blob/d2fcc88c9be730033dbf9f7318b1fe42a761f805/test/integration/scenario/scenario.go#L112-L140">scenario.go</a> に G 3・W 7・T 50</td><td><a href="https://github.com/gotenberg/gotenberg/blob/d2fcc88c9be730033dbf9f7318b1fe42a761f805/test/integration/scenario/steps_request.go#L17-L55">前提と送信</a> を同じファイルに置き、<a href="https://github.com/gotenberg/gotenberg/blob/d2fcc88c9be730033dbf9f7318b1fe42a761f805/test/integration/scenario/steps_assert.go#L256-L275">応答検証</a> を分離</td></tr><tr><td>Sylius</td><td><a href="https://github.com/Sylius/Sylius/blob/78d961deb6053046e9859a35ff8a84595a3ae169/features/shop/cart/shopping_cart/adding_product_to_cart.feature#L12-L21">カートの仕様</a> に API・UI のタグ</td><td><a href="https://github.com/Sylius/Sylius/blob/78d961deb6053046e9859a35ff8a84595a3ae169/src/Sylius/Behat/Context/Setup/CartContext.php#L98-L110">準備</a> と <a href="https://github.com/Sylius/Sylius/blob/78d961deb6053046e9859a35ff8a84595a3ae169/src/Sylius/Behat/Context/Ui/Shop/CartContext.php#L344-L356">画面</a> と <a href="https://github.com/Sylius/Sylius/blob/78d961deb6053046e9859a35ff8a84595a3ae169/src/Sylius/Behat/Context/Api/Shop/CartContext.php#L446-L466">API</a> の実装を分離</td></tr><tr><td>Datadog TypeScript SDK</td><td><a href="https://github.com/DataDog/datadog-api-client-typescript/blob/056d74ef8197f38ec6b849480f3d61ddbca9aee3/features/step_definitions/request_steps.ts#L34-L104">リクエスト関連</a> に複数種別</td><td><a href="https://github.com/DataDog/datadog-api-client-typescript/blob/056d74ef8197f38ec6b849480f3d61ddbca9aee3/features/support/given.ts#L33-L45">データから Given を登録する処理</a> もある。呼び出し 1 か所から実行時に複数の定義が生まれる</td></tr></tbody></table></div>
+<h2>指針</h2>
+<p><a href="https://github.com/alexanderop/MarkVim/blob/d70095f38115830d731d93840062ce2034e5ab09/tests/STEP_CONSOLIDATION_SUMMARY.md#L8-L29">MarkVim の整理記録</a> は重複解消のために 7 ファイルを 3 つに集約したと説明する。調査したコミットでは <a href="https://github.com/alexanderop/MarkVim/blob/d70095f38115830d731d93840062ce2034e5ab09/cucumber.cjs#L5-L9">読み込み対象</a> は 5 ファイルで、<a href="https://github.com/alexanderop/MarkVim/blob/d70095f38115830d731d93840062ce2034e5ab09/tests/steps/document-persistence.steps.ts#L7-L60">文書の永続化</a> は When と Then が同居している。設計時の意図と現在の配置は両方確認したい。</p>
+<p>規約に落とすときは <a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/step-file-organization">業務単位の分割基準</a> と <a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/step-dependencies">ステップ間の依存方向</a> を分けて考える。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://github.com/cucumber/cucumber-js/blob/0369d75277c58194a269cc632ce7c87478e354ac/features/step_definitions/file_steps.ts#L11-L55">Cucumber.js 本体のファイル操作</a></li>
+<li><a href="https://github.com/cucumber/cucumber-js/blob/0369d75277c58194a269cc632ce7c87478e354ac/features/step_definitions/cli_steps.ts#L44-L84">Cucumber.js 本体の CLI 操作と検証</a></li>
+<li><a href="https://cucumber.io/docs/gherkin/step-organization/">Cucumber 公式のステップ整理指針</a></li>
+</ul>
+</main>
+</body>
+</html>

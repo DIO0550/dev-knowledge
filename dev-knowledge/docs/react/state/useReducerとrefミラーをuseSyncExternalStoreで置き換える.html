@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useReducer + useRef ミラーを useSyncExternalStore で置き換える</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / state</header>
+  <h1>useReducer + useRef ミラーを useSyncExternalStore で置き換える</h1>
+  <figure>
+    <figcaption>保存を待っている間に選択が変わると、どの値を読めるか？</figcaption>
+    <div class="map timeline">
+      <div><b>保存開始</b><span>画面の選択は A。処理開始時の変数にも A が入る</span></div>
+      <div><b>応答待ち</b><span>利用者が B を選択し、ストアが B に更新される</span></div>
+      <div><b>保存完了</b><span>開始時の変数は A のまま。ストアを今読むと B</span></div>
+    </div>
+    <p>「何を保存したか」には開始時の A が必要で、「今もそれを表示中か」には最新の B が必要だ。最新値を得るためだけに別の ref へ毎回コピーすると、どこかで更新を忘れる危険がある。同じストアを画面は購読し、処理側は必要な時点で読めばよい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>async command（<code>await</code> 後）や外部 callback（Tauri listen など）から「今の state」を同期的に読みたい場面では、<code>useReducer</code> の state は closure に閉じて古くなる。</li>
+<li>回避策として <code>latestStateRef.current</code> に手動ミラーし <code>dispatchSync</code> で二重更新するやり方は、真実が 2 箇所に分裂し、規律でしか整合が保てない。</li>
+<li>state の本体を React の外の素の TS オブジェクト（store）として持ち、<code>useSyncExternalStore</code> で購読するだけにすると、ref ミラー・<code>dispatchSync</code>・二重 reducer がすべて不要になる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>async command（Tauri <code>invoke</code> の <code>await</code> 後）や Tauri の <code>listen</code> callback が「今の state」を同期的に読みたい。React の <code>useReducer</code> の state は closure に閉じるので、<code>await</code> を跨ぐと古い値を掴んでしまう。</p>
+<pre tabindex="0"><code class="language-tsx">async function runCommand() {
+  await invoke("do_something");
+  // ここの state は await 前の closure に閉じた古い state
+}
+</code></pre>
+<p>そこで <code>latestStateRef.current</code> に手動でミラーし、<code>dispatchSync</code> で「reducer 更新」と「ref 更新」を二重に走らせて同期を取っていた。</p>
+<pre tabindex="0"><code class="language-tsx">// dispatch と ref ミラーを二重更新する dispatchSync
+function dispatchSync(action: Action) {
+  dispatch(action);
+  latestStateRef.current = reducer(latestStateRef.current, action);
+}
+</code></pre>
+<blockquote>
+<p>補足: 「<code>useReducer</code> は reducer が常に最新 state を第 1 引数で受け取るので古くならない（stale にならない）」とよく言われるが、それは <strong>更新（dispatch）側</strong> の話。ここで困っているのは <strong>読み取り側</strong>で、<code>await</code> を跨いだ後に「今の state を読んで分岐したい」ケース。この読み取りはコンポーネント関数の closure に閉じた <code>state</code> を参照するため古くなる。更新時の stale 問題と読み取り時の stale 問題は別問題である（<a href="https://dev.to/wildboar_developer/understanding-stale-closure-in-react-a-common-pitfall-and-how-to-avoid-it-5dih">stale closure の解説</a>）。</p>
+</blockquote>
+<h2>原因</h2>
+<p>真実が 2 箇所（React の state と <code>latestStateRef</code>）にあり、「全 dispatch は必ず <code>dispatchSync</code> を通す」という規律でしか同期が守られない。</p>
+<ul>
+<li>1 箇所でも生の <code>dispatch</code> を呼んだら、ref が更新されず黙って壊れる。</li>
+<li>reducer が 1 アクションあたり 2 回走る（React 側と ref 側）。</li>
+</ul>
+<p>規律依存の設計は、破ったときに型でもテストでも気づけないのが本質的な弱点。</p>
+<h2>解決</h2>
+<p>state の本体を React の外に素の TypeScript オブジェクト（store）として置き、<code>createProjectStore</code> で <code>getState</code> / <code>dispatch</code> / <code>subscribe</code> を提供する。React 側は <code>useSyncExternalStore</code> で購読するだけにする。</p>
+<pre tabindex="0"><code class="language-tsx">function createProjectStore(initial: ProjectState) {
+  let state = initial;
+  const listeners = new Set&lt;() =&gt; void&gt;();
+
+  return {
+    getState: () =&gt; state,
+    dispatch: (action: Action) =&gt; {
+      state = reducer(state, action); // 真実は 1 箇所
+      listeners.forEach((l) =&gt; l());
+    },
+    subscribe: (l: () =&gt; void) =&gt; {
+      listeners.add(l);
+      return () =&gt; listeners.delete(l);
+    },
+  };
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// React 側は購読するだけ
+const state = useSyncExternalStore(store.subscribe, store.getState);
+</code></pre>
+<ul>
+<li>async command や listen callback は <code>store.getState()</code> を直接呼べば常に最新を得られる（closure に閉じない）。store 内の <code>state</code> 変数を読むだけで、コンポーネント関数の closure を経由しないため。</li>
+<li>真実は store の <code>state</code> 1 箇所だけ。ref ミラー・<code>dispatchSync</code>・二重 reducer がすべて消える。</li>
+<li><code>useSyncExternalStore</code> は React 18 の公式 API で、まさに「React の外にある store を購読する」ための hook。<code>subscribe</code> と <code>getSnapshot</code>（現在値を返す関数）を渡す形で、concurrent 描画中でも全コンポーネントが同一スナップショットを見る（tearing を防ぐ）ことが保証される。</li>
+</ul>
+<h3>getSnapshot は安定したスナップショットを返す</h3>
+<p><code>getSnapshot</code>（ここでは <code>store.getState</code>）は、<strong>store が変わっていなければ毎回同じ参照を返す</strong>必要がある（React は <code>Object.is</code> で比較し、違えば再レンダーする）。reducer は「変更時のみ新しいオブジェクトを返し、無変更なら同じ参照を返す」純関数として書くのが定石なので、この要件は自然に満たせる。逆に <code>dispatch</code> のたびに毎回新しいオブジェクトを無条件生成すると、無変更でも再レンダーが走る点だけ注意する。</p>
+<h2>まとめ</h2>
+<ul>
+<li>「<code>await</code> を跨いで最新 state を読みたい」は React state の closure 特性と本質的に相性が悪い。ref ミラーで対症療法するより、state の在り処を React の外に出すのが構造的な解。</li>
+<li>state の本体を素の store に置き <code>useSyncExternalStore</code> で購読すれば、真実が 1 箇所に集約され、ref ミラー・<code>dispatchSync</code>・二重 reducer がまとめて消える。</li>
+<li>reducer ロジックはそのまま流用でき、store は React 非依存の素の TypeScript になるため、テストも React 抜きで書ける副産物がある。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li>React 公式: <a href="https://react.dev/reference/react/useSyncExternalStore">useSyncExternalStore</a> — 「外部 store を購読する」ための hook。<code>subscribe</code> / <code>getSnapshot</code> の契約、snapshot を immutable に保つ要件、tearing 防止の仕組み。</li>
+<li><a href="https://dev.to/wildboar_developer/understanding-stale-closure-in-react-a-common-pitfall-and-how-to-avoid-it-5dih">Understanding Stale Closure in React</a> — <code>await</code> を跨ぐと closure が古い値を掴む問題と、ref を使う対処。本記事はその ref 対処のさらに先（store 外出し）へ進めたもの。</li>
+<li><a href="https://www.epicreact.dev/use-sync-external-store-demystified-for-practical-react-development-w5ac0">useSyncExternalStore Demystified (Kent C. Dodds / Epic React)</a> — 素の store（<code>getState</code> / <code>subscribe</code>）を自作して購読する実践例。Zustand / Redux など既存の状態管理ライブラリも内部で同型の「React 外 store + 購読」構造を採る。</li>
+</ul>
+</main>
+</body>
+</html>

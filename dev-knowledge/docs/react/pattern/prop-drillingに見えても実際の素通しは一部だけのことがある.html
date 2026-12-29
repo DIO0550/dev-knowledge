@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prop-drilling に見えても実際の素通しは一部だけのことがある</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>prop-drilling に見えても実際の素通しは一部だけのことがある</h1>
+  <figure>
+    <figcaption>ドラッグ関連の 6 項目のうち、列を通り抜けるだけなのはどれか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>ボードから列へ</b><span>状態とイベント処理の計 6 項目を追う</span></div>
+      <div><b>1 個は状態</b><span><code>dragState</code> をボードが管理する</span></div>
+      <div><b>3 個は列で使用</b><span>重なりの判定、タスクと列のドロップ</span></div>
+      <div><b>2 個はカードへ転送</b><span>タスクのドラッグ開始と終了</span></div>
+    </div>
+    <p>列の空白にカードを落とす操作では、列自身がドロップを受けるための処理が要る。一方、カードをつかんだ瞬間の処理は、列のコードでは呼ばれずにカードへ渡る。引数一覧の長さだけで決めず、各処理を実際に呼ぶ要素まで追うと、受け渡しの見直し対象は 2 個に絞れる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「多層に渡っている props = 全部バケツリレー」と早合点しない</li>
+<li>各層で props が <strong>消費されているか / 素通しているか</strong> を実コードで確認する</li>
+<li>Context 化などのリファクタ範囲は「真の素通し props」だけに絞る</li>
+</ul></aside>
+
+<h2>問題</h2>
+<p>Board → Column → TaskCard の DnD 系 6 props が全部バケツリレーに見え、「Context 化で一掃できる」と判断した。多層に渡っている props をまとめて数え、全部が素通しだと決めつけていた。</p>
+<h2>原因</h2>
+<p>実際にコードを読むと、6 props のうち大半は途中の層で消費されていた。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>props</th><th>実態</th></tr></thead><tbody><tr><td><code>dragState</code></td><td>Board が <code>useReducer</code> で所有（素通しではなく起点）</td></tr><tr><td><code>onDragHover</code> / <code>onTaskDrop</code> / <code>onColumnDrop</code></td><td>Column 自身が消費</td></tr><tr><td><code>onTaskDragStart</code> / <code>onTaskDragEnd</code></td><td>Column を素通りして TaskCard へ（真の素通し）</td></tr></tbody></table></div>
+<p>真の素通しは <code>onTaskDragStart</code> / <code>onTaskDragEnd</code> の <strong>2 props のみ</strong>。最初の「6 props 全部素通し」という分析は不正確で、<code>dragState</code> の所有者（＝ state の起点）や、Column が実際に消費している props まで「素通し」に含めて数えていた。</p>
+<p>次の抜粋では 2 つのコールバックの行き先を追える。</p>
+<pre tabindex="0"><code class="language-tsx">type ColumnProps = {
+  onColumnDrop: () =&gt; void;
+  onTaskDragStart: () =&gt; void;
+};
+
+function Column({ onColumnDrop, onTaskDragStart }: ColumnProps) {
+  return (
+    &lt;section onDragOver={event =&gt; event.preventDefault()} onDrop={onColumnDrop}&gt;
+      &lt;TaskCard onTaskDragStart={onTaskDragStart} /&gt;
+    &lt;/section&gt;
+  );
+}
+
+function TaskCard({ onTaskDragStart }: { onTaskDragStart: () =&gt; void }) {
+  return &lt;article draggable onDragStart={onTaskDragStart}&gt;タスク&lt;/article&gt;;
+}
+</code></pre>
+<p>列にドロップすると <code>section</code> で <code>onColumnDrop</code> が呼ばれる。一方、<code>Column</code> は <code>onTaskDragStart</code> を子に渡すだけで、ドラッグ開始イベントに結び付けるのは <code>TaskCard</code> である。</p>
+<h2>解決</h2>
+<p>Provider 分割で整理する方針は維持しつつ、スコープを「真の素通し 2 props + 関連 state（<code>dragState</code>）の Context 化」に修正した。消費されている props まで Context に巻き込むと、責務が曖昧になり、かえって見通しが悪くなる。</p>
+<h3>教訓</h3>
+<ul>
+<li>リファクタリング前に、各層での props 消費実態を正確に分析する
+<ul>
+<li>その層で <strong>読んで使っているか</strong>（消費）</li>
+<li>その層は素通しさせて <strong>子で使っているか</strong>（真の素通し）</li>
+<li>その層が <strong>所有している state か</strong>（起点。素通しではない）</li>
+</ul>
+</li>
+<li>「props が多い」「多層に渡る」だけを根拠に Context 化の範囲を決めない。素通しの実数を数えてから範囲を確定する。</li>
+</ul>
+<h2>補足</h2>
+<ul>
+<li>素通し props が本当に少数（2 個程度）なら、Context 化せず素直に props で渡すほうが単純なこともある。範囲を正しく測ってはじめて「Context 化する / しない」の判断ができる。</li>
+</ul>
+</main>
+</body>
+</html>

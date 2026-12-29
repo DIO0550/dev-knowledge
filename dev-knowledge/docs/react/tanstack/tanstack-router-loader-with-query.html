@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TanStack Router の loader は TanStack Query のキャッシュを温める役に徹させる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>TanStack Router の loader は TanStack Query のキャッシュを温める役に徹させる</h1>
+  <figure>
+    <figcaption>リンクに触れた時点で取得したデータを、遷移後にどう使い回すか？</figcaption>
+    <div class="map flow">
+      <div><b>遷移の予測</b><span>商品 42 のリンクを指し、事前読み込みが始まる</span></div>
+      <div><b>ルートの loader</b><span>共有する QueryClient に商品 42 のデータを用意する</span></div>
+      <div><b>詳細画面</b><span>同じクライアントと同じキーで <code>useSuspenseQuery</code> が読む</span></div>
+    </div>
+    <p>例えば鮮度を 1 分に設定し、取得完了の 2 秒後に詳細画面を開く。キャッシュが新しければ、loader が再び呼ばれても通信を繰り返す必要はない。キーを片方は数値の 42、もう片方は文字列の「42」にしてしまうと、別のデータとして扱われる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>createRootRouteWithContext&lt;{ queryClient: QueryClient }&gt;()</code> で router context に <code>queryClient</code> を渡し、loader では Query のキャッシュを埋めるだけにする。描画側は <code>useSuspenseQuery</code> で同じ <code>queryOptions</code> を読む。</li>
+<li>loader で使う API は <code>ensureQueryData</code>（await してブロック）と <code>prefetchQuery</code>（await せず先行取得）。ただし TanStack Query 5.102.0 以降はどちらも deprecated で、<code>queryClient.query(options)</code> に寄せるのが今の推奨（<code>ensureQueryData</code> 相当は <code>staleTime: 'static'</code> を付ける）。</li>
+<li>キャッシュの主役は Query に一本化する。Router 側は <code>defaultPreloadStaleTime: 0</code> にして、preload / 遷移のたびに loader を呼ばせ、鮮度判断は Query の <code>staleTime</code> に任せる。</li>
+<li>search params を loader で使うときは <code>loaderDeps</code> で必要な値だけ取り出す。Router のキャッシュキーになるので、search 全体を返すと無関係な変更でも再実行される。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象: TanStack Router（React）v1（<code>@tanstack/react-router</code> 1.170.x）、TanStack Query v5（<code>@tanstack/react-query</code> 5.108.x）。確認日 2026-11。</li>
+<li><code>queryClient.query()</code> の追加と <code>fetchQuery</code> / <code>prefetchQuery</code> / <code>ensureQueryData</code> の deprecated 化は <code>@tanstack/query-core</code> 5.102.0 のソース（JSDoc の <code>@deprecated</code>）で確認した。5.101.0 には <code>query()</code> は無い。</li>
+<li>SPA 構成を前提にする。SSR（TanStack Start 等）の dehydrate / hydrate は <code>@tanstack/react-router-ssr-query</code> の範囲なので扱わない。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>router context に queryClient を渡す</h3>
+<p>ルートルートで context の型を宣言し、<code>createRouter</code> で値を渡す。<code>createRootRouteWithContext</code> は factory なので二重呼び出しになる。</p>
+<pre tabindex="0"><code class="language-tsx">// src/routes/__root.tsx
+export const Route = createRootRouteWithContext&lt;{ queryClient: QueryClient }&gt;()({
+  component: RootComponent,
+})
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// src/main.tsx
+const queryClient = new QueryClient()
+
+const router = createRouter({
+  routeTree,
+  context: { queryClient },
+  defaultPreload: 'intent',
+  defaultPreloadStaleTime: 0,
+})
+</code></pre>
+<p>これで全ルートの <code>loader</code> / <code>beforeLoad</code> が <code>context.queryClient</code> を型付きで受け取れる。<code>QueryClientProvider</code> は通常どおり <code>RouterProvider</code> の外側に置く。</p>
+<h3>loader でキャッシュを埋め、コンポーネントで読む</h3>
+<p><code>queryOptions</code> を loader とコンポーネントで共有するのが基本形。</p>
+<pre tabindex="0"><code class="language-tsx">const postQueryOptions = (postId: string) =&gt;
+  queryOptions({
+    queryKey: ['posts', postId],
+    queryFn: () =&gt; fetchPost(postId),
+  })
+
+export const Route = createFileRoute('/posts/$postId')({
+  loader: ({ context: { queryClient }, params: { postId } }) =&gt;
+    queryClient.ensureQueryData(postQueryOptions(postId)),
+  component: PostComponent,
+})
+
+function PostComponent() {
+  const { postId } = Route.useParams()
+  const { data: post } = useSuspenseQuery(postQueryOptions(postId))
+  return &lt;h1&gt;{post.title}&lt;/h1&gt;
+}
+</code></pre>
+<ul>
+<li><code>ensureQueryData</code> はキャッシュがあればそれを返し、無ければ取得する。loader が Promise を返すので遷移はデータが揃うまで待つ（必須データ向け）。</li>
+<li><code>prefetchQuery</code> は結果もエラーも捨てる。await せずに呼べば「取得だけ先に始めて遷移はブロックしない」（補助データ向け）。TkDodo は、どちらを選ぶかより「loader で早く始める」ことが重要で、ブロックするかどうかは描画側で <code>useSuspenseQuery</code>（ブロック）/ <code>useQuery</code>（非ブロック）を選び分ければよいとしている。</li>
+<li>コンポーネントで <code>useLoaderData</code> だけを使うと Query のオブザーバーがいないため、invalidate や window focus での再取得が効かず、GC 対象にもなる。描画側は必ず <code>useQuery</code> / <code>useSuspenseQuery</code> で購読する。</li>
+<li><code>useSuspenseQuery</code> は Router の pending / error 境界にそのまま乗るので、<code>defaultPendingComponent</code> / <code>defaultErrorComponent</code> を一度設定すれば各ルートは成功時だけ書けばよい。</li>
+</ul>
+<h3>Query 5.102.0 以降の書き方</h3>
+<p>現行の公式 External Data Loading ガイドは <code>queryClient.query</code> を使っている。</p>
+<pre tabindex="0"><code class="language-tsx">loader: ({ context: { queryClient } }) =&gt;
+  queryClient.query({ ...postsQueryOptions, staleTime: 'static' }),
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>旧 API</th><th>置き換え</th></tr></thead><tbody><tr><td><code>fetchQuery(options)</code></td><td><code>query(options)</code></td></tr><tr><td><code>ensureQueryData(options)</code></td><td><code>query({ ...options, staleTime: 'static' })</code></td></tr><tr><td><code>prefetchQuery(options)</code></td><td><code>query(options).catch(noop)</code></td></tr></tbody></table></div>
+<p><code>staleTime: 'static'</code> は「キャッシュがあれば鮮度に関係なくそれを使う」指定で、<code>ensureQueryData</code> の挙動に相当する。旧 API は次のメジャーで削除予定とされている。</p>
+<h3>loaderDeps</h3>
+<p>loader で search params を直接読むと、Router のキャッシュキーにその値が入らず、page 2 の preload 結果が page 1 の URL に紐づくといった不整合が起きる。使う値だけを <code>loaderDeps</code> で宣言する。</p>
+<pre tabindex="0"><code class="language-tsx">export const Route = createFileRoute('/posts')({
+  validateSearch: postsSearchSchema,
+  loaderDeps: ({ search: { offset, limit } }) =&gt; ({ offset, limit }),
+  loader: ({ context: { queryClient }, deps }) =&gt;
+    queryClient.ensureQueryData(postsQueryOptions(deps)),
+})
+</code></pre>
+<p><code>loaderDeps: ({ search }) =&gt; search</code> のように全体を返すと、無関係な param の変更でも loader が再実行される。Query 側の <code>queryKey</code> にも同じ値を入れておく。</p>
+<h2>使いどころ・注意点</h2>
+<h3>Router のキャッシュと Query のキャッシュの役割分担</h3>
+<p>Router 自体も loader の結果を「パス名 + <code>loaderDeps</code>」をキーに stale-while-revalidate でキャッシュする。既定値は次のとおり。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>オプション</th><th>既定値</th><th>意味</th></tr></thead><tbody><tr><td><code>staleTime</code></td><td>0</td><td>遷移で得たデータは即 stale、再訪時に裏で loader 再実行</td></tr><tr><td><code>preloadStaleTime</code></td><td>30 秒</td><td>preload したデータはこの間 fresh 扱いで loader を呼ばない</td></tr><tr><td><code>gcTime</code> / <code>preloadGcTime</code></td><td>5 分</td><td>未使用データの保持期間</td></tr></tbody></table></div>
+<p>Router のキャッシュはルート単位で、複数ルートが同じデータを使っても共有されない。Query のキャッシュは <code>queryKey</code> 単位のグローバルなので、共有・invalidate・mutation 後の更新は Query に任せる方が素直になる。TkDodo も「キャッシュを制御するのは片方だけにすべき」としている。</p>
+<h3>defaultPreloadStaleTime: 0 を推奨する理由</h3>
+<p>Router の既定値で非ゼロなのは <code>preloadStaleTime</code> の 30 秒だけである。これが残っていると、hover で preload した直後の 30 秒間は Router が loader を呼ばないため、Query 側で invalidate されていても loader 経由の再取得が走らない。<code>defaultPreloadStaleTime: 0</code> にすると preload / 遷移のたびに loader が呼ばれ、実際に fetch するかどうかは Query の <code>staleTime</code> が決める。loader が毎回呼ばれても、Query のキャッシュが fresh なら通信は発生しない。</p>
+<h3>その他</h3>
+<ul>
+<li>エラー時に再試行させるなら、<code>errorComponent</code> で <code>useQueryErrorResetBoundary().reset()</code> を effect で呼び、ボタンで <code>router.invalidate()</code> を実行する（公式 example の形）。</li>
+<li>型チェックを軽くしたいときは、loader で値を返さずにブロック内で取得だけ行うと loader データ型の推論を省ける（公式 Type Safety ガイド）。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/guide/external-data-loading">External Data Loading | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/guide/data-loading">Data Loading | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/guide/preloading">Preloading | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/integrations/query">TanStack Query Integration | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/query/v5/docs/framework/react/reference/classes/QueryClient">QueryClient | TanStack Query Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/important-defaults">Important Defaults | TanStack Query Docs</a></li>
+<li><a href="https://github.com/TanStack/query/pull/9835">QueryClient に query / infiniteQuery を追加する PR（TanStack/query#9835）</a></li>
+<li><a href="https://tkdodo.eu/tan-stack-router-and-query">TanStack Router and Query | TkDodo's blog</a></li>
+<li><a href="https://github.com/TanStack/router/tree/main/examples/react/basic-react-query-file-based">basic-react-query-file-based example | TanStack Router（GitHub）</a></li>
+</ul>
+</main>
+</body>
+</html>

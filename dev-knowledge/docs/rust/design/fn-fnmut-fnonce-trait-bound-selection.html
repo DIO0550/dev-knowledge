@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust のクロージャトレイト Fn / FnMut / FnOnce の使い分け</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust のクロージャトレイト Fn / FnMut / FnOnce の使い分け</h1>
+  <figure>
+    <figcaption><code>move</code> で文字列を渡すと呼び出しは一度きり？</figcaption>
+    <div class="map compare">
+      <div><b><code>Fn</code> も実装</b><span><code>s.len()</code> で長さを読む</span></div>
+      <div><b><code>FnMut</code> まで実装</b><span><code>s.push('!')</code> で末尾に追加する</span></div>
+      <div><b><code>FnOnce</code> のみ</b><span><code>s</code> を戻り値として渡す</span></div>
+    </div>
+    <p>どの例も最初に文字列をクロージャの中へ移す。元が「Hi」なら、二度呼んで長さを調べても 2 のままで、追加する処理なら「Hi!!」になる。文字列自体を返す場合だけ、二度目に渡す文字列が残っていない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>3 つのトレイトの違いは <strong>レシーバの取り方だけ</strong>。<code>FnOnce</code> は <code>self</code>、<code>FnMut</code> は <code>&amp;mut self</code>、<code>Fn</code> は <code>&amp;self</code>。</li>
+<li>継承関係は <code>Fn ⊂ FnMut ⊂ FnOnce</code>。<strong>制約がゆるいのは <code>FnOnce</code></strong> なので、受け取る側は「呼び出しに必要な最小の境界」を選ぶ。</li>
+<li>どのトレイトが自動実装されるかは <strong>キャプチャした値をどう使うか</strong> で決まる。<code>move</code> を付けたかどうかでは決まらない。</li>
+<li>大文字 <code>Fn</code>（トレイト）と小文字 <code>fn</code>（関数ポインタ型）は別物。関数ポインタは 3 トレイトすべてを実装する。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>クロージャを引数に取る関数を書くとき、<code>F: Fn()</code> / <code>F: FnMut()</code> / <code>F: FnOnce()</code> のどれをトレイト境界に選ぶべきかの判断基準を整理する。あわせて、混同しやすい関数ポインタ型 <code>fn</code> との違い、<code>Box&lt;dyn FnOnce()&gt;</code> の扱いも扱う。</p>
+<p>対象バージョン: Rust 1.0 以降（<code>Box&lt;dyn FnOnce()&gt;</code> の呼び出しのみ 1.35 以降）。</p>
+<h2>原因</h2>
+<h3>トレイト定義はレシーバだけが違う</h3>
+<pre tabindex="0"><code class="language-rust">// self を消費する（by-value receiver）
+pub trait FnOnce&lt;Args&gt; {
+    type Output;
+    extern "rust-call" fn call_once(self, args: Args) -&gt; Self::Output;
+}
+
+// &amp;mut self
+pub trait FnMut&lt;Args&gt;: FnOnce&lt;Args&gt; {
+    extern "rust-call" fn call_mut(&amp;mut self, args: Args) -&gt; Self::Output;
+}
+
+// &amp;self
+pub trait Fn&lt;Args&gt;: FnMut&lt;Args&gt; {
+    extern "rust-call" fn call(&amp;self, args: Args) -&gt; Self::Output;
+}
+</code></pre>
+<p><code>call_once</code> は <code>self</code> を値で取るため、呼んだ時点でクロージャ自体がムーブされる。これが「1 回しか呼べない」の正体であり、トレイト側に特別な回数制限の仕組みがあるわけではない。</p>
+<h3>継承関係が「渡せる範囲」を決める</h3>
+<pre tabindex="0"><code class="language-text">Fn  ⊂  FnMut  ⊂  FnOnce
+できることが多い       制約がゆるい（渡せるものが多い）
+</code></pre>
+<p><code>FnMut</code> は <code>FnOnce</code> のサブトレイト、<code>Fn</code> は <code>FnMut</code> のサブトレイト。したがって <code>FnOnce</code> を期待する場所には <code>Fn</code> / <code>FnMut</code> のインスタンスをそのまま渡せる。逆は不可。</p>
+<p>受け取る側が厳しい境界（<code>Fn</code>）を書くと、呼び出し側が渡せるクロージャが減る。<strong>API 設計としては「実際に必要な最小の能力」を境界にするのが正しい</strong>。</p>
+<h3>どれが自動実装されるかはキャプチャの使い方で決まる</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>クロージャの挙動</th><th>実装されるトレイト</th></tr></thead><tbody><tr><td>何もキャプチャしない / 不変借用のみ</td><td><code>Fn</code> + <code>FnMut</code> + <code>FnOnce</code></td></tr><tr><td>キャプチャを可変借用する</td><td><code>FnMut</code> + <code>FnOnce</code></td></tr><tr><td>キャプチャを消費（ムーブ / drop）する</td><td><code>FnOnce</code> のみ</td></tr></tbody></table></div>
+<p>よくある誤解として「<code>move</code> を付けると <code>FnOnce</code> になる」があるが、これは誤り。<code>move</code> は <strong>キャプチャの取り込み方</strong>（借用かムーブか）を変えるだけで、実装されるトレイトを決めるのは <strong>取り込んだ値を本体でどう使うか</strong>。</p>
+<h2>解決</h2>
+<h3>基本の 3 パターン</h3>
+<pre tabindex="0"><code class="language-rust">// (1) Fn: 不変借用のみ → Fn / FnMut / FnOnce すべて実装
+let s = String::from("hello");
+let print = || println!("{s}");
+print();
+print(); // OK
+
+// (2) FnMut: 可変借用 → FnMut / FnOnce を実装（Fn は実装しない）
+let mut v = Vec::new();
+let mut push = |x: i32| v.push(x);
+push(1);
+push(2); // OK
+
+// (3) FnOnce: 所有権を消費 → FnOnce のみ
+let owned = String::from("bye");
+let consume = move || drop(owned);
+consume();
+// consume(); // ERROR: use of moved value: `consume`
+</code></pre>
+<h3><code>move</code> だけでは FnOnce にならない例</h3>
+<pre tabindex="0"><code class="language-rust">let n = 42_i32;
+
+// Copy 型を move キャプチャして「読むだけ」→ これは Fn
+let f = move || println!("{n}");
+f();
+f(); // OK（move を付けても Fn のまま）
+</code></pre>
+<h3>境界の選び方</h3>
+<pre tabindex="0"><code class="language-rust">// 1 回だけ呼ぶ → FnOnce
+fn run_once&lt;F: FnOnce()&gt;(f: F) { f(); }
+
+// 繰り返し呼ぶ + 状態変更を許す → FnMut
+fn run_twice&lt;F: FnMut()&gt;(mut f: F) { f(); f(); }
+
+// 繰り返し呼ぶ + 状態変更なし（並行呼び出しなど） → Fn
+fn run_parallel&lt;F: Fn() + Sync&gt;(f: &amp;F) { /* ... */ }
+</code></pre>
+<p><code>run_once</code> は最もゆるいので、<code>Fn</code> なクロージャも <code>FnMut</code> なクロージャも渡せる。逆に <code>run_parallel</code> に可変キャプチャのクロージャは渡せない。</p>
+<h3>標準ライブラリでの実例</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>API</th><th>境界</th><th>理由</th></tr></thead><tbody><tr><td><code>Option::map</code></td><td><code>FnOnce(T) -&gt; U</code></td><td>中身は最大 1 つなので 1 回で足りる</td></tr><tr><td><code>Iterator::map</code></td><td><code>FnMut(T) -&gt; U</code></td><td>要素ごとに呼ぶ / 状態保持を許したい</td></tr><tr><td><code>Iterator::filter</code></td><td><code>FnMut(&amp;T) -&gt; bool</code></td><td>同上</td></tr><tr><td><code>Vec::retain</code></td><td><code>FnMut(&amp;T) -&gt; bool</code></td><td>同上</td></tr><tr><td><code>slice::sort_by</code></td><td><code>FnMut(&amp;T, &amp;T) -&gt; Ordering</code></td><td>比較を何度も呼ぶ</td></tr><tr><td><code>thread::spawn</code></td><td><code>FnOnce() + Send + 'static</code></td><td>スレッドで 1 回だけ実行</td></tr></tbody></table></div>
+<p>「1 個しかないものに適用する API は <code>FnOnce</code>」「複数回適用する API は <code>FnMut</code>」という対応が std 全体で一貫している。<code>Fn</code> が境界に選ばれるのは並行呼び出しが絡む場面が中心。</p>
+<h3>混同しやすい: 大文字 <code>Fn</code> と小文字 <code>fn</code></h3>
+<pre tabindex="0"><code class="language-rust">fn add_one(x: i32) -&gt; i32 { x + 1 }
+
+let fp: fn(i32) -&gt; i32 = add_one; // 関数ポインタ「型」（Sized, Copy）
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th><code>fn</code> 型（小文字）</th><th><code>Fn</code> トレイト（大文字）</th></tr></thead><tbody><tr><td>正体</td><td>具体的な型（関数のアドレス）</td><td>トレイト（境界として使う）</td></tr><tr><td>環境キャプチャ</td><td>できない</td><td>できる</td></tr><tr><td>FFI</td><td><code>extern "C" fn</code> で使える</td><td>使えない</td></tr><tr><td>関係</td><td><code>fn</code> 型は <code>Fn</code> / <code>FnMut</code> / <code>FnOnce</code> を <strong>すべて実装</strong></td><td>—</td></tr></tbody></table></div>
+<p>キャプチャを持たないクロージャは <code>fn</code> ポインタへ強制変換できる。</p>
+<pre tabindex="0"><code class="language-rust">let f: fn(i32) -&gt; i32 = |x| x + 1; // OK（キャプチャなしなので coercion される）
+
+let n = 1;
+// let g: fn(i32) -&gt; i32 = |x| x + n; // ERROR: キャプチャがあるので不可
+</code></pre>
+<h3>trait object にするとき</h3>
+<pre tabindex="0"><code class="language-rust">// 静的ディスパッチ（ジェネリクス / impl Trait）
+fn call_twice(mut f: impl FnMut()) { f(); f(); }
+
+// 動的ディスパッチ（複数種類をまとめて持つとき）
+let handlers: Vec&lt;Box&lt;dyn Fn(i32)&gt;&gt; = vec![
+    Box::new(|x| println!("a {x}")),
+    Box::new(|x| println!("b {x}")),
+];
+
+// Box&lt;dyn FnOnce()&gt; は Rust 1.35 以降そのまま呼べる
+let once: Box&lt;dyn FnOnce()&gt; = Box::new(|| println!("once"));
+once();
+</code></pre>
+<p><code>FnOnce::call_once</code> が <code>self</code> を値で取る都合で、1.35 以前は <code>Box&lt;dyn FnOnce()&gt;</code> を呼び出せず <code>FnBox</code> という回避策が必要だった。現在は不要。</p>
+<p>なお <code>Fn(usize, bool) -&gt; usize</code> という括弧記法はこの 3 トレイト専用の糖衣構文。生の <code>Fn&lt;(usize, bool)&gt;</code> 記法や自作型への手動 <code>impl Fn</code> は nightly 限定の実験的 API（<code>fn_traits</code>, issue #29625）である。</p>
+<h2>まとめ</h2>
+<p>呼び出し側の自由度を最大化するため、<strong>受け取る側は必要最小の境界（<code>FnOnce</code> 寄り）を選ぶ</strong>。実装されるトレイトはキャプチャの使い方が決め、<code>move</code> の有無では決まらない。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/ops/trait.FnOnce.html"><code>std::ops::FnOnce</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/ops/trait.FnMut.html"><code>std::ops::FnMut</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/ops/trait.Fn.html"><code>std::ops::Fn</code></a></li>
+<li><a href="https://doc.rust-lang.org/book/ch13-01-closures.html">The Rust Programming Language 第 13 章: 関数型言語の機能</a></li>
+<li><a href="https://doc.rust-lang.org/nomicon/hrtb.html">The Rustonomicon: Higher-Rank Trait Bounds</a></li>
+<li><a href="https://github.com/rust-lang/rust/issues/29625">Tracking issue: <code>fn_traits</code> (#29625)</a></li>
+</ul>
+</main>
+</body>
+</html>

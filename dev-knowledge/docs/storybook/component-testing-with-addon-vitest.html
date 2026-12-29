@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storybook のコンポーネントテストは addon-vitest が標準で test-runner は 11 で廃止された</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>storybook</header>
+  <h1>Storybook のコンポーネントテストは addon-vitest が標準で test-runner は 11 で廃止された</h1>
+  <figure>
+    <figcaption>送信ボタンを押せたら、フォームの保存まで成功した？</figcaption>
+    <div class="map flow">
+      <div><b>描画</b><span><code>onSubmit</code> に呼び出しを記録する <code>fn()</code> を渡す</span></div>
+      <div><b><code>play</code></b><span>氏名「山田 太郎」を入力して送信を押す</span></div>
+      <div><b>検証</b><span><code>onSubmit</code> に呼び出し履歴があるか調べる</span></div>
+    </div>
+    <p>このテストが通っても、氏名が空で渡された可能性は残る。引数も確認したいならフォームの契約に合わせて期待する値を検証する。送信先は代役なので、サーバーへの保存やボタンの色の変化は別の確認が要る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Storybook 9 で Vitest 連携が <code>@storybook/addon-vitest</code> として正式化され、Story がそのまま Vitest のブラウザモード（Playwright）でテストとして走るようになった。</li>
+<li>Storybook 11（2026-12-01）で Jest ＋ Playwright ベースの <code>@storybook/test-runner</code> はサポート終了・非互換になった。addon-vitest は Vitest 4 以上が必要。</li>
+<li>addon-vitest は Vite ベースのフレームワーク専用。webpack 構成（<code>@storybook/nextjs</code> など）は <code>nextjs-vite</code> などへの移行が前提になる。</li>
+<li>a11y は <code>parameters.a11y.test</code> を <code>'error'</code> にするとテスト失敗として扱われる。VRT（スナップショット）は addon-vitest の範囲外で、公式は Chromatic を案内する。</li>
+<li>実務ブログでは「ロジック・hooks は通常のユニットテスト、UI の振る舞いは Story ＋ play、見た目は VRT、少数の E2E」という併用が多い。「全部 Story で書く」が多数派だという根拠は見つからなかった。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>Storybook 9〜11 のテスト機能（Storybook Test）の仕組みと、test-runner からの移行で気をつける点をまとめる。数値・仕様は 2026-12 時点（Storybook 11.0.2、Vitest 5 系）のもの。</p>
+<h2>仕組み・仕様</h2>
+<h3>変遷</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>バージョン</th><th>変化</th></tr></thead><tbody><tr><td>8.3</td><td><code>@storybook/experimental-addon-test</code> として Vitest 連携が登場</td></tr><tr><td>9.0</td><td><code>@storybook/addon-vitest</code> に改名・正式化。<code>@storybook/test</code> は <code>storybook/test</code> としてコアに統合。テストウィジェット・watch・カバレッジ・a11y をまとめて Storybook Test と呼ぶ</td></tr><tr><td>10.0</td><td>ESM のみ。<code>sb.mock</code> によるモジュールモック、実験的な <code>.test</code> 構文を追加</td></tr><tr><td>10.6</td><td>実験的な Playwright CT 連携（<code>createPlaywrightTest</code>）を削除</td></tr><tr><td>11.0</td><td>test-runner を非サポート化。addon-vitest は Vitest 4 以上必須。<code>storybook/test</code> が <code>@vitest/expect</code> / <code>@vitest/spy</code> 5 系ベースに</td></tr></tbody></table></div>
+<h3>インタラクションテスト</h3>
+<pre tabindex="0"><code class="language-tsx">import { expect, fn } from 'storybook/test';
+
+export const SubmitForm: Story = {
+  args: { onSubmit: fn() },
+  play: async ({ canvas, userEvent, args }) =&gt; {
+    await userEvent.type(canvas.getByRole('textbox', { name: '氏名' }), '山田 太郎');
+    await userEvent.click(canvas.getByRole('button', { name: '送信' }));
+    await expect(args.onSubmit).toHaveBeenCalled();
+  },
+};
+</code></pre>
+<ul>
+<li>play のコンテキストには <code>canvas</code>（Story にスコープされた Testing Library クエリ）、<code>userEvent</code>、<code>args</code>、<code>mount</code>、<code>step</code> が入る。<code>userEvent</code> と <code>expect</code> は必ず <code>await</code> する。</li>
+<li><code>mount</code> を分割代入すると、レンダリング前に日付のモックなどを差し込める。</li>
+</ul>
+<h3>addon-vitest の実行</h3>
+<ul>
+<li><code>npx storybook add @storybook/addon-vitest</code> で導入し、<code>vitest --project=storybook</code> で実行する。Storybook のサーバーを起動しておく必要はない。</li>
+<li>既定では <code>test</code> タグが付いた Story だけが対象になる（全 Story に既定で付いている）。</li>
+<li>test-runner からの移行では、test-runner と <code>addon-coverage</code> を削除し、CI からビルド・serve・待機のステップを消す。test-runner の <code>preVisit</code> / <code>postVisit</code> フックやスナップショットテストには直接の代替がない。</li>
+</ul>
+<h3>a11y・VRT・ポータブルストーリー</h3>
+<ul>
+<li><code>@storybook/addon-a11y</code>（axe-core）の <code>parameters.a11y.test</code> は <code>'off'</code>（自動実行しない）/ <code>'todo'</code>（警告のみ）/ <code>'error'</code>（失敗にする）の 3 値。自動チェックで見つかるのは WCAG 問題の「up to 57%」と公式自身が書いている。</li>
+<li>VRT の公式の道筋は Chromatic（<code>@chromatic-com/storybook</code>）。addon-vitest の移行ガイドは画像スナップショットの代替として <code>storybook-addon-vis</code> を挙げる。Argos も Vitest プラグインを出している。</li>
+<li><code>composeStories</code> によるポータブルストーリーは、Jest や素の Vitest で Story を再利用する用途として残っている。ただし公式は addon-vitest でのテストを推奨している。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<h3>どれくらい主流か</h3>
+<p>npm の週間ダウンロード（2026-11-30〜12-06）は次のとおり。<code>npm create storybook</code> の推奨セットアップがテスト系パッケージを含むため、実利用より多めに出ている点に注意する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>パッケージ</th><th>2026 年同週</th><th>2025 年同週</th></tr></thead><tbody><tr><td><code>@storybook/addon-vitest</code></td><td>11.54M</td><td>0.84M</td></tr><tr><td><code>@storybook/test-runner</code></td><td>2.82M</td><td>1.64M</td></tr><tr><td><code>@storybook/react-vite</code></td><td>30.3M</td><td>-</td></tr><tr><td><code>@storybook/nextjs</code>（webpack）</td><td>2.88M</td><td>-</td></tr></tbody></table></div>
+<ul>
+<li>公式（Storybook ブログ）は「Story はコンポーネントテストを兼ねる」「純粋なロジックにはユニットテスト」という立場である。</li>
+<li>採用例：PKSHA（Storybook 10.1 ＋ Vitest 4 で test-runner から移行し、Jest と Vitest の混在を解消）、レバテック LAB（Testing Trophy で役割分担）、Red Hat（959 Story を MSW 付きで CI 実行）。</li>
+<li>慎重論：サイボウズ（Storybook 7 と test-runner の時代に、遅さと不安定さから結合テストを Jest ＋ Testing Library へ戻し、Storybook は VRT 専用にした。addon-vitest 以前の話である）。「1 Story に play は 1 つなので大規模なテストスイート向きではない」という指摘もある。</li>
+</ul>
+<h3>ハマりどころ</h3>
+<ul>
+<li>Vite 必須。<code>npx storybook automigrate nextjs-to-nextjs-vite</code> などで移行する。<code>nextjs-vite</code> では <code>webpackFinal</code> が使えず Babel もなく、Server Actions は非対応、RSC は実験的である。</li>
+<li>GitHub Actions で「Failed to fetch dynamically imported module」「Cannot connect to the iframe」やハングが起きる既知の不安定さがある（Issue #33347、2026-10 時点で未解決）。<code>optimizeDeps.include</code> への事前登録、<code>--no-file-parallelism</code>、<code>--shard</code>、<code>isolate: false</code> などが回避策として挙がっている。</li>
+<li>ルートの Vitest 設定に置いた <code>setupFiles</code> や <code>environment</code>（jsdom など）が Story 側に干渉することがある。ユニットテスト用の project 側に移す。</li>
+<li>Storybook 11 では Vitest の setup ファイル内で <code>setProjectAnnotations</code> を呼ぶとエラー（<code>SB_ADDON_VITEST_0002</code>）になる。ポータブルストーリーを素の Vitest / Jest で使う場合は従来どおり必要。</li>
+<li>公式ドキュメント内でも最低バージョンの記述が食い違っている（addon ページは Vitest 3.0 以上、v11 の移行ガイドは 4.0 以上）。新しい方（移行ガイド）に合わせる。</li>
+</ul>
+<h2>まとめ</h2>
+<p>Storybook でテストするなら addon-vitest 一択になった。ただし Story だけで全部をテストするのではなく、ロジックはユニットテスト、見た目は VRT と役割を分けるのが実務での多数派である。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://storybook.js.org/blog/storybook-9/">Storybook 9（Storybook blog）</a></li>
+<li><a href="https://storybook.js.org/blog/storybook-11/">Storybook 11（Storybook blog）</a></li>
+<li><a href="https://storybook.js.org/docs/writing-tests/interaction-testing">Interaction testing（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/writing-tests/integrations/vitest-addon">Vitest addon（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/writing-tests/integrations/vitest-addon/migration-guide">Migrating from test-runner（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/writing-tests/accessibility-testing">Accessibility testing（Storybook docs）</a></li>
+<li><a href="https://github.com/storybookjs/storybook/blob/main/MIGRATION.md">MIGRATION.md（storybookjs/storybook）</a></li>
+<li><a href="https://github.com/storybookjs/storybook/pull/37518">Remove test-runner support（PR #37518）</a></li>
+<li><a href="https://github.com/storybookjs/storybook/issues/33347">Vitest addon flaky in CI（Issue #33347）</a></li>
+<li><a href="https://storybook.js.org/blog/component-testing-a-practical-guide-for-frontend-developers/">Component testing: a practical guide（Storybook blog）</a></li>
+<li><a href="https://zenn.dev/pksha/articles/299bd7d53ac9c5">PKSHA の Storybook ＋ Vitest 移行（Zenn）</a></li>
+<li><a href="https://levtech.jp/media/detail_856/">レバテック LAB の記事</a></li>
+<li><a href="https://blog.cybozu.io/entry/2024/08/13/140000">サイボウズのフロントエンドテスト見直し</a></li>
+<li><a href="https://developers.redhat.com/articles/2026/04/29/how-we-turned-storybook-behavioral-verification-engine">How we turned Storybook into a behavioral verification engine（Red Hat Developer）</a></li>
+</ul>
+</main>
+</body>
+</html>

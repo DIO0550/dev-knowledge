@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>サードパーティ action を禁止し、公式 action + CLI のみで CI/CD を組む</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>github-actions</header>
+  <h1>サードパーティ action を禁止し、公式 action + CLI のみで CI/CD を組む</h1>
+  <figure>
+    <figcaption>CI で一つの検査コマンドを実行するには何を信頼するか？</figcaption>
+    <div class="map flow">
+      <div><b>取得</b><span>固定した公式 action でコードを取得</span></div>
+      <div><b>準備</b><span>実行環境とツールのバージョンを選ぶ</span></div>
+      <div><b>検査</b><span>プロジェクトの CLI を直接呼ぶ</span></div>
+    </div>
+    <p>例えば lint のためだけに専用 action を追加すると、その実装も更新の確認対象になる。既存の lint コマンドを呼べば、その分の確認先を減らせる。ただし CLI 自身とその依存先は残るので、どのバージョンが動くかも見直す。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>CI/CD の GitHub Actions で<strong>サードパーティ action はサプライチェーン攻撃の面</strong>（乗っ取られた action がシークレットを盗む・任意コードを実行する等）を持つ。ポリシーとして<strong>公式 (<code>actions/*</code>) のみ許可</strong>にするとリスクを絞れる。</li>
+<li>代替の基本方針: <strong>できることは action ではなく CLI を直接叩く</strong>。ツールのセットアップも公式が CLI インストールを提供しているならそれを使う。</li>
+<li>どうしても必要な準公式 action（例: <code>pnpm/action-setup</code>）は例外扱いにし、<strong>すべての action を commit SHA でピン止め</strong>する（タグは動くので信頼できない）。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<ul>
+<li>CI/CD の GitHub Actions ワークフローでサードパーティ製 action を使用していた。</li>
+<li>セキュリティ・メンテナンス上のポリシーとして「公式 action のみ使用可」にしたい。</li>
+</ul>
+<h2>原因</h2>
+<ul>
+<li>サードパーティ action は<strong>サプライチェーン攻撃のリスク</strong>を持つ。
+<ul>
+<li>action のリポジトリやメンテナのアカウントが乗っ取られると、CI に流し込んだシークレット（トークン等）が漏洩したり、任意コードが実行されたりする。</li>
+<li>タグ参照（<code>@v4</code> など）は可変で、後から中身をすり替えられる。</li>
+</ul>
+</li>
+<li>公式 (<code>actions/*</code>) に限定することで、信頼境界を GitHub 公式が管理する範囲まで狭められる。</li>
+</ul>
+<h2>解決</h2>
+<h3>方針: action を CLI 実行で置き換える</h3>
+<ul>
+<li><strong>rustup は直接 CLI で実行</strong>する（Rust ツールチェーンのセットアップに専用 action を使わない）。</li>
+<li><strong>pnpm は <code>pnpm/action-setup</code> を使用</strong>（準公式扱いの例外）。</li>
+<li>ビルド成果物のやり取りなどは<strong>公式 action</strong> で代替する。
+<ul>
+<li><code>actions/checkout</code></li>
+<li><code>actions/upload-artifact</code> / <code>actions/download-artifact</code></li>
+<li>など <code>actions/*</code> 名前空間のもの。</li>
+</ul>
+</li>
+</ul>
+<h3>すべての action を SHA でピン止めする</h3>
+<p>タグではなく commit SHA で固定し、意図しないバージョン差し替えを防ぐ。</p>
+<pre tabindex="0"><code class="language-yaml"># NG: タグ参照は可変で、中身をすり替えられる
+- uses: actions/checkout@v4
+
+# OK: commit SHA で固定（末尾コメントに人間可読なバージョンを添える）
+- uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+</code></pre>
+<h3>判断の指針</h3>
+<ul>
+<li>「その action でしかできないか？」をまず疑う。CLI で置換できるならその方が信頼境界が狭い。</li>
+<li><strong>CLI 直実行 / 公式 action（<code>actions/*</code>）→ 準公式 action（<code>pnpm/action-setup</code> 等、例外として明示）</strong> の優先順で選ぶ。</li>
+<li>サードパーティ action は原則禁止。やむを得ず使うなら理由を残し、必ず commit SHA でピン止めする。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>CI/CD のサプライチェーンリスクを抑えるには、サードパーティ action を禁止し、CLI 直実行と公式 action（<code>actions/*</code>）を基本とする。</li>
+<li>例外的な準公式 action を含め、すべての <code>uses:</code> を commit SHA でピン止めしてタグ差し替えを防ぐ。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions">Security hardening for GitHub Actions – GitHub Docs</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust の matches! マクロ — match 式への糖衣で bool を返すパターン判定</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / macro</header>
+  <h1>Rust の matches! マクロ — match 式への糖衣で bool を返すパターン判定</h1>
+  <figure>
+    <figcaption><code>Some</code> の中身が正の数かどうかだけを調べたい</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>判定式</b><span><code>matches!(x, Some(n) if n &gt; 0)</code></span></div>
+      <div><b><code>Some(3)</code></b><span>形と条件の両方が合うので <code>true</code></span></div>
+      <div><b><code>Some(0)</code></b><span>形は合うが条件が外れて <code>false</code></span></div>
+      <div><b><code>None</code></b><span>形が合わず、条件を調べずに <code>false</code></span></div>
+    </div>
+    <p>0 と値の欠落を同じ扱いにできるときは、この真偽値だけで判断できる。未入力と範囲外でエラーメッセージを変えるなら、二つの理由が消える前に <code>match</code> で分ける。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>matches!(expr, pattern)</code> は「式がパターンにマッチするか」を <strong><code>bool</code> で返す</strong> std マクロ（Rust 1.42 から prelude 入り、import 不要）。</li>
+<li>実体は match 式への薄い糖衣。マッチしたら <code>true</code>、それ以外（<code>_</code>）は <code>false</code> に展開される。</li>
+<li>パターン構文は match アームと完全に同じ。<code>|</code> による or パターン、範囲パターン、<code>if</code> ガード（パターンで束縛した名前を参照可能）が使える。</li>
+<li>値の取り出しはできない（bool のみ）。値が欲しいなら <code>if let</code> / <code>match</code> を使う。</li>
+<li>テストでの検証には <code>assert_matches!</code> が望ましいとされるが nightly 限定（#82775）のため、stable では <code>assert!(matches!(...))</code> で代用。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li><code>matches!</code> マクロの定義・展開結果・返り値・使いどころの整理。</li>
+<li>前提知識として、マクロ呼び出しの <code>!</code> と <code>macro_rules!</code> の基本（matcher / transcriber、メタ変数、繰り返し）にも触れる。</li>
+<li>環境: Rust 1.42+（stable）。<code>assert_matches!</code> の節のみ nightly。</li>
+</ul>
+<h2>前提: <code>!</code> と macro_rules! の基本</h2>
+<ul>
+<li><code>println!</code> や <code>matches!</code> の <code>!</code> は「関数ではなくマクロ呼び出し」のマーカー。マクロはコンパイル時にコードへ展開される。</li>
+<li>マクロ自体に「戻り値」の概念はなく、<strong>展開された構文がその場に置かれるだけ</strong>。式に展開されるマクロなら、その式の評価結果が実質の返り値になる（<code>vec![1, 2]</code> → <code>Vec</code> を作る式、<code>matches!</code> → <code>bool</code> を返す match 式）。</li>
+<li><code>macro_rules!</code> の各ルールは matcher（マッチする構文）と transcriber（置き換え後の構文）の組。ルールは上から順に試され、最初に成功したものが転写される。</li>
+<li>メタ変数はフラグメント指定子付きで書く（<code>$x:expr</code>、<code>$p:pat_param</code> など）。繰り返しは <code>$(…)</code> + <code>*</code> / <code>+</code> / <code>?</code>（例: <code>$( $i:ident ),*</code> はカンマ区切りの識別子列）。</li>
+</ul>
+<h2>matches! の定義と展開</h2>
+<p>std での定義（matcher 部分）:</p>
+<pre tabindex="0"><code class="language-rust">macro_rules! matches {
+    ($expression:expr, $(|)? $($pattern:pat_param)|+ $(if $guard:expr)? $(,)?) =&gt; { ... };
+}
+</code></pre>
+<p>読み方:</p>
+<ul>
+<li><code>$expression:expr</code> — 判定対象の式。</li>
+<li><code>$(|)?</code> — 先頭の <code>|</code> を任意で許容（match アームで先頭 <code>|</code> が書けるのと同じ）。</li>
+<li><code>$($pattern:pat_param)|+</code> — <code>|</code> 区切りで 1 個以上のパターン。<code>pat_param</code> は top-level の <code>|</code> を含まないパターン（<code>|</code> はマクロ側の区切りとして扱うため）。</li>
+<li><code>$(if $guard:expr)?</code> — 任意の if ガード。</li>
+<li><code>$(,)?</code> — 末尾カンマ許容。</li>
+</ul>
+<p>展開結果のイメージ:</p>
+<pre tabindex="0"><code class="language-rust">match $expression {
+    $( $pattern )|+ $( if $guard )? =&gt; true,
+    _ =&gt; false,
+}
+</code></pre>
+<p>つまり <strong>返り値は常に <code>bool</code></strong>。</p>
+<h2>使用例</h2>
+<pre tabindex="0"><code class="language-rust">// or パターン + 範囲パターン
+let foo = 'f';
+assert!(matches!(foo, 'A'..='Z' | 'a'..='z'));
+
+// if ガード（パターンで束縛した x を参照できる）
+let bar = Some(4);
+assert!(matches!(bar, Some(x) if x &gt; 2));
+
+// enum の is_xxx メソッドの定番実装
+enum Foo&lt;T&gt; { A, B(T) }
+
+impl&lt;T&gt; Foo&lt;T&gt; {
+    fn is_b(&amp;self) -&gt; bool {
+        matches!(self, Foo::B(_))
+    }
+}
+
+// イテレータの filter とも相性が良い
+let evens_or_none: Vec&lt;_&gt; = vec![Some(1), None, Some(2)]
+    .into_iter()
+    .filter(|v| matches!(v, Some(n) if n % 2 == 0) || matches!(v, None))
+    .collect();
+</code></pre>
+<p>できないこと:</p>
+<pre tabindex="0"><code class="language-rust">// NG: matches! は bool を返すだけで、束縛した値を外に出せない
+// let x = matches!(bar, Some(x)); // x は外で使えない
+
+// 値を取り出したいなら if let / let else / match を使う
+if let Some(x) = bar {
+    println!("{x}");
+}
+</code></pre>
+<h2>テストでの使い分け</h2>
+<ul>
+<li>マッチの検証には、失敗時に値の Debug 表現を出力してくれる <code>assert_matches!</code> が一般に望ましいとされる。</li>
+<li>ただし <code>assert_matches!</code> は nightly 限定の実験的 API（tracking issue #82775, <code>#![feature(assert_matches)]</code> が必要）。</li>
+<li>stable では <code>assert!(matches!(value, pattern))</code> で代用する（失敗時に値は表示されない点だけ劣る）。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li><code>matches!</code> は match 式への糖衣で、返り値は常に <code>bool</code>。判定だけなら <code>matches!</code>、値の取り出しは <code>if let</code> / <code>match</code>、と使い分ける。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/macro.matches.html">matches in std - Rust</a></li>
+<li><a href="https://doc.rust-lang.org/std/macro.assert_matches.html">assert_matches in std - Rust</a></li>
+<li><a href="https://doc.rust-lang.org/reference/macros-by-example.html">Macros by example - The Rust Reference</a></li>
+</ul>
+</main>
+</body>
+</html>

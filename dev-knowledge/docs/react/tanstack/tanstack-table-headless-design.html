@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TanStack Table は行モデルと状態だけを返す headless テーブルで描画は利用者が組む</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>TanStack Table は行モデルと状態だけを返す headless テーブルで描画は利用者が組む</h1>
+  <figure>
+    <figcaption>価格順に並べたのに元の配列と同じ順番で表示されるのはなぜか？</figcaption>
+    <div class="map flow">
+      <div><b>元の商品データ</b><span>A は 900 円、B は 500 円、C は 700 円</span></div>
+      <div><b>価格の昇順で計算した行</b><span>B、C、A の順になる</span></div>
+      <div><b>自分で書く JSX</b><span>計算後の行を順に読み、セルを配置する</span></div>
+    </div>
+    <p>元の配列を直接 <code>map</code> すれば、並べ替えを有効にしても表示は A、B、C のままだ。画面側で参照するのは Table が計算した行モデルだ。サーバー側で並べ替える設定なら、今度は取得処理が価格順のデータを用意する必要がある。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>TanStack Table は「列定義 + データ → 行モデル（ソート・フィルタ・ページング済みの行）と状態」を計算するだけで、<code>&lt;table&gt;</code> の markup・CSS・a11y は利用者が書く</li>
+<li>headless の 2 派でいえば B 派（props 返し hook）。<code>useReactTable</code> は table インスタンスを返し、JSX は <code>flexRender</code> を使って利用者が組む</li>
+<li>機能は <code>getSortedRowModel()</code> などの行モデル関数を「足した分だけ」有効になる。状態は内部管理（uncontrolled）でも <code>state</code> + <code>onXxxChange</code> で外出し（controlled）でもよい</li>
+<li>サーバー側で処理するときは <code>manualPagination</code> / <code>manualSorting</code> を立て、処理済みデータと <code>rowCount</code> を渡す。manual フラグは fetch はしない</li>
+<li>2026-08 に v9 が stable になり、npm の <code>latest</code> は v9。<code>useTable</code> + <code>tableFeatures()</code> に変わったが、headless という設計思想は同じ</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象：<code>@tanstack/react-table</code> v8（最終 8.21.3）の API を中心に説明し、v9（確認時点 9.3.1）の差分を後半にまとめる</li>
+<li>確認日：2026-11-25。v8 のコードはまだ多く現役なので v8 で概念を押さえ、新規なら v9 で書く想定</li>
+</ul>
+<p>既存記事「hooks と UI の分離原則 - "headless" の 2 つの実装と英語圏ライブラリの慣行」の分類でいうと、TanStack Table は B 派（props 返し hook）に当たる。A 派（Radix UI のような非装飾コンポーネント）のように <code>&lt;Table.Root&gt;</code> 的な部品は一切提供しない。hook が返すのは「描画に必要な計算結果と操作関数」を持った table インスタンスで、<code>&lt;table&gt;</code> を書くか <code>&lt;div role="grid"&gt;</code> を書くか、仮想スクロールにするかは利用者が決める。</p>
+<h2>仕組み・仕様</h2>
+<h3>全体の流れ</h3>
+<pre tabindex="0"><code class="language-text">data + columns(ColumnDef[])
+        │
+        ▼
+useReactTable({ getCoreRowModel, getSortedRowModel, ... , state })
+        │   行モデルのパイプライン:
+        │   core → filtered → sorted → (grouped/expanded) → paginated
+        ▼
+table インスタンス
+  ├─ table.getHeaderGroups()  → &lt;thead&gt; を組む材料
+  ├─ table.getRowModel().rows → &lt;tbody&gt; を組む材料
+  └─ table.setSorting() / column.toggleSorting() など操作関数
+        │
+        ▼
+利用者の JSX（flexRender でセル定義を描画）
+</code></pre>
+<h3>ColumnDef と columnHelper</h3>
+<p>列は <code>ColumnDef&lt;TData&gt;</code> の配列で定義する。<code>createColumnHelper&lt;TData&gt;()</code> を使うと <code>accessor</code> のキー補完と <code>getValue()</code> の型推論が効く。</p>
+<pre tabindex="0"><code class="language-tsx">import { createColumnHelper } from '@tanstack/react-table';
+
+type Person = { name: string; age: number };
+
+const columnHelper = createColumnHelper&lt;Person&gt;();
+
+// columns はコンポーネント外（またはメモ化）で安定させる
+const columns = [
+  columnHelper.accessor('name', { header: '名前' }),
+  columnHelper.accessor('age', {
+    header: '年齢',
+    cell: (info) =&gt; `${info.getValue()} 歳`, // getValue() は number
+  }),
+  columnHelper.display({ id: 'actions', cell: () =&gt; &lt;button&gt;編集&lt;/button&gt; }),
+];
+</code></pre>
+<ul>
+<li><code>accessor</code>：データの値を持つ列（ソート・フィルタ対象になる）</li>
+<li><code>display</code>：値を持たない列（操作ボタン、チェックボックスなど）</li>
+<li><code>group</code>：ヘッダーをまとめる列</li>
+</ul>
+<p><code>header</code> / <code>cell</code> には文字列・関数・コンポーネントを渡せる。どれが来ても描画できるようにするのが <code>flexRender(def, context)</code> で、関数ならコンテキストを渡して呼び、そうでなければ値をそのまま返す。</p>
+<h3>行モデル関数で機能をオプトインする</h3>
+<p>v8 では、機能ごとの行モデル関数を渡したものだけがパイプラインに入る。</p>
+<pre tabindex="0"><code class="language-tsx">import {
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table';
+
+const table = useReactTable({
+  data,
+  columns,
+  getCoreRowModel: getCoreRowModel(),           // 必須
+  getFilteredRowModel: getFilteredRowModel(),   // クライアントでフィルタ
+  getSortedRowModel: getSortedRowModel(),       // クライアントでソート
+  getPaginationRowModel: getPaginationRowModel(), // クライアントでページング
+});
+</code></pre>
+<p><code>table.getRowModel()</code> はパイプライン最後の結果（この例ならページング後の 1 ページ分）を返す。<code>table.getPrePaginationRowModel()</code> のように途中段の結果も取れる。</p>
+<h3>描画は利用者が書く</h3>
+<pre tabindex="0"><code class="language-tsx">&lt;table&gt;
+  &lt;thead&gt;
+    {table.getHeaderGroups().map((hg) =&gt; (
+      &lt;tr key={hg.id}&gt;
+        {hg.headers.map((header) =&gt; (
+          &lt;th key={header.id} onClick={header.column.getToggleSortingHandler()}&gt;
+            {flexRender(header.column.columnDef.header, header.getContext())}
+            {{ asc: ' ▲', desc: ' ▼' }[header.column.getIsSorted() as string] ?? null}
+          &lt;/th&gt;
+        ))}
+      &lt;/tr&gt;
+    ))}
+  &lt;/thead&gt;
+  &lt;tbody&gt;
+    {table.getRowModel().rows.map((row) =&gt; (
+      &lt;tr key={row.id}&gt;
+        {row.getVisibleCells().map((cell) =&gt; (
+          &lt;td key={cell.id}&gt;{flexRender(cell.column.columnDef.cell, cell.getContext())}&lt;/td&gt;
+        ))}
+      &lt;/tr&gt;
+    ))}
+  &lt;/tbody&gt;
+&lt;/table&gt;
+</code></pre>
+<p>ソートのクリック、ソート方向の表示、ページングボタンなどはすべて table / column の関数（<code>getToggleSortingHandler()</code>, <code>getIsSorted()</code>, <code>nextPage()</code>, <code>getCanNextPage()</code> など）を JSX に配線して作る。</p>
+<h3>状態の管理：uncontrolled と controlled</h3>
+<p>何も指定しなければ sorting / columnFilters / pagination などの状態は table 内部で持つ。初期値だけ変えたいなら <code>initialState</code> を使う。</p>
+<p>外から読み書きしたいとき（URL と同期する、サーバーへ送るなど）は、その状態のスライスだけを <code>state</code> と <code>onXxxChange</code> のペアで外出しする。</p>
+<pre tabindex="0"><code class="language-tsx">const [sorting, setSorting] = useState&lt;SortingState&gt;([]);
+
+const table = useReactTable({
+  data,
+  columns,
+  getCoreRowModel: getCoreRowModel(),
+  getSortedRowModel: getSortedRowModel(),
+  state: { sorting },
+  onSortingChange: setSorting, // 値または updater 関数が渡ってくる。useState の setter をそのまま渡せる
+});
+</code></pre>
+<p><code>state</code> だけ渡して <code>onSortingChange</code> を渡さないと、クリックしても状態が更新されず固まる。必ずペアで渡す。</p>
+<h3>サーバーサイド処理：manualPagination / manualSorting</h3>
+<p>データ件数が大きく、ソート・ページングをサーバーでやる場合は manual フラグを立ててクライアント側の処理をスキップさせる。</p>
+<pre tabindex="0"><code class="language-tsx">const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
+const [sorting, setSorting] = useState&lt;SortingState&gt;([]);
+
+// 状態をクエリキーに含めて取得（TanStack Query の例）
+const { data } = useQuery({
+  queryKey: ['people', pagination, sorting],
+  queryFn: () =&gt; fetchPeople({ pagination, sorting }),
+  placeholderData: keepPreviousData,
+});
+
+const table = useReactTable({
+  data: data?.rows ?? emptyRows, // emptyRows はモジュールスコープの定数
+  columns,
+  rowCount: data?.total,         // 総件数。pageCount を直接渡してもよい
+  getCoreRowModel: getCoreRowModel(),
+  manualPagination: true,
+  manualSorting: true,
+  state: { pagination, sorting },
+  onPaginationChange: setPagination,
+  onSortingChange: setSorting,
+});
+</code></pre>
+<ul>
+<li>manual フラグは「クライアントで処理しない」という意味でしかなく、fetch はしない。状態を controlled にし、その状態でサーバーに問い合わせる配線は利用者が書く</li>
+<li>manual にした段の行モデル関数（<code>getSortedRowModel</code> など）は不要</li>
+<li><code>rowCount</code>（または <code>pageCount</code>）を渡さないと、<code>getCanNextPage()</code> や総ページ数が正しく出ない</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<h3>向いているケース</h3>
+<ul>
+<li>デザインシステムに合わせた独自の見た目のテーブルを作りたい</li>
+<li>ソート・フィルタ・ページング・行選択・列の表示切替などのロジックを自前で書きたくない</li>
+<li>仮想スクロール（TanStack Virtual）と組み合わせて大量行を表示したい</li>
+</ul>
+<p>逆に「すぐ使える見た目のデータグリッドが欲しい」なら、AG Grid や MUI X Data Grid のような描画込みのコンポーネントの方が早い。headless は自由度と引き換えに markup を書く量が増える。</p>
+<h3>ハマりどころ</h3>
+<ul>
+<li><code>data</code> と <code>columns</code> は参照を安定させる。<code>data={res ?? []}</code> のように毎レンダー新しい配列を作ると、行モデルが毎回再計算され、最悪無限レンダーになる</li>
+<li>行のキーは <code>row.id</code>。デフォルトは配列インデックスなので、ソート・ページングで行が入れ替わる場合は <code>getRowId: (row) =&gt; row.id</code> を指定した方が行選択などが安定する</li>
+<li>サーバー取得データを <code>useEffect</code> で別の state にコピーしてから渡さない。Query の結果をそのまま <code>data</code> に渡す</li>
+</ul>
+<h3>v9 での変化（2026-08 stable）</h3>
+<p>v9 は 2026-08-04 に stable としてリリースされ、npm の <code>latest</code> も v9 になっている。主な変化は次のとおり。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>項目</th><th>v8</th><th>v9</th></tr></thead><tbody><tr><td>hook</td><td><code>useReactTable</code></td><td><code>useTable</code>（<code>useReactTable</code> 相当は <code>@tanstack/react-table/legacy</code> の <code>useLegacyTable</code> で一時的に残る、非推奨）</td></tr><tr><td>機能の有効化</td><td><code>get*RowModel()</code> をオプションに渡す</td><td><code>tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel(), ... })</code> で明示登録し、未使用機能は tree-shaking される</td></tr><tr><td>core 行モデル</td><td><code>getCoreRowModel()</code> が必須</td><td>不要</td></tr><tr><td>状態の読み取り</td><td><code>table.getState()</code></td><td><code>table.state</code>（TanStack Store ベース。selector や <code>table.Subscribe</code> で購読範囲を絞れる）</td></tr><tr><td>全体の変更通知</td><td><code>onStateChange</code></td><td>廃止。スライスごとの <code>onSortingChange</code> 等を使う</td></tr><tr><td>描画</td><td><code>flexRender()</code></td><td><code>&lt;table.FlexRender cell={cell} /&gt;</code> が追加（<code>flexRender</code> も引き続き使える）</td></tr><tr><td>共通設定</td><td>なし</td><td><code>createTableHook()</code> でアプリ共通の features・コンポーネントを束ねられる</td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-tsx">import {
+  createSortedRowModel,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  tableFeatures,
+  useTable,
+} from '@tanstack/react-table';
+
+// features はモジュールスコープで安定させる
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric },
+});
+
+const table = useTable({ features, columns, data });
+</code></pre>
+<p><code>state</code> + <code>onSortingChange</code> による controlled state や <code>manualPagination</code> / <code>manualSorting</code> + <code>rowCount</code> の考え方は v9 でもそのまま使える。「計算は Table、markup は利用者」という headless の分担も変わらない。</p>
+<h2>まとめ</h2>
+<p>TanStack Table は B 派 headless の代表で、行モデルのパイプラインと状態だけを提供する。機能はオプトイン、状態はスライス単位で controlled にでき、サーバー処理は manual フラグで段ごとに切り替える。新規導入なら v9 の <code>useTable</code> + <code>tableFeatures()</code> で書く。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/table/latest/docs/introduction">TanStack Table Introduction</a></li>
+<li><a href="https://tanstack.com/table/latest/docs/framework/react/guide/table-state">TanStack Table: Table State Guide (React)</a></li>
+<li><a href="https://tanstack.com/table/latest/docs/guide/pagination">TanStack Table: Pagination Guide</a></li>
+<li><a href="https://tanstack.com/blog/announcing-tanstack-table-v9">Announcing TanStack Table v9</a></li>
+<li><a href="https://tanstack.com/table/latest/docs/framework/react/guide/migrating">Migrating to TanStack Table V9 (React)</a></li>
+<li><a href="https://www.npmjs.com/package/@tanstack/react-table">@tanstack/react-table（npm）</a></li>
+</ul>
+</main>
+</body>
+</html>

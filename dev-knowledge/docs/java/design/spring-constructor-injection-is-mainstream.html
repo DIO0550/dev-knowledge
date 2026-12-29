@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring の DI は必須依存をコンストラクタインジェクションで受けるのが公式推奨かつ主流</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / design</header>
+  <h1>Spring の DI は必須依存をコンストラクタインジェクションで受けるのが公式推奨かつ主流</h1>
+  <figure>
+    <figcaption>注文サービスをテストで直接作ると、何が分かるか？</figcaption>
+    <div class="map flow">
+      <div><b>生成を試す</b><span>注文リポジトリが必須</span></div>
+      <div><b>引数を用意</b><span>メモリ上の実装を渡す</span></div>
+      <div><b>実行</b><span>注文を登録して結果を読む</span></div>
+    </div>
+    <p>必須の引数を一つ渡し忘れると、その呼び出しはコンパイルを通らない。フィールドへの後からの注入に頼っていると、生成だけは成功し、最初に保存する行で初めて依存先の欠落に気付くことがある。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>今の Spring の主流はコンストラクタインジェクションである。Spring Framework リファレンスは「Spring チームは一般にコンストラクタインジェクションを推奨する」と書き、Spring Boot リファレンスも同じ推奨を載せている。</li>
+<li>コンストラクタが 1 つなら <code>@Autowired</code> は要らない（Spring Framework 4.3 から）。Java では <code>private final</code> フィールド ＋ コンストラクタ、Lombok を使うなら <code>@RequiredArgsConstructor</code>、Kotlin ならプライマリコンストラクタの <code>val</code> が定番の形である。</li>
+<li>セッターインジェクションは「クラス内で妥当な既定値を持てる任意の依存」に限る。フィールドインジェクションは本番コードでは非推奨で、公式が許容しているのはテストクラスだけである。</li>
+<li>実在 OSS 8 件を数えると、Spring チームや新しめのプロジェクトはほぼ 100% コンストラクタ（Lombok 含む）だった。一方で古い教材系プロジェクトや大規模な長寿プロジェクトにはフィールドインジェクションが残っている。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Framework 7.1 / Spring Boot 4.2 のリファレンス（2026-12 時点の main ブランチのドキュメントソース）。推奨の文言自体は Framework 4.x 時代から変わっていない。</li>
+<li>Bean にするかどうか、テストで Spring を起動しない書き方は既存記事で扱ったので、本記事は「Bean にしたクラスへ依存をどう渡すか」に絞る。
+<ul>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/java/design/domain-object-new-vs-spring-bean">Spring のドメインオブジェクトは new するか Bean にするかを状態と外部依存の有無で決める</a></li>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/java/config/spring-boot-configuration-class-placement">Spring Boot の Bean 定義は自作クラスをスキャンに任せ @Configuration は機能ごとに小さく分けてメインクラスに設定を書かない</a></li>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-classicist-fast-service-test">Spring Boot のサービスクラスを古典派スタイルで速くテストする</a></li>
+</ul>
+</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>公式の立場</h3>
+<p>Spring Framework リファレンスの「Constructor-based or setter-based DI?」は次のように書いている。</p>
+<blockquote>
+<p>The Spring team generally advocates constructor injection, as it lets you implement application components as immutable objects and ensures that required dependencies are not <code>null</code>.</p>
+</blockquote>
+<p>続けて、コンストラクタ注入したコンポーネントは常に初期化済みの状態で呼び出し側に渡ること、引数が多すぎるのは責務過多のコードの臭いであることを挙げている。セッター注入については「クラス内で妥当な既定値を割り当てられる任意の依存に主に限るべき」とし、利点は後から再設定・再注入できること（JMX MBean による管理など）だとしている。経験則は「必須の依存はコンストラクタ、任意の依存はセッターや設定メソッド」である。</p>
+<p>Spring Boot リファレンスの「Spring Beans and Dependency Injection」も「依存の注入にはコンストラクタインジェクションを使うことを一般に推奨する」と書き、コンストラクタ注入ならフィールドを <code>final</code> にできる点を TIP で補足している。</p>
+<p>フィールドインジェクションについては、テストの章（Dependency Injection of Test Fixtures）に次の注記がある。</p>
+<blockquote>
+<p>Although field injection is discouraged in production code, field injection is actually quite natural in test code.</p>
+</blockquote>
+<p>テストクラスは自分で <code>new</code> しないので、依存を渡すための public コンストラクタやセッターが要らない、というのが理由である。</p>
+<h3>3 方式の比較</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>コンストラクタ</th><th>セッター</th><th>フィールド</th></tr></thead><tbody><tr><td>必須依存の保証</td><td>引数が揃わないと生成できない</td><td>呼び忘れると <code>null</code> のまま</td><td>Spring 外で <code>new</code> すると <code>null</code></td></tr><tr><td><code>final</code>（不変）</td><td>できる</td><td>できない</td><td>できない</td></tr><tr><td>依存の見えやすさ</td><td>シグネチャに出る</td><td>セッターに出る</td><td>クラス内部に隠れる</td></tr><tr><td>Spring なしのテスト</td><td><code>new</code> で渡せる</td><td>セッターで渡せる</td><td>リフレクションかコンテナが要る</td></tr><tr><td>依存の多さへの気づき</td><td>引数が増えて目立つ</td><td>目立ちにくい</td><td>目立たない（行が増えるだけ）</td></tr><tr><td>循環依存</td><td>起動時に <code>BeanCurrentlyInCreationException</code></td><td>解決できてしまう</td><td>解決できてしまう（Boot 2.6 以降は既定で禁止）</td></tr><tr><td>公式の位置付け</td><td>推奨</td><td>任意の依存向け</td><td>本番コードでは非推奨、テストでは自然</td></tr></tbody></table></div>
+<p>Oliver Drotbohm（Spring Data のリード）の 2013 年のブログ「Why field injection is evil」も同じ論点を挙げている。フィールド注入は不正な状態のインスタンスを作れてしまう、依存が公開インターフェースから見えない、テストにリフレクションが要る、<code>final</code> にできない、の 4 点である。コンストラクタが長くなる問題は「責務の分割を促すシグナルとして受け止めよ」とし、ボイラープレートは Lombok で減らせばよいと書いている。</p>
+<h3>循環依存はもう逃げ道にならない</h3>
+<ul>
+<li>Framework リファレンスは、コンストラクタ注入どうしで A と B が互いを要求すると <code>BeanCurrentlyInCreationException</code> になると説明し、セッター注入なら循環を構成できるが推奨しないと書いている。</li>
+<li>Spring Boot 2.6 からは、注入方式にかかわらず Bean 間の循環参照が既定で禁止された（リリースノート「Circular References Prohibited by Default」）。依存の循環を断つことが強く推奨され、<code>spring.main.allow-circular-references=true</code> は 2.5 の挙動に戻すための逃げ道という位置付けである。</li>
+<li>つまり「循環依存を通すためにフィールド注入にする」は、今の Boot では既定で通らないうえに、設計の問題を隠すだけになる。どうしても遅延させたいときは、<code>@Lazy</code> の注入点（遅延解決プロキシ）か <code>ObjectProvider&lt;T&gt;</code> を使う。リファレンスは複雑な遅延解決には <code>ObjectProvider</code> を勧めている。</li>
+</ul>
+<h3>実在 OSS の実態</h3>
+<p>2026-12 時点の各リポジトリの既定ブランチを <code>git clone --depth 1</code> し、<code>src/main</code> 配下で <code>@Service</code> / <code>@Component</code> / <code>@Controller</code> / <code>@RestController</code> / <code>@Repository</code> が付いたクラスを数えた。依存を受け取る口を、フィールドへの <code>@Autowired</code> / <code>@Resource</code> / <code>@Inject</code>、Lombok の <code>@RequiredArgsConstructor</code> / <code>@AllArgsConstructor</code>、引数ありコンストラクタの 3 つに分類した（正規表現による概数で、依存を持たないクラスは除外）。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>性格</th><th>コンストラクタ</th><th>Lombok</th><th>フィールド</th><th>混在</th></tr></thead><tbody><tr><td>spring-projects/spring-petclinic</td><td>Spring 公式サンプル</td><td>5</td><td>0</td><td>0</td><td>0</td></tr><tr><td>spring-projects/spring-modulith</td><td>Spring 公式プロジェクト</td><td>8</td><td>10</td><td>1</td><td>0</td></tr><tr><td>jhipster/jhipster-sample-app</td><td>ジェネレータの出力</td><td>12</td><td>0</td><td>0</td><td>0</td></tr><tr><td>halo-dev/halo</td><td>CMS（Boot 4 系）</td><td>103</td><td>157</td><td>0</td><td>1</td></tr><tr><td>elunez/eladmin</td><td>管理画面基盤</td><td>5</td><td>52</td><td>2</td><td>0</td></tr><tr><td>apache/shenyu</td><td>API ゲートウェイ</td><td>103</td><td>0</td><td>15</td><td>2</td></tr><tr><td>thingsboard/thingsboard</td><td>IoT 基盤（大規模・長寿）</td><td>219</td><td>521</td><td>218</td><td>34</td></tr><tr><td>macrozheng/mall</td><td>EC の学習用サンプル</td><td>0</td><td>0</td><td>96</td><td>0</td></tr></tbody></table></div>
+<ul>
+<li>Spring チームのコード、JHipster が生成するコード、Halo は実質すべてコンストラクタ注入である。</li>
+<li>Lombok を使うプロジェクト（Halo、eladmin、ThingsBoard）では <code>@RequiredArgsConstructor</code> が多数派で、形はコンストラクタ注入である。</li>
+<li>ThingsBoard は約 2 割がフィールド注入のまま残り、混在クラスもある。古いコードを書き換えずに新しいコードだけ Lombok に寄せた形跡である。</li>
+<li>mall は Boot 3.5 を使いながら、サービス実装がすべて <code>@Autowired</code> フィールドである。2018 年頃の書き方を保った教材で、ここを手本にすると古い流儀が再生産される。</li>
+</ul>
+<h2>指針</h2>
+<ol>
+<li>必須の依存は <code>private final</code> フィールド ＋ コンストラクタで受ける。コンストラクタが 1 つなら <code>@Autowired</code> は付けない（Spring Framework 4.3 から不要）。</li>
+</ol>
+<pre tabindex="0"><code class="language-java">@Service
+public class OrderService {
+
+    private final OrderRepository orderRepository;
+    private final Clock clock;
+
+    public OrderService(OrderRepository orderRepository, Clock clock) {
+        this.orderRepository = orderRepository;
+        this.clock = clock;
+    }
+}
+</code></pre>
+<ol start="2">
+<li>Lombok を使うなら <code>@RequiredArgsConstructor</code> でよい。ただし <code>@Qualifier</code> や <code>@Value</code> をフィールドに付けても、既定では生成されるコンストラクタの引数にコピーされない（Lombok の既定コピー対象は主に nullability 系のアノテーション）。使うなら <code>lombok.config</code> に次を書くか、そのクラスだけコンストラクタを手書きする。IntelliJ IDEA にはこの漏れを検出するインスペクション（SpringQualifierCopyableLombok）がある。</li>
+</ol>
+<pre tabindex="0"><code class="language-text">lombok.copyableAnnotations += org.springframework.beans.factory.annotation.Qualifier
+lombok.copyableAnnotations += org.springframework.beans.factory.annotation.Value
+</code></pre>
+<ol start="3">
+<li>Kotlin はプライマリコンストラクタに <code>val</code> で並べる。Spring Framework の Kotlin 章も「<code>val</code> の読み取り専用（可能なら非 null）プロパティでのコンストラクタ注入を優先する」と推奨し、フィールド注入が本当に必要なときだけ <code>@Autowired lateinit var</code> を使うとしている。</li>
+</ol>
+<pre tabindex="0"><code class="language-kotlin">@Component
+class OrderService(
+    private val orderRepository: OrderRepository,
+    private val clock: Clock,
+)
+</code></pre>
+<ol start="4">
+<li>任意の依存は、既定値を持てるならセッター、Bean が無いこともあるなら <code>ObjectProvider&lt;T&gt;</code> か <code>Optional&lt;T&gt;</code> をコンストラクタ引数で受ける。</li>
+<li>フィールド注入を使ってよいのはテストクラス（<code>@SpringBootTest</code> などの中の <code>@Autowired</code>）だけと決める。JUnit Jupiter ならテストクラスもコンストラクタ注入できる（Kotlin で <code>lateinit var</code> を避けたいときは <code>@TestConstructor(autowireMode = AutowireMode.ALL)</code>）。</li>
+<li>コンストラクタ引数が増えて書くのがつらくなったら、注入方式を変えるのではなくクラスを分ける。Framework リファレンスも Drotbohm もこれを「責務過多の臭い」として扱っている。</li>
+</ol>
+<h2>まとめ</h2>
+<p>「Spring は今コンストラクタインジェクションか」の答えは Yes である。公式は 10 年近く一貫してコンストラクタ注入を推し、4.3 の <code>@Autowired</code> 省略と Boot 2.6 の循環参照禁止でその流儀が既定の挙動にも反映された。フィールド注入は古いコードと教材に残っているだけで、新しく書く理由はテストクラス以外にない。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html">Spring Framework Reference — Dependency Injection（Constructor-based or setter-based DI?、Circular dependencies）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/annotation-config/autowired.html">Spring Framework Reference — Using @Autowired（単一コンストラクタなら @Autowired 不要）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/classpath-scanning.html">Spring Framework Reference — Using @Bean / @Lazy on injection points と ObjectProvider</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/fixture-di.html">Spring Framework Reference — Dependency Injection of Test Fixtures（テストではフィールド注入が自然）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/languages/kotlin/spring-projects-in.html">Spring Framework Reference — Spring Projects in Kotlin（Favor constructor injection）</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/using/spring-beans-and-dependency-injection.html">Spring Boot Reference — Spring Beans and Dependency Injection</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-2.6-Release-Notes">Spring Boot 2.6 Release Notes — Circular References Prohibited by Default</a></li>
+<li><a href="https://spring.io/blog/2016/03/04/core-container-refinements-in-spring-framework-4-3">Core container refinements in Spring Framework 4.3（Juergen Hoeller, 2016）</a></li>
+<li><a href="https://odrotbohm.github.io/2013/11/why-field-injection-is-evil">Why field injection is evil（Oliver Drotbohm, 2013）</a></li>
+<li><a href="https://projectlombok.org/features/Constructor">Lombok — @RequiredArgsConstructor</a></li>
+<li><a href="https://www.jetbrains.com/help/inspectopedia/SpringQualifierCopyableLombok.html">IntelliJ IDEA Inspectopedia — SpringQualifierCopyableLombok</a></li>
+</ul>
+</main>
+</body>
+</html>

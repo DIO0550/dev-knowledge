@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>結末・分岐を表す enum の命名 — Result サフィックスと汎用サフィックスを避け、概念名そのものを使う</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>結末・分岐を表す enum の命名 — Result サフィックスと汎用サフィックスを避け、概念名そのものを使う</h1>
+  <figure>
+    <figcaption>設定ファイルを更新しなかったら失敗なのか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>目的</b><span>未設定の場合だけ機能を有効にする</span></div>
+      <div><b>設定なし</b><span><code>Changed</code> で新しい内容を返す</span></div>
+      <div><b>既に有効</b><span><code>Unchanged</code> でそのままにする</span></div>
+      <div><b>明示的に無効</b><span><code>SkippedFalse</code> で利用者の指定を守る</span></div>
+    </div>
+    <p>後ろの二つは書き込みが 0 回でも、それぞれ期待した動作だ。<code>TomlEdit</code> なら変更の種類で分岐できる。ファイルを開く権限がない場合など、本当に処理を続けられないエラーは別に <code>Result</code> で表せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>自前の型に <code>~Result</code> を付けるのは、<strong><code>std::result::Result&lt;T, E&gt;</code> のエイリアス</strong>に限ってイディオマティック（例: <code>io::Result</code>, <code>fmt::Result</code>）。</li>
+<li>「成功/失敗」を意味しない「処理の結末」や「分岐の判定」を表す enum には、<code>~Result</code> を付けない。Rust では <code>Result</code> という単語は強く <code>std::result::Result&lt;T, E&gt;</code> を連想させるため、混乱の元になる。</li>
+<li>代わりに <code>~Outcome</code> / <code>~Decision</code> / <code>~Status</code> のような汎用サフィックスも避け、<strong>std スタイル：その enum が「何であるか」を表す概念名そのもの</strong>を型名にする（<code>ControlFlow</code>, <code>Cow</code>, <code>Entry</code>, <code>Ordering</code>, <code>Poll</code>）。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「何かの結果・分岐を表す型」を作るときの命名指針。具体的には以下のケース:</p>
+<ul>
+<li>関数の戻り値が「処理が成功して X した / 何もしなかった / スキップした」のような複数の結末を持つとき</li>
+<li>enum で「次に何をするか」「どう分岐するか」を呼び出し側に伝えたいとき</li>
+<li><code>bool</code> では情報が足りないが、<code>Result&lt;T, E&gt;</code> でもない（失敗の概念が無い）とき</li>
+</ul>
+<h2>原因 — なぜ <code>Result</code> サフィックスがミスリーディングか</h2>
+<p><code>Result</code> は prelude で自動インポートされ、Rust コードを読む人は <code>Result</code> という単語を見た瞬間「<code>Ok</code> / <code>Err</code> の二択」を期待する。<code>std::io::Result</code> のドキュメントも以下を明記している:</p>
+<blockquote>
+<p>While usual Rust style is to import types directly, aliases of <code>Result</code> often are not, to make it easier to distinguish between them. <code>Result</code> is generally assumed to be <code>std::result::Result</code>.</p>
+</blockquote>
+<p>つまり Rust では <code>~Result</code> という名前は <strong><code>std::result::Result</code> のエイリアスである</strong> という強い慣習に縛られている。それ以外の意味で使うと、API を読む人が誤解する。</p>
+<p>実際、標準ライブラリで <code>Result</code> と名の付く型は <strong>すべて <code>Result&lt;T, E&gt;</code> の特殊化</strong>になっている:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>型</th><th>実体</th></tr></thead><tbody><tr><td><code>std::io::Result&lt;T&gt;</code></td><td><code>Result&lt;T, io::Error&gt;</code></td></tr><tr><td><code>std::fmt::Result</code></td><td><code>Result&lt;(), fmt::Error&gt;</code></td></tr><tr><td><code>std::thread::Result&lt;T&gt;</code></td><td><code>Result&lt;T, Box&lt;dyn Any + Send + 'static&gt;&gt;</code></td></tr></tbody></table></div>
+<h2>解決 — std スタイル：概念名そのものを型名にする</h2>
+<p>std ライブラリは「処理の分岐・状態を表す enum」に対して、サフィックスを付けず<strong>その概念を表す名詞そのもの</strong>を一貫して使っている。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>型</th><th>バリアント</th><th>表す概念</th></tr></thead><tbody><tr><td><code>std::ops::ControlFlow</code></td><td><code>Continue(C)</code> / <code>Break(B)</code></td><td>処理を続けるか抜けるか</td></tr><tr><td><code>std::borrow::Cow&lt;'a, B&gt;</code></td><td><code>Borrowed(&amp;B)</code> / <code>Owned(B::Owned)</code></td><td>借用のままか所有するか</td></tr><tr><td><code>std::collections::hash_map::Entry</code></td><td><code>Occupied(...)</code> / <code>Vacant(...)</code></td><td>エントリが埋まっているか空か</td></tr><tr><td><code>std::cmp::Ordering</code></td><td><code>Less</code> / <code>Equal</code> / <code>Greater</code></td><td>比較の関係</td></tr><tr><td><code>std::task::Poll</code></td><td><code>Ready(T)</code> / <code>Pending</code></td><td>poll の状態</td></tr></tbody></table></div>
+<p><code>ControlFlow</code> の公式ドキュメントは設計理由を明記している:</p>
+<blockquote>
+<p>Used to tell an operation whether it should exit early or go on as usual. Having the enum makes it clearer – no more wondering "wait, what did false mean again?" – and allows including a value.</p>
+</blockquote>
+<p>「何の意味だったっけ?」と悩まないために、<strong>enum 名がその概念そのもの</strong>を語る形になっている。</p>
+<h3>判断フロー</h3>
+<p>ある型を作るとき:</p>
+<ol>
+<li>それは「失敗しうる処理の戻り値」を表す <code>Result&lt;T, E&gt;</code> のエイリアスか？
+<ul>
+<li><strong>Yes</strong>: <code>FooResult</code> または <code>type Result&lt;T&gt; = std::result::Result&lt;T, MyError&gt;;</code> でモジュール内 <code>Result</code> として定義 ✅</li>
+</ul>
+</li>
+<li>それは「成功時に複数の値を持つ構造体」か（失敗は別途 <code>Result</code> で表現）？
+<ul>
+<li><code>Foo</code> 自体に <code>Result</code> は付けない。<code>FooOutput</code>, <code>FooReport</code>, または単に <code>Foo</code> 等、内容を表す名詞 ✅</li>
+</ul>
+</li>
+<li>それは「処理の分岐・判定を表す enum」か？
+<ul>
+<li><code>~Result</code> / <code>~Outcome</code> / <code>~Decision</code> / <code>~Status</code> などの汎用サフィックスを付けず、<strong>概念そのものの名詞</strong>を型名にする ✅</li>
+</ul>
+</li>
+</ol>
+<h3>適用例: TOML 編集の判定 enum</h3>
+<p><code>edit_toml_str(input)</code> が「書き換えるべき新内容」「冪等スキップ」「ユーザー意思尊重スキップ」のいずれかを返すケース。</p>
+<p><strong>❌ 良くない命名</strong>:</p>
+<pre tabindex="0"><code class="language-rust">// `Result` と勘違いされる
+enum TomlEditResult {
+    Changed(String),
+    Unchanged,
+    SkippedFalse,
+}
+</code></pre>
+<p><strong>✅ std スタイルの命名</strong>:</p>
+<pre tabindex="0"><code class="language-rust">enum TomlEdit {
+    Changed(String),
+    Unchanged,
+    SkippedFalse,
+}
+
+fn edit_toml_str(input: &amp;str) -&gt; TomlEdit { ... }
+</code></pre>
+<p>呼び出し側も自然に読める:</p>
+<pre tabindex="0"><code class="language-rust">match edit_toml_str(&amp;content) {
+    TomlEdit::Changed(new) =&gt; fs::write(path, new)?,
+    TomlEdit::Unchanged =&gt; {}
+    TomlEdit::SkippedFalse =&gt; log::info!("user opted out"),
+}
+</code></pre>
+<p><code>ControlFlow</code> の語感（「これは制御フローを表す値だ」）と同じく、「これは TOML の編集を表す値だ」と一読で伝わる。</p>
+<h3>代替命名の候補</h3>
+<ul>
+<li>
+<p>編集そのもの: <code>TomlEdit</code>（汎用、無難）</p>
+</li>
+<li>
+<p>ドメイン語彙を残す: <code>CodexHookEdit</code>, <code>HookConfig</code></p>
+</li>
+<li>
+<p>「変更したか / しなかったか」をフラットにし、理由をサブ enum に切り出す:</p>
+<pre tabindex="0"><code class="language-rust">enum TomlEdit {
+    Changed(String),
+    NotChanged(SkipReason),
+}
+
+enum SkipReason {
+    AlreadyEnabled,      // codex_hooks = true 既にあり
+    ExplicitlyDisabled,  // codex_hooks = false ユーザー明示
+}
+</code></pre>
+<p>呼び出し側で「とにかく書き込み不要だったか」を <code>matches!(edit, TomlEdit::NotChanged(_))</code> で問える。</p>
+</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li><code>~Result</code> は <code>Result</code> のエイリアス専用と心得る。</li>
+<li>それ以外の「結末・分岐を表す enum」は、汎用サフィックスを付けず、std の <code>ControlFlow</code> / <code>Cow</code> / <code>Entry</code> / <code>Ordering</code> / <code>Poll</code> に倣って <strong>概念名そのもの</strong>を型名にする。</li>
+<li>「この値は何であるか」を型名一語で語れているかを基準に選ぶ。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://rust-lang.github.io/api-guidelines/naming.html">Rust API Guidelines - Naming</a></li>
+<li><a href="https://doc.rust-lang.org/rust-by-example/error/result/result_alias.html">Rust By Example - aliases for <code>Result</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/io/type.Result.html"><code>std::io::Result</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/ops/enum.ControlFlow.html"><code>std::ops::ControlFlow</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/borrow/enum.Cow.html"><code>std::borrow::Cow</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html"><code>std::collections::hash_map::Entry</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/cmp/enum.Ordering.html"><code>std::cmp::Ordering</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/task/enum.Poll.html"><code>std::task::Poll</code></a></li>
+</ul>
+</main>
+</body>
+</html>

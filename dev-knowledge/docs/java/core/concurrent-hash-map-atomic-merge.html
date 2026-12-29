@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConcurrentHashMap でキーごとの加算を一度に行うには merge を使う</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / core</header>
+  <h1>ConcurrentHashMap でキーごとの加算を一度に行うには merge を使う</h1>
+  <figure>
+    <figcaption>2 回加算したのに 7 が 8 にしかならないのはなぜか？</figcaption>
+    <div class="map timeline">
+      <div><b>読み取り</b><span>A も B も 7 を取得</span></div>
+      <div><b>A が書く</b><span>7 ＋ 1 で 8 を保存</span></div>
+      <div><b>B が書く</b><span>手元の 7 に 1 を足し、再び 8 を保存</span></div>
+    </div>
+    <p>失われたのは片方の加算だ。同じキーに対して merge で加算すれば、一方の操作後の 8 にもう一方が 1 を足すため 9 になる。別のキーへの移動まで一緒に確定する保証はない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>ConcurrentHashMap</code> の <code>get</code> と <code>put</code> はそれぞれ安全に呼べるが、読み取りから書き戻しまでの間に別のスレッドが更新できる。</li>
+<li>1 つのキーへの加算は <code>merge(key, 1, Integer::sum)</code> にまとめる。初回は 1 が入り、次からは現在値に 1 が足される。</li>
+<li>同じキーに更新が集中する統計には <code>LongAdder</code> も使える。並行更新中の <code>sum()</code> は、その時点の正確な合計を保証しない。</li>
+<li><code>merge</code> が一度に更新できるのは同じマップの 1 キーだ。複数商品の在庫確保や複数サーバーにまたがる整合性は別に考える。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>同じ商品 A への注文を 2 件受け付けたのに、アプリ内の集計では注文数が 1 件しか増えない。集計用のマップは <code>ConcurrentHashMap</code> にしてある。</p>
+<p>JDK 21 で次を <code>OrderCount.java</code> に保存し、<code>java OrderCount.java</code> で実行する。競合が起きるのを待つ代わりに、2 つのリクエストが両方とも先に読む順序を 1 スレッドで再現する。</p>
+<pre tabindex="0"><code class="language-java">import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
+
+class OrderCount {
+    public static void main(String[] args) {
+        var counts = new ConcurrentHashMap&lt;String, Integer&gt;();
+        int first = counts.getOrDefault("A", 0);
+        int second = counts.getOrDefault("A", 0);
+        counts.put("A", first + 1);
+        counts.put("A", second + 1);
+        System.out.println(counts.get("A"));
+
+        var atomicCounts = new ConcurrentHashMap&lt;String, Integer&gt;();
+        atomicCounts.merge("A", 1, Integer::sum);
+        int updated = atomicCounts.merge("A", 1, Integer::sum);
+        System.out.println(updated);
+
+        var metrics = new ConcurrentHashMap&lt;String, LongAdder&gt;();
+        for (int i = 0; i &lt; 2; i++) {
+            metrics.computeIfAbsent("A", key -&gt; new LongAdder()).increment();
+        }
+        System.out.println(metrics.get("A").sum());
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-text">1
+2
+2
+</code></pre>
+<h2>原因</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>順番</th><th>リクエスト 1</th><th>リクエスト 2</th><th>マップ内の A</th></tr></thead><tbody><tr><td>1</td><td>0 を読む</td><td></td><td>未登録</td></tr><tr><td>2</td><td></td><td>0 を読む</td><td>未登録</td></tr><tr><td>3</td><td>0 に 1 を足して書く</td><td></td><td>1</td></tr><tr><td>4</td><td></td><td><strong>手元の 0</strong> に 1 を足して書く</td><td>1</td></tr></tbody></table></div>
+<p>4 行目の時点でマップにはすでに 1 が入っている。ところがリクエスト 2 が使うのは 2 行目の時点の値だ。<code>put</code> はその後に他のリクエストが書いた値も上書きする。</p>
+<h2>解決</h2>
+<p><code>ConcurrentHashMap.merge</code> は、対象キーの現在値を使って更新する一連の操作を不可分に行う。最初の呼び出しではキーがないので引数の 1 を登録する。次の呼び出しでは <code>Integer.sum(1, 1)</code> の結果である 2 を登録する。</p>
+<p>2 行目では <code>merge</code> の戻り値を表示した。直後に <code>get</code> で取り直すと、別のスレッドがさらに加算した値を読むことがある。3 行目も 2 になるのは、すべての加算が終わってから <code>sum()</code> を読んだからだ。</p>
+<h3>マップの外にも状態がある場合</h3>
+<ul>
+<li>値が可変の <code>Cart</code> なら、<code>computeIfAbsent(key, ...).add(item)</code> の <code>add</code> はマップ操作が終わった後に走る。カート自体の同時更新には別の対処が要る。</li>
+<li>商品 A と B を同時に確保する場合、<code>merge</code> を 2 回呼ぶと A だけ更新された状態が見える。両方の確保を一緒に確定する仕組みが要る。</li>
+<li>サーバーごとにマップを持つと、各サーバーが集計できるのは自分が受けた注文だけだ。<a href="https://dio0550.github.io/dev-knowledge/docs/java/design/spring-bean-scope-lifetime-and-memory">Spring の singleton にカートを保持する例</a>では、データの寿命と共有範囲も扱っている。</li>
+</ul>
+<p>手元に全明細がそろっていて一度だけ集計する場合は、<a href="https://dio0550.github.io/dev-knowledge/docs/java/core/collectors-tomap-duplicate-keys">Collectors.toMap で数量を合算する方法</a>も使える。</p>
+<h3>更新した値を使う処理と、頻度を測る処理</h3>
+<p>Java SE 25 の API は、更新が集中する頻度集計に <code>ConcurrentHashMap&lt;K, LongAdder&gt;</code> と <code>computeIfAbsent</code> の組み合わせを例示している。前の <code>Cart</code> と同じく <code>increment()</code> はマップ操作の外で走るが、<code>LongAdder</code> 自身が並行加算に対応している。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>必要な性質</th><th>選択</th><th>OSS での使い方（2026 年 12 月 12 日確認）</th></tr></thead><tbody><tr><td>キーごとに加算を確定したい</td><td><code>merge</code> で更新する。今回の更新結果も必要なら戻り値を使う</td><td><a href="https://github.com/apache/fineract/blob/7b90ff0d09034946e5427ff4f3156261138edf37/fineract-provider/src/main/java/org/apache/fineract/notification/service/NotificationReadPlatformServiceImpl.java#L103-L106">Fineract の通知キャッシュ</a>はユーザーごとの世代番号を <code>merge</code> で進める</td></tr><tr><td>更新が集中しても計測を続けたい</td><td>統計用の <code>LongAdder</code> を試す。負荷を測って採用を決める</td><td><a href="https://github.com/micrometer-metrics/micrometer/blob/5d56f62ee21e63d83fb83265fba7c86e23d9e5d0/micrometer-core/src/main/java/io/micrometer/core/instrument/cumulative/CumulativeTimer.java#L62-L80">Micrometer の CumulativeTimer</a>は回数と累積時間を別々の <code>LongAdder</code> に加算する</td></tr></tbody></table></div>
+<p><code>LongAdder.sum()</code> は並行更新中のある一瞬の合計を保証しない。さらに、合計を読んでから加算するまでの間に別のスレッドが値を更新できる。最後の 1 個を売ってよいか判定するなら、在庫の確認と減算を一緒に行う。例えば 1 JVM 内の同じマップだけが在庫を持つ場合は <code>compute</code> の中で判定と更新を行い、複数サーバーが同じ DB を使う場合は DB 側で条件付き更新を行う。</p>
+<h2>まとめ</h2>
+<p>キーごとに単純に足すなら <code>merge</code>、現在値によって更新を変えるなら <code>compute</code> を使う。更新が集中する統計には <code>LongAdder</code> も検討する。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html#merge(K,V,java.util.function.BiFunction)">Java SE 21 API — ConcurrentHashMap.merge</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html#computeIfAbsent(K,java.util.function.Function)">Java SE 21 API — ConcurrentHashMap.computeIfAbsent</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html">Java SE 25 API — ConcurrentHashMap の頻度集計と compute</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/atomic/LongAdder.html">Java SE 25 API — LongAdder と sum の保証範囲</a></li>
+</ul>
+</main>
+</body>
+</html>

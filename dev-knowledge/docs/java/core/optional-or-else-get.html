@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optional が空のときだけ検索するには orElseGet に処理を渡す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>java / core</header>
+  <h1>Optional が空のときだけ検索するには orElseGet に処理を渡す</h1>
+  <figure>
+    <figcaption>キャッシュに注文があるとき、DB への問い合わせは何回か？</figcaption>
+    <div class="map compare">
+      <div><b>orElse(load())</b><span>引数を先に計算するので 1 回</span></div>
+      <div><b>orElseGet(this::load)</b><span>値があるので呼び出しは 0 回</span></div>
+    </div>
+    <p>どちらも同じ注文を返すため、戻り値を比べるテストだけでは余計な問い合わせが見えない。検索回数も記録してみよう。キャッシュを空にすると今度は両方とも 1 回になる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>cached.orElse(load())</code> はキャッシュに値があるときも <code>load()</code> を実行する。</li>
+<li>固定値なら <code>orElse("未登録")</code> を使う。検索や保存を空のときだけ実行するなら、処理を <code>orElseGet</code> に渡す。</li>
+<li>次の検索も <code>Optional&lt;T&gt;</code> を返すなら、<code>or</code> でつなぐと「どちらにもない」をそのまま表せる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>注文の配送先をキャッシュから取得できたのに、毎回 DB への問い合わせも発生する。返ってくる配送先は正しいので、戻り値だけを比較するテストでは見逃す。</p>
+<p>JDK 21 で次を <code>AddressLookup.java</code> に保存し、<code>java AddressLookup.java</code> で実行する。DB に問い合わせる代わりに、呼び出しを 1 行出力する。</p>
+<pre tabindex="0"><code class="language-java">import java.util.Optional;
+
+class AddressLookup {
+    static String loadAddress() {
+        System.out.println("DB を検索");
+        return "札幌";
+    }
+
+    public static void main(String[] args) {
+        Optional&lt;String&gt; hit = Optional.of("東京");
+        Optional&lt;String&gt; miss = Optional.empty();
+
+        System.out.println("1. " + hit.orElse(loadAddress()));
+        System.out.println("2. " + hit.orElseGet(AddressLookup::loadAddress));
+        System.out.println("3. " + miss.orElseGet(AddressLookup::loadAddress));
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-text">DB を検索
+1. 東京
+2. 東京
+DB を検索
+3. 札幌
+</code></pre>
+<h2>原因</h2>
+<p>1 回目の <code>orElse</code> が引数として受け取るのは <code>String</code> だ。Java はまず <code>loadAddress()</code> を呼び、その結果の <code>"札幌"</code> を <code>orElse</code> に渡す。そこで初めて <code>hit</code> の中の <code>"東京"</code> が選ばれる。仮に DB の検索で例外が出ると、キャッシュに値があっても <code>orElse</code> の呼び出しまで到達しない。</p>
+<p>2 回目と 3 回目の <code>orElseGet</code> は、呼び出すと値を返す <code>Supplier&lt;String&gt;</code> を受け取る。<code>AddressLookup::loadAddress</code> はメソッド参照で、この時点では検索は走らない。2 回目はそのまま「東京」を返し、3 回目だけ <code>orElseGet</code> が検索を実行する。</p>
+<h2>解決</h2>
+<p>代替値をいつ作るかと、検索結果が欠けたままでもよいかで選ぶ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>要件</th><th>式</th><th>戻り値の型</th></tr></thead><tbody><tr><td>表示用の固定文言を出す</td><td><code>cached.orElse("未登録")</code></td><td><code>String</code></td></tr><tr><td>未取得なら必ず値を返す処理を呼ぶ</td><td><code>cached.orElseGet(() -&gt; loadAddress())</code></td><td><code>String</code></td></tr><tr><td>見つからなければ別の検索先を試す</td><td><code>cached.or(() -&gt; repository.findAddress(id))</code></td><td><code>Optional&lt;String&gt;</code></td></tr></tbody></table></div>
+<p><code>orElseGet</code> に直しても、手前で <code>var address = loadAddress();</code> と計算してから <code>() -&gt; address</code> を渡すと毎回検索する。遅らせたい処理そのものをラムダの中に置く。</p>
+<p>テストではキャッシュに値があるときの検索回数が 0 回、空のときが 1 回であることも確認する。<a href="https://dio0550.github.io/dev-knowledge/docs/java/design/spring-bean-scope-lifetime-and-memory">カートを必要なときだけ生成する例</a>も同じ考え方だ。</p>
+<h3>orElse のほうが多いのに、検索では orElseGet を選ぶ理由</h3>
+<p>調べた 5 プロジェクトすべてで <code>orElse</code> の呼び出しのほうが多かった。ただし、合計 3,127 件のうち 1,168 件は <code>orElse(null)</code> だ。すでにある値を返す場合と、別の処理を起動する場合を区別して読む必要がある。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>呼び出し元</th><th>値がないときの動作</th><th>選択</th></tr></thead><tbody><tr><td><a href="https://github.com/apache/fineract/blob/7b90ff0d09034946e5427ff4f3156261138edf37/fineract-investor/src/main/java/org/apache/fineract/investor/service/CapitalizedIncomeAmortizationStrategyServiceImpl.java#L40-L48">Fineract の即時認識の判定</a></td><td>属性がなければ <code>false</code> を返す</td><td><code>orElse(false)</code></td></tr><tr><td><a href="https://github.com/keycloak/keycloak/blob/8e7f0ca5fe7ff65e724d0ac5ce2cd1a0d2ecefdc/server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java#L1343-L1349">Keycloak の getClientScopeByName</a></td><td>スコープ名で見つからなければクライアント ID を検索する</td><td><code>orElseGet</code></td></tr><tr><td><a href="https://github.com/apache/fineract/blob/7b90ff0d09034946e5427ff4f3156261138edf37/fineract-investor/src/main/java/org/apache/fineract/investor/service/ExternalAssetOwnerHelper.java#L38-L45">Fineract の findOrCreateId</a></td><td>外部 ID に対応する行がなければ新しい所有者を保存する</td><td><code>orElseGet</code></td></tr></tbody></table></div>
+<p>最後の例で、保存処理を <code>orElse(repository.saveAndFlush(owner).getId())</code> のように引数へ直接書くと、既存の ID を返せる場合にも保存を実行してしまう。ここでは結果が同じでも DB の状態が変わり得る。なお、遅延評価だけでは同時登録による重複は防げない。</p>
+<p>Java SE 25 の API は、結果がないことを表現する必要があるメソッドの戻り値に <code>Optional</code> を使うことを主な用途としている。次の処理も欠損を扱うなら、途中で <code>orElse(null)</code> に戻すより <code>or</code> や <code>map</code> でつなぐと、欠損をどこで処理するかが明確になる。</p>
+<details>
+<summary>5 プロジェクトの内訳と集計方法（2026 年 12 月 12 日）</summary>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>対象コミット</th><th align="right">orElse</th><th align="right">うち引数が null</th><th align="right">orElseGet</th></tr></thead><tbody><tr><td><a href="https://github.com/spring-projects/spring-boot/tree/1e2393bdd5d150bbc9b8defdcc8385f798785c3c">Spring Boot</a></td><td align="right">104</td><td align="right">42</td><td align="right">13</td></tr><tr><td><a href="https://github.com/keycloak/keycloak/tree/8e7f0ca5fe7ff65e724d0ac5ce2cd1a0d2ecefdc">Keycloak</a></td><td align="right">735</td><td align="right">326</td><td align="right">50</td></tr><tr><td><a href="https://github.com/apache/fineract/tree/7b90ff0d09034946e5427ff4f3156261138edf37">Apache Fineract</a></td><td align="right">314</td><td align="right">173</td><td align="right">35</td></tr><tr><td><a href="https://github.com/apache/kafka/tree/e5f1a3c4df985d4fce1c1ded4f96fab28b45a4e9">Apache Kafka</a></td><td align="right">523</td><td align="right">139</td><td align="right">53</td></tr><tr><td><a href="https://github.com/trinodb/trino/tree/26489e2b563818a35ad974ce83a0d7288f23349a">Trino</a></td><td align="right">1,451</td><td align="right">488</td><td align="right">266</td></tr><tr><td>合計</td><td align="right">3,127</td><td align="right">1,168</td><td align="right">417</td></tr></tbody></table></div>
+<p>各リンク先の <code>src/main/java</code> 以下にある Java ファイル 28,883 件のうち、tree-sitter-java 0.23.5 で構文解析できた 28,791 件を集計した。解析エラーの 92 件は対象外。ビルド用やテスト支援用のモジュールも含む。結果はこの 5 件のコードに限られる。</p>
+<p>メソッド名が <code>orElse</code> または <code>orElseGet</code> の呼び出しを数えた。受け手の型は解決していないため、プリミティブ版の Optional や同名の別 API も含み得る。<code>null</code> の列は引数が null リテラルのものだけを示す。</p>
+</details>
+<h2>まとめ</h2>
+<p>レビューでは「値が見つかったときにも、右側の処理を実行してよいか」を確認する。固定値なら <code>orElse</code>、不要な検索や書き込みを避けるなら <code>orElseGet</code> を選ぶ。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html">Java SE 21 API — Optional の orElse、orElseGet、or</a></li>
+<li><a href="https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12.4.2">Java 言語仕様 21 §15.12.4.2 — Evaluate Arguments</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html">Java SE 25 API — Optional の用途と代替値の取得</a></li>
+</ul>
+</main>
+</body>
+</html>

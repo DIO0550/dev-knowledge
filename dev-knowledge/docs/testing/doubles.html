@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スタブ・スパイ・モック・フェイクは代役に任せる仕事で選ぶ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>スタブ・スパイ・モック・フェイクは代役に任せる仕事で選ぶ</h1>
+  <figure>
+    <figcaption>「決済拒否ならメールを送らない」をどう再現するか？</figcaption>
+    <div class="map flow">
+      <div><b>決済スタブ</b><span>注文 42 の決済に「拒否」と返す</span></div>
+      <div><b>注文処理</b><span>拒否の返答を受けた処理を最後まで動かす</span></div>
+      <div><b>送信スパイ</b><span>注文 42 の完了メール依頼が 0 件かを読む</span></div>
+    </div>
+    <p>決済側では失敗を作り、送信側ではその結果を観察する。次は同じ配線で決済だけを成功に変える。成功しても 0 件なら、記録先が誤っている可能性があり、拒否時の 0 件も根拠が弱くなる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>テストダブル（test double）は本物の依存先の代役の総称だ。テストレベルを表す用語ではない。</li>
+<li>同じライブラリの mock 関数でも、用意した値を返す役と呼び出しを記録する役を兼ねられる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>注文サービスが決済、保存、メール送信に依存する。実際の課金や発送を伴わずに、決済を拒否された場合の処理を試したい。</p>
+<h2>仕組み・仕様</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>代役</th><th>任せること</th><th>注文での例</th></tr></thead><tbody><tr><td>ダミー</td><td>必要な引数を埋める</td><td>今回参照されない宛先データ</td></tr><tr><td>スタブ</td><td>あらかじめ決めた応答を返す</td><td>決済が拒否を返す</td></tr><tr><td>スパイ</td><td>呼び出しを記録し後で調べる</td><td>完了メールの依頼が 0 件か読む</td></tr><tr><td>モック</td><td>期待するやり取りを定義し検証する</td><td>指定額の決済依頼を 1 回だけ期待</td></tr><tr><td>フェイク</td><td>簡略化した実装で動作する</td><td>メモリ内で注文を保存・検索する</td></tr></tbody></table></div>
+<p>拒否時に完了メールを送らないことを確認したいなら、決済スタブと送信スパイを組み合わせる。同じ検査で正常時に送信できる対照例も用意すれば、そもそもスパイが接続されていない誤りに気付ける。</p>
+<h2>使いどころ・注意点</h2>
+<p>メール依頼の回数に業務上の意味がある一方、内部の検索関数を何回呼ぶかまで固定すると改善で壊れやすい。外部への効果と実装の都合を区別する。</p>
+<p>メモリ内のフェイクは本物の DB の一意制約やトランザクションを保証しない。接続の正しさは別に確認する。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/unit">単体テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/integration">結合・統合テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/contract">契約テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://martinfowler.com/bliki/TestDouble.html">Martin Fowler — Test Double</a></li>
+<li><a href="https://martinfowler.com/bliki/UnitTest.html">Martin Fowler — Unit Test</a></li>
+</ul>
+</main>
+</body>
+</html>

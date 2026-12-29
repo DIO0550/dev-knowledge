@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot の API E2E は RANDOM_PORT と RestTestClient と Testcontainers で組む</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / testing</header>
+  <h1>Spring Boot の API E2E は RANDOM_PORT と RestTestClient と Testcontainers で組む</h1>
+  <figure>
+    <figcaption>テストから送った注文はどのプロセスに届くか？</figcaption>
+    <div class="map flow">
+      <div><b>テスト側</b><span>起動時に決まったポートへ HTTP で送る</span></div>
+      <div><b>アプリ側</b><span>実際の経路と処理を通って保存する</span></div>
+      <div><b>テスト用 DB</b><span>保存された行を別の要求から読み返す</span></div>
+    </div>
+    <p>固定の 8080 番に送ると、手元で起動中の別アプリから成功が返るかもしれない。今回のサーバーに割り当てたポートを使い、発行された注文番号を読み返せば、登録先と照会先がつながっているかを確かめられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>API レベルの E2E は <code>@SpringBootTest(webEnvironment = RANDOM_PORT)</code> で組み込みサーバーを起動し、HTTP クライアントで外から叩く。</li>
+<li>Spring Boot 4 からは <code>RestTestClient</code>（<code>@AutoConfigureRestTestClient</code>）が標準のクライアントである。<code>TestRestTemplate</code> は 4.0 で自動登録されなくなり、4.2 で非推奨（4.4 で削除予定）になった。</li>
+<li>DB やブローカーは Testcontainers のコンテナを Spring の <code>@Bean</code> として定義し <code>@ServiceConnection</code> を付ける。static な <code>@Container</code> フィールドより、キャッシュされたコンテキストとライフサイクルが揃うので公式が推奨している。</li>
+<li>外部 HTTP API は WireMock 公式の <code>wiremock-spring-boot</code>（<code>@EnableWireMock</code>）でスタブし、接続先 URL のプロパティを自動で差し替える。</li>
+<li>RANDOM_PORT ではテストの <code>@Transactional</code> がサーバー側の処理をロールバックしない。データは API 経由で作るか、テストごとに明示的に掃除する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象バージョン（2026-12-08 時点の Maven Central 最新）: Spring Boot 4.2.0 / Spring Framework 7.1.0 / Testcontainers 2.0.5 / wiremock-spring-boot 4.4.3 / REST Assured 7.0.0。</li>
+<li>対象は「アプリ全体を起動し、本物の依存につないで HTTP で叩く」API 黒箱テスト。層の位置づけは「Java の E2E テストは API レベルの黒箱テストを主役にしブラウザ E2E は少数に絞る」の記事を参照。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>webEnvironment の違い</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>値</th><th>挙動</th><th>用途</th></tr></thead><tbody><tr><td><code>MOCK</code>（既定）</td><td>Web のコンテキストを読むが組み込みサーバーは起動しない</td><td><code>@AutoConfigureMockMvc</code> などと組み合わせるサーバーなしのテスト</td></tr><tr><td><code>RANDOM_PORT</code></td><td>本物の組み込みサーバーをランダムポートで起動する</td><td>E2E。公式も「サーバーを起動するならランダムポートを推奨」としている</td></tr><tr><td><code>DEFINED_PORT</code></td><td>設定ファイルのポート（既定 8080）で起動する</td><td>ポート衝突するので CI では避ける</td></tr><tr><td><code>NONE</code></td><td>Web 環境なし</td><td>バッチなど</td></tr></tbody></table></div>
+<h3>Spring Boot 4 での変更点</h3>
+<ul>
+<li><code>@SpringBootTest</code> だけでは <code>TestRestTemplate</code>・<code>WebClient</code>・MockMvc が自動で用意されなくなった。使うものを <code>@AutoConfigureRestTestClient</code> / <code>@AutoConfigureWebTestClient</code> / <code>@AutoConfigureMockMvc</code> で明示する。</li>
+<li><code>RestTestClient</code>（Spring Framework 7.0 で追加）は、RANDOM_PORT では起動したサーバーに、<code>@AutoConfigureMockMvc</code> と組み合わせると MockMvc に向く。同じ書き方で E2E とサーバーなしテストを書き分けられる。</li>
+<li><code>TestRestTemplate</code> を使い続けるには <code>spring-boot-resttestclient</code> 依存と <code>@AutoConfigureTestRestTemplate</code> が必要になった。さらに 4.2.0 で <code>@Deprecated(forRemoval = true)</code> となり、4.4.0 で削除予定（<code>RestTemplate</code> 自体も Spring Framework 7.1 で非推奨化）。新規コードでは使わない。</li>
+<li><code>@MockBean</code> / <code>@SpyBean</code> は削除された。代わりに <code>@MockitoBean</code> / <code>@MockitoSpyBean</code> を使う。ただし E2E でアプリ内部の Bean をモックするのは避けたい（理由は後述のコンテキストキャッシュ）。</li>
+<li>テスト用スターターが技術ごとに分割された（<code>spring-boot-starter-&lt;tech&gt;-test</code>）。Testcontainers は 2.0 系に上がった。</li>
+</ul>
+<h3>最小構成</h3>
+<p>コンテナを <code>@TestConfiguration</code> の <code>@Bean</code> として定義する。コンテナ Bean は他の Bean より先に起動し、後に停止し、コンテキスト 1 つにつき 1 回だけ立ち上がる。</p>
+<pre tabindex="0"><code class="language-java">@TestConfiguration(proxyBeanMethods = false)
+class TestcontainersConfig {
+
+    @Bean
+    @ServiceConnection // 接続情報（*ConnectionDetails）を自動生成する
+    PostgreSQLContainer postgres() {
+        return new PostgreSQLContainer(DockerImageName.parse("postgres:18"));
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-java">@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureRestTestClient
+@Import(TestcontainersConfig.class)
+class OrderApiE2ETest {
+
+    @Autowired
+    RestTestClient client; // 相対 URI は起動したサーバーに解決される
+
+    @Test
+    void 注文を作成して取得できる() {
+        String location = client.post().uri("/orders")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(Map.of("itemId", 1, "quantity", 2))
+            .exchange()
+            .expectStatus().isCreated()
+            .returnResult(Void.class)
+            .getResponseHeaders().getLocation().toString();
+
+        client.get().uri(location)
+            .exchange()
+            .expectStatus().isOk()
+            .expectBody()
+            .jsonPath("$.quantity").isEqualTo(2);
+    }
+}
+</code></pre>
+<ul>
+<li>Testcontainers 2.0 ではアーティファクト名に <code>testcontainers-</code> 接頭辞が付き（例: <code>testcontainers-postgresql</code>）、コンテナクラスは <code>org.testcontainers.&lt;module&gt;</code> パッケージへ移った。JUnit 4 サポートは削除された。イメージ名の指定も必須になった。</li>
+<li>依存は <code>spring-boot-testcontainers</code>、<code>testcontainers-junit-jupiter</code>、対象 DB のモジュールを test スコープで入れる。</li>
+</ul>
+<h3>外部 API を WireMock でスタブする</h3>
+<pre tabindex="0"><code class="language-java">@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureRestTestClient
+@Import(TestcontainersConfig.class)
+@EnableWireMock(@ConfigureWireMock(name = "payment", baseUrlProperties = "payment.base-url"))
+class CheckoutApiE2ETest {
+
+    @InjectWireMock("payment")
+    WireMockServer payment;
+
+    @Test
+    void 決済が成功すると注文が確定する() {
+        payment.stubFor(post("/charges").willReturn(okJson("{\"status\":\"succeeded\"}")));
+        // client で /checkout を叩き、状態を検証する
+    }
+}
+</code></pre>
+<ul>
+<li><code>baseUrlProperties</code> に書いたプロパティ（ここでは <code>payment.base-url</code>）が、起動した WireMock の URL で上書きされる。アプリ側は普段どおり設定値から接続先を読むだけでよい。</li>
+<li><code>org.wiremock.integrations:wiremock-spring-boot</code> は元は個人のプロジェクトで、2024-12 に WireMock の公式統合になった。WireMock 本体の安定版は 3.13.x（4.0 はまだ beta）。</li>
+<li>同じ外部サービスを別プロセスとして立てたいときは、WireMock の Testcontainers モジュール（<code>WireMockContainer</code>）もある。ただし Maven のバージョンはまだ alpha である。</li>
+</ul>
+<h3>REST Assured を使う場合</h3>
+<p>REST Assured は今も活発で、2026-11 に 7.0.0 が出た（既定で JDK の HTTP クライアントを使い、Groovy 依存を同梱しなくなった）。RANDOM_PORT と組み合わせるときは <code>@LocalServerPort</code> で受けたポートを <code>RestAssured.port</code> に設定する。OSS では thingsboard や seatunnel の E2E モジュールが使っている。一方、Spring 自身のリポジトリ（spring-petclinic、start.spring.io）は <code>RestTestClient</code> に移っており、Spring Boot アプリ内に閉じた E2E なら追加依存なしの <code>RestTestClient</code> で十分である。</p>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>トランザクションはロールバックされない: RANDOM_PORT ではクライアントとサーバーが別スレッド・別トランザクションで動く。テストメソッドの <code>@Transactional</code> はサーバー側の書き込みを巻き戻さないと公式が明記している。データは API 経由で作る、テストごとに一意なデータを使う、<code>@BeforeEach</code> で明示的に掃除する、のいずれかで独立性を保つ。</li>
+<li>コンテキストキャッシュを壊さない: キャッシュのキーには <code>@MockitoBean</code>・<code>@DynamicPropertySource</code>・アクティブプロファイル・<code>@TestPropertySource</code> などが含まれる。E2E クラスごとにこれらが違うと、その数だけアプリ全体が起動し直す。E2E 用の基底クラスやメタアノテーションに構成を集約し、全 E2E クラスで同じ構成を共有する（JHipster は <code>@IntegrationTest</code> メタアノテーションでこれをやっている）。</li>
+<li>static な <code>@Container</code> は避ける: <code>@Testcontainers</code> ＋ static <code>@Container</code> はテストクラスの終了時にコンテナを止めるが、キャッシュされたコンテキストは生き残るので、次のクラスが止まったコンテナにつなぎに行って失敗することがある。公式は「コンテナは Spring の Bean として構成することを推奨」している。</li>
+<li>Docker が前提: Testcontainers は Docker（Linux の Docker、Docker Desktop）を必要とする。GitHub Actions の ubuntu ランナーでは追加設定なしで動く。Podman などは公式に積極的なテスト対象ではない。</li>
+<li>開発時にも同じ構成を使える: <code>src/test</code> に <code>SpringApplication.from(MyApplication::main).with(TestcontainersConfig.class).run(args)</code> を呼ぶクラスを置くと、<code>./gradlew bootTestRun</code> や <code>mvn spring-boot:test-run</code> でコンテナ付きのアプリをローカル起動できる。</li>
+</ul>
+<h2>まとめ</h2>
+<p>Spring Boot 4 の API E2E は「RANDOM_PORT ＋ <code>@AutoConfigureRestTestClient</code> ＋ コンテナ Bean と <code>@ServiceConnection</code> ＋ 必要なら <code>@EnableWireMock</code>」が公式寄りの標準形である。構成を全 E2E クラスで揃えてコンテキストキャッシュを効かせ、データの独立性はロールバックに頼らず自分で確保する。</p>
+<h2>参考（参照日: 2026-12-08）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html">Spring Boot Reference — Testing Spring Boot Applications</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/testcontainers.html">Spring Boot Reference — Testcontainers</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/features/dev-services.html">Spring Boot Reference — Development-time Services</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide">Spring Boot 4.0 Migration Guide</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Release-Notes">Spring Boot 4.0 Release Notes</a></li>
+<li><a href="https://docs.spring.io/spring-boot/4.2/api/java/org/springframework/boot/resttestclient/TestRestTemplate.html">Spring Boot 4.2 API — TestRestTemplate（非推奨と削除予定）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/resttestclient.html">Spring Framework Reference — RestTestClient</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html">Spring Framework Reference — Context Caching</a></li>
+<li><a href="https://spring.io/blog/2025/09/30/the-state-of-http-clients-in-spring">Spring Blog — The state of HTTP clients in Spring（2025-09-30）</a></li>
+<li><a href="https://github.com/testcontainers/testcontainers-java/releases">Testcontainers for Java — Releases（2.0.0 の変更点）</a></li>
+<li><a href="https://java.testcontainers.org/supported_docker_environment/">Testcontainers — Supported Docker environment</a></li>
+<li><a href="https://wiremock.org/docs/spring-boot/">WireMock — Spring Boot integration</a></li>
+<li><a href="https://www.wiremock.io/post/wiremock-now-has-an-official-spring-boot-integration">WireMock — WireMock now has an official Spring Boot integration（2024-12）</a></li>
+<li><a href="https://rest-assured.io/">REST Assured</a></li>
+<li><a href="https://github.com/spring-projects/spring-petclinic">spring-projects/spring-petclinic（<code>CrashControllerIntegrationTests</code>、<code>MySqlIntegrationTests</code>）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useReducer の基本・パターン・useState からの書き換え</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>useReducer の基本・パターン・useState からの書き換え</h1>
+  <figure>
+    <figcaption>「＋」を 2 回押すと、どの値から次を計算するか？</figcaption>
+    <div class="map flow">
+      <div><b>初期状態</b><span>件数は 3</span></div>
+      <div><b>1 回目の <code>increment</code></b><span>reducer が 3 を受け取り 4 を返す</span></div>
+      <div><b>2 回目の <code>increment</code></b><span>直前の計算結果 4 を受け取り 5 を返す</span></div>
+    </div>
+    <p>ボタンが送るのは、どちらも「1 回増やしたい」という操作だ。2 回とも表示中の 3 から先に 4 を計算して「4 にする」と送った場合、2 件増えたという情報が失われる。次の値を求める規則を reducer 側に置けば、順に渡される状態を使って計算できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>useReducer</code> は <code>useState</code> と等価な state 管理 hook。「state をどう変えるか（reducer）」と「何が起きたか（action を dispatch）」を分離する。</li>
+<li>シグネチャは <code>const [state, dispatch] = useReducer(reducer, initialArg, init?)</code>。第3引数 <code>init</code> を渡すと初期 state は <code>init(initialArg)</code> で遅延計算される。</li>
+<li>action は慣習として <code>{ type: '...' , ...追加情報 }</code> のオブジェクト。<code>type</code> は「何が起きたか」を表す。</li>
+<li>威力を発揮するのは「相互に関連する複数 state」「前の state に依存する更新」「状態遷移が決まっている（フォーム・トグル群・ステートマシン）」場面。</li>
+<li>TypeScript では action を <strong>discriminated union</strong>（<code>type</code> をリテラルで判別）にすると、<code>switch (action.type)</code> で各 case の payload が型安全に絞り込まれる。</li>
+<li>reducer は純粋関数であること（state を mutate しない・副作用を持たない）が必須。</li>
+</ul><hr></aside>
+
+
+<h2>1. useState の単純な例 → useReducer に書き換える（等価な対比）</h2>
+<h3>カウンター</h3>
+<pre tabindex="0"><code class="language-tsx">// useState 版
+import { useState } from 'react';
+
+function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    &lt;&gt;
+      &lt;button onClick={() =&gt; setCount(count - 1)}&gt;-&lt;/button&gt;
+      &lt;span&gt;{count}&lt;/span&gt;
+      &lt;button onClick={() =&gt; setCount(count + 1)}&gt;+&lt;/button&gt;
+      &lt;button onClick={() =&gt; setCount(0)}&gt;reset&lt;/button&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// useReducer 版（等価）
+import { useReducer } from 'react';
+
+function reducer(state, action) {
+  switch (action.type) {
+    case 'increment': return state + 1;
+    case 'decrement': return state - 1;
+    case 'reset':     return 0;
+    default: throw Error('Unknown action: ' + action.type);
+  }
+}
+
+function Counter() {
+  const [count, dispatch] = useReducer(reducer, 0);
+  return (
+    &lt;&gt;
+      &lt;button onClick={() =&gt; dispatch({ type: 'decrement' })}&gt;-&lt;/button&gt;
+      &lt;span&gt;{count}&lt;/span&gt;
+      &lt;button onClick={() =&gt; dispatch({ type: 'increment' })}&gt;+&lt;/button&gt;
+      &lt;button onClick={() =&gt; dispatch({ type: 'reset' })}&gt;reset&lt;/button&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<p>ポイント: コンポーネント側は「<code>{ type: 'increment' }</code> を dispatch する＝何が起きたかを通知する」だけになり、<code>+1</code> という更新ロジックは reducer に集約される。</p>
+<h3>フォーム</h3>
+<pre tabindex="0"><code class="language-tsx">// useState 版（フィールドごとに setter）
+function Form() {
+  const [name, setName] = useState('');
+  const [age, setAge] = useState(0);
+  return (
+    &lt;&gt;
+      &lt;input value={name} onChange={(e) =&gt; setName(e.target.value)} /&gt;
+      &lt;input value={age} onChange={(e) =&gt; setAge(Number(e.target.value))} /&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// useReducer 版（1 つの state オブジェクトにまとめる）
+const initialState = { name: '', age: 0 };
+
+function reducer(state, action) {
+  switch (action.type) {
+    case 'changed_name': return { ...state, name: action.value };
+    case 'changed_age':  return { ...state, age: action.value };
+    default: throw Error('Unknown action: ' + action.type);
+  }
+}
+
+function Form() {
+  const [state, dispatch] = useReducer(reducer, initialState);
+  return (
+    &lt;&gt;
+      &lt;input
+        value={state.name}
+        onChange={(e) =&gt; dispatch({ type: 'changed_name', value: e.target.value })}
+      /&gt;
+      &lt;input
+        value={state.age}
+        onChange={(e) =&gt; dispatch({ type: 'changed_age', value: Number(e.target.value) })}
+      /&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<hr>
+<h2>2. 基本シグネチャと遅延初期化</h2>
+<pre tabindex="0"><code class="language-tsx">const [state, dispatch] = useReducer(reducer, initialArg, init?);
+</code></pre>
+<ul>
+<li><code>reducer</code>: <code>(state, action) =&gt; nextState</code> の純粋関数。</li>
+<li><code>initialArg</code>: 初期 state（または <code>init</code> に渡す元の値）。</li>
+<li><code>init</code>（省略可）: 初期化関数。指定すると初期 state は <code>init(initialArg)</code> の結果になる。未指定なら <code>initialArg</code> がそのまま初期 state。</li>
+</ul>
+<p>返り値は <code>[現在の state, dispatch 関数]</code> の 2 要素。<code>dispatch(action)</code> は <strong>次のレンダー用に</strong> state を更新する（dispatch 直後に state を読んでも古い値のまま）。</p>
+<h3>init による遅延初期化</h3>
+<p>初期 state の計算が重い場合、<code>init</code> を渡すと「毎レンダーで計算し直す」のを避けられる。</p>
+<pre tabindex="0"><code class="language-tsx">function createInitialState(username) {
+  const todos = [];
+  for (let i = 0; i &lt; 50; i++) {
+    todos.push({ id: i, text: username + "'s task #" + (i + 1) });
+  }
+  return { draft: '', todos };
+}
+
+// 第2引数を init に渡し、初期化は init(username) として実行される
+const [state, dispatch] = useReducer(reducer, username, createInitialState);
+</code></pre>
+<p>注意: <code>useReducer(reducer, createInitialState(username))</code> と直接呼ぶと毎レンダーで関数が実行される（結果は捨てられるが計算は走る）。<code>init</code> 引数で関数自体を渡すのが遅延初期化のポイント。</p>
+<hr>
+<h2>3. action オブジェクトの設計（type と payload）</h2>
+<p>慣習として action は <code>type</code> を持つオブジェクトにする。<code>type</code> は「何が起きたか（ユーザーが何をしたか）」を表す文字列、それ以外のフィールドにイベントの付加情報を載せる。</p>
+<pre tabindex="0"><code class="language-tsx">// type だけ
+dispatch({ type: 'incremented_age' });
+
+// type + 追加情報（react.dev では nextName のように直接フィールドを置く例が多い）
+dispatch({ type: 'changed_name', nextName: e.target.value });
+
+// payload にまとめるスタイル（Redux 系で一般的）
+dispatch({ type: 'added', payload: { id, text } });
+</code></pre>
+<p>設計の指針（react.dev）:</p>
+<ul>
+<li><code>type</code> は「どう state を変えるか」ではなく「<strong>何が起きたか</strong>」を表す名前にする（<code>set_field</code> より <code>changed_name</code> など）。</li>
+<li>1 つのユーザー操作 = 1 つの action。フォームリセットなら <code>{ type: 'reset_form' }</code> 1 回で、フィールドごとに複数 dispatch しない。</li>
+<li>action に載せる情報は最小限に。</li>
+</ul>
+<p><code>payload</code> という単一キーにまとめるか、フィールドを直接置くかは流儀の差。react.dev のチュートリアルはフィールド直置き、Redux 文化では <code>payload</code> キーが一般的。どちらでもよい。</p>
+<hr>
+<h2>4. useReducer が威力を発揮する具体例</h2>
+<h3>(a) 相互に関連する複数の state</h3>
+<p>複数フィールドを 1 オブジェクトで持ち、更新ロジックを reducer に集約できる（上記フォーム例）。setter が散らばらず、「どの操作でどう変わるか」を 1 箇所で見渡せる。</p>
+<h3>(b) 前の state に依存する更新</h3>
+<p>reducer は常に最新の <code>state</code> を引数で受け取るので、<code>state.count + 1</code> のような前依存更新を安全に書ける。</p>
+<pre tabindex="0"><code class="language-tsx">function reducer(state, action) {
+  switch (action.type) {
+    case 'increment': return { ...state, count: state.count + 1 };
+    default: throw Error('Unknown action');
+  }
+}
+</code></pre>
+<h3>(c) トグル群（同種の操作が多いリスト）</h3>
+<p>ハンドラが増えても action の type で分岐できるので、コンポーネント側がすっきりする。</p>
+<pre tabindex="0"><code class="language-tsx">function reducer(tasks, action) {
+  switch (action.type) {
+    case 'added':
+      return [...tasks, { id: action.id, text: action.text, done: false }];
+    case 'toggled':
+      return tasks.map((t) =&gt;
+        t.id === action.id ? { ...t, done: !t.done } : t
+      );
+    case 'deleted':
+      return tasks.filter((t) =&gt; t.id !== action.id);
+    default:
+      throw Error('Unknown action: ' + action.type);
+  }
+}
+
+const [tasks, dispatch] = useReducer(reducer, initialTasks);
+// dispatch({ type: 'toggled', id }) のように使う
+</code></pre>
+<h3>(d) 状態遷移が決まっている（ステートマシン的）</h3>
+<p>「取りうる状態」と「許される遷移」が決まっているものは reducer と相性が良い。不正な遷移を reducer 側で弾ける。</p>
+<pre tabindex="0"><code class="language-tsx">// idle → loading → success / error の遷移
+const initial = { status: 'idle', data: null, error: null };
+
+function reducer(state, action) {
+  switch (action.type) {
+    case 'fetch':    return { status: 'loading', data: null, error: null };
+    case 'resolved': return { status: 'success', data: action.data, error: null };
+    case 'rejected': return { status: 'error',   data: null, error: action.error };
+    default: throw Error('Unknown action: ' + action.type);
+  }
+}
+</code></pre>
+<p>useReducer が有効な目安（react.dev）: イベントハンドラをまたいで state 更新が多い／state 更新のバグが頻発する／構造を入れて見通しを良くしたい、というとき。reducer は純粋関数なので、コンポーネントから切り出して単体テストしやすく、<code>console.log</code> を仕込めばすべての更新とその原因を追える利点もある。逆に単純な state なら <code>useState</code> のままで十分。両者は同じコンポーネント内で併用・相互変換が自由。</p>
+<hr>
+<h2>5. TypeScript での action 型付け（discriminated union）</h2>
+<p><code>type</code> フィールドをリテラル型で持たせた <strong>discriminated union</strong> にすると、<code>switch (action.type)</code> の各 case 内で action の payload が自動的に絞り込まれる（型安全）。</p>
+<pre tabindex="0"><code class="language-tsx">import { useReducer } from 'react';
+
+type State = { name: string; age: number };
+
+// 各 action を | で union。type がリテラルで判別子になる
+type Action =
+  | { type: 'changed_name'; value: string }
+  | { type: 'changed_age'; value: number }
+  | { type: 'reset' };
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'changed_name':
+      // ここでは action は { type: 'changed_name'; value: string } に絞り込まれる
+      return { ...state, name: action.value };
+    case 'changed_age':
+      return { ...state, age: action.value }; // action.value は number
+    case 'reset':
+      return { name: '', age: 0 };
+    default: {
+      // 全 case を網羅していれば action は never になる（網羅性チェック）
+      const _exhaustive: never = action;
+      throw Error('Unknown action: ' + (_exhaustive as Action).type);
+    }
+  }
+}
+
+function Form() {
+  const [state, dispatch] = useReducer(reducer, { name: '', age: 0 });
+  // dispatch({ type: 'changed_name', value: 'x' }) // OK
+  // dispatch({ type: 'changed_name', value: 1 })   // 型エラー（value は string）
+  return null;
+}
+</code></pre>
+<p>ポイント:</p>
+<ul>
+<li>union の各メンバーが必要な payload だけを持つので、<code>changed_name</code> に number を渡すなどのミスがコンパイル時に弾かれる。</li>
+<li><code>default</code> で <code>never</code> 代入を使うと、後から action を増やしたとき網羅漏れを型エラーで気づける（網羅性チェック）。</li>
+<li><code>useReducer&lt;React.Reducer&lt;State, Action&gt;&gt;(...)</code> のようにジェネリクスで明示することもできるが、reducer の引数・返り値に型を付けておけば多くの場合は推論で足りる。</li>
+</ul>
+<hr>
+<h2>まとめ</h2>
+<ol>
+<li><code>useReducer</code> は state を「reducer（どう変わるか）」と「dispatch する action（何が起きたか）」に分離する hook。<code>useState</code> と等価で相互変換可能。</li>
+<li>シグネチャは <code>useReducer(reducer, initialArg, init?)</code>。<code>init</code> を関数で渡すと初期 state を遅延計算できる。</li>
+<li>action は <code>{ type, ...情報 }</code> の慣習。<code>type</code> は「何が起きたか」を表す。</li>
+<li>相互に関連する複数 state・前依存更新・決まった状態遷移（フォーム／トグル群／ステートマシン）で威力を発揮する。</li>
+<li>TypeScript では action を discriminated union にすると payload が型安全に絞り込まれ、<code>never</code> 代入で網羅性も担保できる。</li>
+<li>reducer は純粋関数（mutate しない・副作用なし）が必須。</li>
+</ol>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/reference/react/useReducer">React 公式 useReducer リファレンス（シグネチャ・init による遅延初期化・dispatch・action の慣習・カウンター/フォーム例）</a></li>
+<li><a href="https://react.dev/learn/extracting-state-logic-into-a-reducer">React 公式「Extracting State Logic into a Reducer」（useState→useReducer の 3 ステップ書き換え・action 設計・使いどころ・reducer を純粋に保つ）</a></li>
+</ul>
+</main>
+</body>
+</html>

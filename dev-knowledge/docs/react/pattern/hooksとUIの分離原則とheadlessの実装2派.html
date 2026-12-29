@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hooks と UI の分離原則 - "headless" の 2 つの実装と英語圏ライブラリの慣行</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>hooks と UI の分離原則 - "headless" の 2 つの実装と英語圏ライブラリの慣行</h1>
+  <figure>
+    <figcaption>同じチェック欄を作るとき、利用者が書く JSX はどう変わるか？</figcaption>
+    <div class="map compare">
+      <div><b>装飾のない部品を使う</b><span>提供されたチェックボックス部品を配置し、枠や印の見た目を決める</span></div>
+      <div><b>フックから属性を受け取る</b><span>自分で <code>input</code> を配置し、返された属性やイベント処理を結び付ける</span></div>
+    </div>
+    <p>チェックの印を丸から四角へ変更するだけなら、どちらの方式でも操作の規則を自分で書き直す必要はない。違いが出るのは入力要素をどこに配置し、必要な属性を誰が付けるかだ。属性を受け取る方式では、値だけを拾ってイベント処理を渡し忘れないようにする。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>"headless" は「<strong>振る舞い・状態管理・アクセシビリティはライブラリ、見た目（markup と styling）は利用者</strong>」という設計方針。実装機構には 2 派ある</li>
+<li><strong>A 派: 非装飾コンポーネント</strong>（Radix UI / Tailwind Labs Headless UI / Ariakit など）— <code>&lt;AlertDialog.Root&gt;</code> 等のコンポーネントを提供、styling は利用者</li>
+<li><strong>B 派: props 返し hook</strong>（React Aria / TanStack Table / React Hook Form / Downshift など）— <code>useCheckbox</code> 等が <code>inputProps</code> 等を返し、JSX は利用者が組む</li>
+<li>どちらも「JSX を hook の戻り値に内包しない」点で render hooks（hook が JSX を返す）と対極</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>「カスタムフックに何を含めるべきか」の設計判断の指針</li>
+<li>"headless" という用語の指す範囲を実装機構レベルで整理</li>
+<li>英語圏主要ライブラリの設計を、実コードベースで確認した上で参照する</li>
+</ul>
+<h2>"headless" の共通定義</h2>
+<p>各ライブラリのドキュメントから:</p>
+<ul>
+<li>TanStack Table: 「Headless UI for building powerful tables &amp; datagrids」「Table does not assume where the data lives」「stays below the visual layer」</li>
+<li>Headless UI (Tailwind Labs): 「Completely unstyled, fully accessible UI components, designed to integrate beautifully with Tailwind CSS」</li>
+<li>React Aria: 「a library of React Hooks (rather than components) that handle behavior, ARIA semantics, internationalization, and adaptive interactions」</li>
+</ul>
+<p>共通点は <strong>「ロジック・アクセシビリティ・キーボード操作・フォーカス管理はライブラリが、見た目は利用者が」</strong> という分業。</p>
+<h2>A 派: 非装飾コンポーネント</h2>
+<p>ライブラリが<strong>コンポーネント</strong>を提供し、利用者は styling（と必要に応じてマークアップ）を担当する。</p>
+<h3>Radix UI の例</h3>
+<pre tabindex="0"><code class="language-tsx">import * as AlertDialog from '@radix-ui/react-alert-dialog';
+
+export function DeleteButton({ itemName, onConfirm }: { itemName: string; onConfirm: () =&gt; void }) {
+  return (
+    &lt;AlertDialog.Root&gt;
+      &lt;AlertDialog.Trigger asChild&gt;
+        &lt;button className="px-4 py-2 bg-red-500 text-white rounded"&gt;
+          削除
+        &lt;/button&gt;
+      &lt;/AlertDialog.Trigger&gt;
+      &lt;AlertDialog.Portal&gt;
+        &lt;AlertDialog.Overlay className="fixed inset-0 bg-black/50" /&gt;
+        &lt;AlertDialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white p-6 rounded"&gt;
+          &lt;AlertDialog.Title className="text-lg font-bold"&gt;削除確認&lt;/AlertDialog.Title&gt;
+          &lt;AlertDialog.Description className="mt-2"&gt;
+            「{itemName}」を削除します。この操作は取り消せません。
+          &lt;/AlertDialog.Description&gt;
+          &lt;div className="mt-4 flex gap-2 justify-end"&gt;
+            &lt;AlertDialog.Cancel asChild&gt;
+              &lt;button className="px-4 py-2 border rounded"&gt;キャンセル&lt;/button&gt;
+            &lt;/AlertDialog.Cancel&gt;
+            &lt;AlertDialog.Action asChild&gt;
+              &lt;button onClick={onConfirm} className="px-4 py-2 bg-red-500 text-white rounded"&gt;
+                削除
+              &lt;/button&gt;
+            &lt;/AlertDialog.Action&gt;
+          &lt;/div&gt;
+        &lt;/AlertDialog.Content&gt;
+      &lt;/AlertDialog.Portal&gt;
+    &lt;/AlertDialog.Root&gt;
+  );
+}
+</code></pre>
+<p>Composable な primitives を組み合わせる。styling は CSS（上記は Tailwind 例）で。</p>
+<h3>Headless UI (Tailwind Labs) の例</h3>
+<pre tabindex="0"><code class="language-tsx">import { Checkbox, Field, Label } from '@headlessui/react';
+import { useState } from 'react';
+
+export function SubscribeForm() {
+  const [enabled, setEnabled] = useState(false);
+
+  return (
+    &lt;Field className="flex items-center gap-2"&gt;
+      &lt;Checkbox
+        checked={enabled}
+        onChange={setEnabled}
+        className="group block size-4 rounded border bg-white data-checked:bg-blue-500"
+      &gt;
+        &lt;svg
+          className="stroke-white opacity-0 group-data-checked:opacity-100"
+          viewBox="0 0 14 14"
+          fill="none"
+        &gt;
+          &lt;path d="M3 8L6 11L11 3.5" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /&gt;
+        &lt;/svg&gt;
+      &lt;/Checkbox&gt;
+      &lt;Label&gt;ベータ機能を有効にする&lt;/Label&gt;
+    &lt;/Field&gt;
+  );
+}
+</code></pre>
+<p>unstyled なコンポーネント。<code>data-checked</code> 等の data 属性で状態を CSS から拾える設計。v2.0 以降は内部で React Aria の hooks を使用している（Tailwind Labs ブログで明言）。</p>
+<h2>B 派: props 返し hook</h2>
+<p>ライブラリが <strong>hook を提供し、hook は state と props（spread して DOM 要素に渡す用のオブジェクト）を返す</strong>。JSX は利用者が組み立てる。</p>
+<h3>React Aria の例</h3>
+<pre tabindex="0"><code class="language-tsx">import { useRef } from 'react';
+import { useToggleState } from 'react-stately';
+import { useCheckbox, useFocusRing, VisuallyHidden } from 'react-aria';
+import type { AriaCheckboxProps } from 'react-aria';
+
+type CheckboxProps = AriaCheckboxProps &amp; {
+  children: React.ReactNode;
+};
+
+// 利用者が自分で書くカスタム Checkbox コンポーネント
+export function Checkbox(props: CheckboxProps) {
+  const state = useToggleState(props);
+  const ref = useRef&lt;HTMLInputElement&gt;(null);
+  const { inputProps } = useCheckbox(props, state, ref);
+  const { isFocusVisible, focusProps } = useFocusRing();
+
+  return (
+    &lt;label style={{ display: 'flex', alignItems: 'center', gap: 8 }}&gt;
+      &lt;VisuallyHidden&gt;
+        &lt;input {...inputProps} {...focusProps} ref={ref} /&gt;
+      &lt;/VisuallyHidden&gt;
+      &lt;svg
+        width={20}
+        height={20}
+        aria-hidden="true"
+        style={{
+          border: isFocusVisible ? '2px solid blue' : '1px solid #ccc',
+          borderRadius: 4,
+        }}
+      &gt;
+        &lt;rect
+          x={5}
+          y={5}
+          width={10}
+          height={10}
+          fill={state.isSelected ? 'orange' : 'none'}
+        /&gt;
+      &lt;/svg&gt;
+      {props.children}
+    &lt;/label&gt;
+  );
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// 使う側
+import { useState } from 'react';
+import { Checkbox } from './Checkbox';
+
+export function App() {
+  const [selected, setSelected] = useState(false);
+  return (
+    &lt;Checkbox isSelected={selected} onChange={setSelected}&gt;
+      購読する
+    &lt;/Checkbox&gt;
+  );
+}
+</code></pre>
+<p><code>useCheckbox</code> は <code>{ inputProps, ... }</code> を返すだけ。<code>&lt;input&gt;</code> を書くのも <code>&lt;label&gt;</code> で囲むのも <code>&lt;VisuallyHidden&gt;</code> で隠して SVG で自前のチェックボックスを描くのも、全て利用者の責任。</p>
+<h3>TanStack Table の例</h3>
+<pre tabindex="0"><code class="language-tsx">import {
+  createColumnHelper,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from '@tanstack/react-table';
+
+type Person = {
+  firstName: string;
+  lastName: string;
+  age: number;
+};
+
+const data: Person[] = [
+  { firstName: 'tanner', lastName: 'linsley', age: 24 },
+  { firstName: 'tandy', lastName: 'miller', age: 40 },
+  { firstName: 'joe', lastName: 'dirte', age: 45 },
+];
+
+const columnHelper = createColumnHelper&lt;Person&gt;();
+
+const columns = [
+  columnHelper.accessor('firstName', {
+    header: 'First Name',
+    cell: (info) =&gt; info.getValue(),
+  }),
+  columnHelper.accessor((row) =&gt; row.lastName, {
+    id: 'lastName',
+    header: () =&gt; &lt;span&gt;Last Name&lt;/span&gt;,
+    cell: (info) =&gt; &lt;i&gt;{info.getValue()}&lt;/i&gt;,
+  }),
+  columnHelper.accessor('age', {
+    header: 'Age',
+    cell: (info) =&gt; info.getValue(),
+  }),
+];
+
+export function PersonTable() {
+  const table = useReactTable({
+    data,
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+  });
+
+  return (
+    &lt;table&gt;
+      &lt;thead&gt;
+        {table.getHeaderGroups().map((headerGroup) =&gt; (
+          &lt;tr&gt;
+            {headerGroup.headers.map((header) =&gt; (
+              &lt;th&gt;
+                {flexRender(header.column.columnDef.header, header.getContext())}
+              &lt;/th&gt;
+            ))}
+          &lt;/tr&gt;
+        ))}
+      &lt;/thead&gt;
+      &lt;tbody&gt;
+        {table.getRowModel().rows.map((row) =&gt; (
+          &lt;tr&gt;
+            {row.getVisibleCells().map((cell) =&gt; (
+              &lt;td&gt;
+                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              &lt;/td&gt;
+            ))}
+          &lt;/tr&gt;
+        ))}
+      &lt;/tbody&gt;
+    &lt;/table&gt;
+  );
+}
+</code></pre>
+<p><code>useReactTable</code> は <code>table</code> インスタンスを返す。<code>&lt;table&gt;</code> を書くのも <code>flexRender</code> で渡すのも利用者。<code>flexRender</code> は内部的に「columnDef.header が関数なら <code>&lt;Comp {...props} /&gt;</code> で呼び、そうでなければ値を返す」という分岐をしている（ソース確認済み）。</p>
+<h3>React Hook Form の例</h3>
+<pre tabindex="0"><code class="language-tsx">import { useForm } from 'react-hook-form';
+
+type FormValues = {
+  email: string;
+  password: string;
+};
+
+export function LoginForm() {
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm&lt;FormValues&gt;();
+
+  const onSubmit = async (data: FormValues) =&gt; {
+    await fetch('/api/login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  };
+
+  return (
+    &lt;form onSubmit={handleSubmit(onSubmit)}&gt;
+      &lt;div&gt;
+        &lt;label htmlFor="email"&gt;Email&lt;/label&gt;
+        &lt;input
+          id="email"
+          {...register('email', {
+            required: 'メールアドレスは必須です',
+            pattern: {
+              value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+              message: '正しいメールアドレスを入力してください',
+            },
+          })}
+        /&gt;
+        {errors.email &amp;&amp; &lt;span role="alert"&gt;{errors.email.message}&lt;/span&gt;}
+      &lt;/div&gt;
+      &lt;div&gt;
+        &lt;label htmlFor="password"&gt;Password&lt;/label&gt;
+        &lt;input
+          id="password"
+          type="password"
+          {...register('password', {
+            required: 'パスワードは必須です',
+            minLength: { value: 8, message: '8 文字以上' },
+          })}
+        /&gt;
+        {errors.password &amp;&amp; &lt;span role="alert"&gt;{errors.password.message}&lt;/span&gt;}
+      &lt;/div&gt;
+      &lt;button type="submit" disabled={isSubmitting}&gt;
+        {isSubmitting ? '送信中...' : 'ログイン'}
+      &lt;/button&gt;
+    &lt;/form&gt;
+  );
+}
+</code></pre>
+<p><code>useForm</code> は state と関数のみを返す。<code>register("email")</code> は input に spread する props（<code>onChange</code>, <code>onBlur</code>, <code>ref</code>, <code>name</code>）を返す。JSX、レイアウト、styling、エラーメッセージの表示位置、全て利用者が決める。</p>
+<h2>凝集性 vs 再利用性のトレードオフ</h2>
+<p>UI を内包した hook（render hooks）と、UI を持たない hook（headless）の対比:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>凝集性</th><th>UI からの分離</th><th>ロジック再利用</th></tr></thead><tbody><tr><td>render hooks（<code>useCheckbox</code> が JSX 返す）</td><td>◎</td><td>✗</td><td>✗</td></tr><tr><td>headless（<code>useCheckbox</code> が props 返す）</td><td>△</td><td>◎</td><td>◎</td></tr></tbody></table></div>
+<p>具体例で示す。<code>useFormField</code> 型の純粋ロジック hook なら、同じロジックを <code>&lt;input&gt;</code> でも MUI の <code>&lt;TextField&gt;</code> でも自前コンポーネントでも使い回せる:</p>
+<pre tabindex="0"><code class="language-tsx">// useFormField.ts — UI を知らないロジック hook
+import { useState } from 'react';
+
+type Validator&lt;T&gt; = (value: T) =&gt; string | null;
+
+export function useFormField&lt;T&gt;(initial: T, validate?: Validator&lt;T&gt;) {
+  const [value, setValue] = useState(initial);
+  const [touched, setTouched] = useState(false);
+  const error = touched &amp;&amp; validate ? validate(value) : null;
+
+  return {
+    value,
+    onChange: (next: T) =&gt; setValue(next),
+    onBlur: () =&gt; setTouched(true),
+    error,
+    isInvalid: error !== null,
+  };
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// 異なる UI に同じロジックを流用できる
+import { TextField } from '@mui/material';
+import { useFormField } from './useFormField';
+
+const validateEmail = (v: string) =&gt;
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : 'invalid email';
+
+// プレーン HTML
+function PlainEmailInput() {
+  const field = useFormField('', validateEmail);
+  return (
+    &lt;div&gt;
+      &lt;input
+        type="email"
+        value={field.value}
+        onChange={(e) =&gt; field.onChange(e.currentTarget.value)}
+        onBlur={field.onBlur}
+      /&gt;
+      {field.error &amp;&amp; &lt;p style={{ color: 'red' }}&gt;{field.error}&lt;/p&gt;}
+    &lt;/div&gt;
+  );
+}
+
+// MUI
+function MuiEmailInput() {
+  const field = useFormField('', validateEmail);
+  return (
+    &lt;TextField
+      label="Email"
+      type="email"
+      value={field.value}
+      onChange={(e) =&gt; field.onChange(e.currentTarget.value)}
+      onBlur={field.onBlur}
+      error={field.isInvalid}
+      helperText={field.error ?? ''}
+    /&gt;
+  );
+}
+</code></pre>
+<p>逆に <code>useCheckbox</code> が <code>&lt;input type="checkbox" /&gt;</code> を返すように作られていたら、MUI Checkbox では使えない、自社 DS では使えない。</p>
+<h2>内部実装としては許容できる</h2>
+<p>uhyo 氏が指摘する「内部実装としてのカスタムフック」の使い方なら、render hooks 系も問題にならない:</p>
+<pre tabindex="0"><code class="language-tsx">// SomeComplexForm.tsx
+import { useState } from 'react';
+
+// SomeComplexForm 内部だけで使われる private な hook
+function useEmailField() {
+  const [value, setValue] = useState('');
+  const [touched, setTouched] = useState(false);
+  const isValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+  const field = (
+    &lt;div&gt;
+      &lt;input
+        type="email"
+        value={value}
+        onChange={(e) =&gt; setValue(e.currentTarget.value)}
+        onBlur={() =&gt; setTouched(true)}
+      /&gt;
+      {touched &amp;&amp; !isValid &amp;&amp; &lt;p style={{ color: 'red' }}&gt;invalid email&lt;/p&gt;}
+    &lt;/div&gt;
+  );
+
+  return { value, isValid, field };
+}
+
+export function SomeComplexForm() {
+  const email = useEmailField();
+  // この hook は外には export しない
+
+  return (
+    &lt;form&gt;
+      &lt;label&gt;Email&lt;/label&gt;
+      {email.field}
+      &lt;button type="submit" disabled={!email.isValid}&gt;送信&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}
+</code></pre>
+<p>再利用しない前提なら層構造を破壊しない。<strong>外部 API として公開した瞬間に、利用者は UI を変えられなくなる</strong>のが問題。<code>material-ui-confirm</code> が Material UI に縛られて Tailwind プロジェクトでは使いにくいのと同じ構造。</p>
+<h2>英語圏での批判</h2>
+<p>devstation の記事「Why You Shouldn't Put JSX in Custom React Hooks」が代表的な批判。要点:</p>
+<ol>
+<li><strong>再利用性</strong>: JSX が特定の UI 実装に結びつくため、異なる文脈での再利用が難しい</li>
+<li><strong>パフォーマンス</strong>: JSX が毎レンダーで実行される</li>
+<li><strong>テスト容易性</strong>: hook を単体でテストするのが難しくなる</li>
+</ol>
+<p>結論として「JSX を custom hooks に含めず、必要なデータや state を返すようにし、呼び出し側コンポーネントにレンダリングを任せるべき」と書かれている。これは render hooks への直接的な対抗論で、英語圏ではこちらの立場のほうが優勢。</p>
+<h2>推奨</h2>
+<ul>
+<li><strong>公開 API（ライブラリ / 共有コンポーネント）</strong> → <strong>headless（A 派 or B 派）で書く</strong></li>
+<li><strong>コンポーネント内部の private な整理整頓</strong> → render hooks 系も許容</li>
+<li>共有 UI（ダイアログ等）が必要なら <strong>Provider + 通常のコンポーネント</strong></li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>"headless" は機構レベルでは A 派（非装飾コンポーネント）と B 派（props 返し hook）に分かれるが、「JSX を hook の戻り値に内包しない」点で共通</li>
+<li>英語圏の主要ライブラリ（React Aria / TanStack Table / Radix UI / Headless UI / Downshift / React Hook Form）はすべて headless 方針</li>
+<li>render hooks（hook が JSX を返す）はこれらの対極で、ライブラリ採用例は確認できない</li>
+<li>「凝集性」を理由に UI を hook に内包させると、再利用性を失う構造的トレードオフを引き受けることになる</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react-spectrum.adobe.com/react-aria/">React Aria</a></li>
+<li><a href="https://react-spectrum.adobe.com/react-aria/useCheckbox.html">React Aria useCheckbox</a></li>
+<li><a href="https://tanstack.com/table/latest">TanStack Table</a></li>
+<li><a href="https://github.com/TanStack/table/blob/main/packages/react-table/src/index.tsx">TanStack Table flexRender 実装</a></li>
+<li><a href="https://headlessui.com/">Headless UI (Tailwind Labs)</a></li>
+<li><a href="https://tailwindcss.com/blog/headless-ui-v2">Headless UI v2.0 リリース（React Aria 採用）</a></li>
+<li><a href="https://www.radix-ui.com/primitives">Radix UI Primitives</a></li>
+<li><a href="https://react-hook-form.com/">React Hook Form</a></li>
+<li><a href="https://www.downshift-js.com/">Downshift</a></li>
+<li><a href="https://devstation.hashnode.dev/why-you-shouldnt-put-jsx-in-custom-react-hooks">devstation「Why You Shouldn't Put JSX in Custom React Hooks」</a></li>
+</ul>
+</main>
+</body>
+</html>

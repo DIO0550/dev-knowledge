@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring のテストを Transactional でロールバックすると本番で起きる失敗を見逃す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>java / transaction</header>
+  <h1>Spring のテストを Transactional でロールバックすると本番で起きる失敗を見逃す</h1>
+  <figure>
+    <figcaption>重複した注文番号を保存したテストがなぜ通ったか？</figcaption>
+    <div class="map compare">
+      <div><b>テスト終了時に取消</b><span>INSERT を実行する前に保留中の変更が消える場合がある</span></div>
+      <div><b>実際に書き出す</b><span>INSERT が届くと DB が一意制約を検査する</span></div>
+    </div>
+    <p>保存を予約した段階で例外が出ないことは、DB が注文を受け入れた証拠にはならない。明示的にフラッシュすれば書き出し時の違反を検出できる。確定時まで検査が遅延する制約ならコミットも必要だ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>テストの <code>@Transactional</code> は便利だが、テスト全体が 1 つのトランザクションに包まれるので、本番とは境界が変わる。ここから 4 種類の見逃しが起きる。</li>
+<li>JPA ではフラッシュされないまま終わるので、制約違反などの SQL エラーが出ない（公式が「false positive」と呼んでいる）。<code>flush()</code> を明示する。</li>
+<li>遅延ロードが常に成功する。本番ではトランザクションの外で <code>LazyInitializationException</code> になるコードが、テストでは通る。</li>
+<li>AFTER_COMMIT の <code>@TransactionalEventListener</code> が呼ばれず、<code>REQUIRES_NEW</code> の書き込みはロールバックされずに残る。</li>
+<li><code>RANDOM_PORT</code> / <code>DEFINED_PORT</code> の E2E では、サーバー側の処理がそもそもロールバックされない。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p><code>@DataJpaTest</code> や <code>@SpringBootTest</code> ＋ <code>@Transactional</code> のテストはすべて通っているのに、本番で次のような失敗が起きる。</p>
+<ul>
+<li>一意制約違反（<code>DataIntegrityViolationException</code>）がテストでは出ない。</li>
+<li>コントローラーや DTO 変換で <code>LazyInitializationException</code> になる。</li>
+<li>コミット後に送るはずのメールやキャッシュ削除が、テストでは確認できない。</li>
+<li><code>REQUIRES_NEW</code> で書いた行がテストのあとに残り、別のテストが順序依存で落ちる。</li>
+</ul>
+<p>環境は Spring Boot 4.2.0 / Spring Framework 7.1.0 / Hibernate。<code>@DataJpaTest</code>・<code>@JdbcTest</code>・<code>@DataJdbcTest</code>・<code>@JooqTest</code> は既定でトランザクション付きになり、各テストの最後にロールバックする。</p>
+<h2>原因</h2>
+<p>テストに <code>@Transactional</code> を付けると、<code>TransactionalTestExecutionListener</code> がテストメソッドの前にトランザクションを開始し、終わったら既定でロールバックする。テスト対象のサービスの <code>@Transactional</code>（<code>REQUIRED</code>）は、このテストのトランザクションに参加するだけになる。</p>
+<pre tabindex="0"><code class="language-text">本番:     [tx: サービスのメソッド] → コミット（フラッシュ・制約チェック・AFTER_COMMIT） → コントローラー（tx の外）
+テスト:   [tx: テストメソッド全体 ─ サービス ─ アサーション] → ロールバック
+</code></pre>
+<p>そのため、本番では境界で起きることがテストでは起きない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>見逃し</th><th>理由</th></tr></thead><tbody><tr><td>SQL エラーが出ない</td><td>Hibernate は更新をためておき、コミット時にまとめてフラッシュする。ロールバックで終わると SQL が一度も発行されない</td></tr><tr><td>遅延ロードが成功する</td><td>永続化コンテキストがテストの最後まで開いているので、アサーションで関連をたどっても読み込める</td></tr><tr><td>AFTER_COMMIT のリスナーが動かない</td><td>コミットされないので、コミット後の同期処理が呼ばれない</td></tr><tr><td><code>REQUIRES_NEW</code> の書き込みが残る</td><td>別の物理トランザクションでコミットされるので、テストのロールバックの対象外</td></tr></tbody></table></div>
+<p>Spring Framework の公式リファレンスは、ORM のコードをテストするときの注意として、フラッシュを明示しないと「false positive」になると書いている。</p>
+<blockquote>
+<p>Failing to flush the underlying unit of work can produce false positives: Your test passes, but the same code throws an exception in a live, production environment.</p>
+</blockquote>
+<p><code>RANDOM_PORT</code> / <code>DEFINED_PORT</code> については、Spring Boot の公式リファレンスが「HTTP クライアントとサーバーは別スレッド・別トランザクションで動くので、サーバー側で始まったトランザクションはロールバックされない」と明記している。</p>
+<h2>解決</h2>
+<h3>1. JPA のテストでは flush してから検証する</h3>
+<pre tabindex="0"><code class="language-java">@Test
+void duplicateEmailIsRejected() {
+    userService.register("a@example.com");
+    assertThatThrownBy(() -&gt; {
+        userService.register("a@example.com");
+        entityManager.flush(); // ここで初めて INSERT が流れて制約違反になる
+    }).isInstanceOf(PersistenceException.class);
+}
+</code></pre>
+<p>JHipster の生成テストも、トランザクション付きのテストの中で <code>em.flush()</code> を呼んでから検証している。</p>
+<h3>2. 遅延ロードを含む検証は、トランザクションの外で行う</h3>
+<p>サービスの戻り値を、本番と同じくトランザクションの外で使うテストを用意する。テストのクラスやメソッドに <code>@Transactional(propagation = Propagation.NOT_SUPPORTED)</code> を付けると、そのテストはトランザクションなしで動く（Spring Boot の公式例もこの方法でトランザクションを無効にしている）。その場合はデータの後片付けを自分で行う。</p>
+<h3>3. コミット後の処理は、コミットさせて確かめる</h3>
+<p><code>TestTransaction</code> でテストの途中でトランザクションを終わらせられる。</p>
+<pre tabindex="0"><code class="language-java">TestTransaction.flagForCommit();
+TestTransaction.end(); // ここでコミットされ、AFTER_COMMIT のリスナーが動く
+</code></pre>
+<p>コミットしたデータは残るので、後片付けが必要になる。Spring Modulith を使っているなら <code>Scenario</code> API の方がイベント連携のテストを書きやすい。</p>
+<h3>4. E2E とロールバック前提のテストを分ける</h3>
+<p><code>RANDOM_PORT</code> の E2E ではロールバックに頼らず、テストごとに一意なデータを使うか明示的に掃除する。詳細は <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-api-e2e-random-port-testcontainers">Spring Boot の API E2E は RANDOM_PORT と RestTestClient と Testcontainers で組む</a> と <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/java-e2e-ci-speed-and-flaky-tests">Java の E2E を CI で速く安定させるにはコンテキストとコンテナを使い回し flaky を可視化して再実行する</a> で扱っている。</p>
+<h3>OSS での使われ方</h3>
+<ul>
+<li>spring-petclinic: <code>@DataJpaTest</code> の自動ロールバックだけに頼っており、Javadoc に「後片付けは不要」と書いている。</li>
+<li>JHipster: MockMvc の結合テストのほぼすべてに <code>@Transactional</code> を付けたうえで、<code>@AfterEach</code> でも行を消して件数を検証している。ロールバックと明示的な掃除を二重にしている。</li>
+<li>thingsboard: ロールバックには頼らず、<code>@After</code> でテナントごと削除している。</li>
+</ul>
+<p>規模が大きい OSS ほど、ロールバック任せにしない傾向がある。</p>
+<h3>テストの書き方の補足</h3>
+<ul>
+<li><code>@BeforeEach</code> などのライフサイクルメソッドには <code>@Transactional</code> が効かない。テストメソッドのトランザクションの前後で処理したいなら <code>@BeforeTransaction</code> / <code>@AfterTransaction</code> を使う。</li>
+<li>JUnit の <code>assertTimeoutPreemptively</code> は別スレッドでテストを実行するので、その中の処理はテストのトランザクションに入らず、コミットされて残る。</li>
+</ul>
+<h2>まとめ</h2>
+<p>テストの <code>@Transactional</code> はデータの後片付けを楽にするための仕組みで、本番のトランザクション境界を再現するものではない。境界で起きること（フラッシュ・遅延ロード・コミット後処理）を確かめたいテストでは、使わないか、<code>flush()</code> や <code>TestTransaction</code> で境界を作る。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/tx.html">Transaction Management（Spring Framework Reference: Testing）</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html">Testing Spring Boot Applications（Spring Boot Reference）</a></li>
+<li><a href="https://github.com/spring-projects/spring-petclinic/blob/1a87d2987d2cb7bd4247859db286b068cad1c40c/src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java#L72">spring-petclinic: ClinicServiceTests.java</a></li>
+<li><a href="https://github.com/jhipster/jhipster-sample-app/blob/cd6f935f6733d51b7051d1f50d418263ebc0dcd2/src/test/java/io/github/jhipster/sample/web/rest/OperationResourceIT.java#L395">JHipster sample: OperationResourceIT.java</a></li>
+<li><a href="https://github.com/jhipster/jhipster-sample-app/blob/cd6f935f6733d51b7051d1f50d418263ebc0dcd2/src/test/java/io/github/jhipster/sample/web/rest/UserResourceIT.java#L121-L135">JHipster sample: UserResourceIT.java</a></li>
+<li><a href="https://github.com/thingsboard/thingsboard/blob/f5169f6a7ac4cfffa7eaa530214f19817fdb92e4/dao/src/test/java/org/thingsboard/server/dao/service/AbstractServiceTest.java#L146-L149">thingsboard: AbstractServiceTest.java</a></li>
+</ul>
+</main>
+</body>
+</html>

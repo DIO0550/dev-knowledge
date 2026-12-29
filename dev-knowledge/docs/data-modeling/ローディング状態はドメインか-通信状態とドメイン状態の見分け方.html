@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ローディング状態はドメインか？通信状態とドメイン状態の見分け方</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>ローディング状態はドメインか？通信状態とドメイン状態の見分け方</h1>
+  <figure>
+    <figcaption>「審査中」の画面を再読み込みすると、審査が始め直されるか？</figcaption>
+    <div class="map timeline">
+      <div><b>取得済み</b><span>申請は審査中</span></div>
+      <div><b>再取得中</b><span>画面は通信中。申請は審査中のまま</span></div>
+      <div><b>応答後</b><span>画面の通信は完了。申請はまだ審査中</span></div>
+    </div>
+    <p>通信が一瞬で終わっても、担当者が承認するまで申請は審査中だ。通信中という一つの値で申請状態を上書きすると、直前まで表示できていた審査状況を失う。取得の進み具合と申請の状態を別々に持てば同時に表示できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>loading</code> / <code>pending</code> のような取得中フラグは基本的に<strong>ドメインではなく通信・アプリケーション層の関心事</strong>。</li>
+<li>見分け方は「その状態が業務ルール（ユビキタス言語）に登場するか」。「審査中」はドメイン、「fetch中」は違う。</li>
+<li>迷ったら「バックエンドを同期APIに置き換えても残る状態か？」と問う。残るならドメイン、消えるなら通信状態。</li>
+<li>構造としては RemoteData（外側・通信状態）がドメイン型（内側）を<strong>包む</strong>。ドメインモデルに <code>isLoading</code> を混ぜない。</li>
+<li>TanStack Query 利用時は query 層が <code>status</code> / <code>fetchStatus</code> としてすでに所有しているので、自前の RemoteData 型はほぼ不要。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>フロントエンドで「ローディング中かどうか」のような状態をドメインモデルに含めるべきか迷ったときの判断基準。</li>
+<li>同じ boolean / 直和型でも、置き場所（ドメイン層 vs UI・通信層）が変わるケースの整理。</li>
+</ul>
+<h2>原因（なぜ混同が起きるか）</h2>
+<ul>
+<li>どちらも「状態」であり、discriminated union で表現すると見た目が同じになるため。</li>
+<li><code>isLoading: boolean</code> をドメインモデルに直接生やすと、「items が空なのはロード中だから？本当に空？」のような<strong>不正状態が表現可能</strong>になる。RemoteData パターンの原典（Kris Jenkins, 2016）が指摘したのはまさにこの問題で、<code>isInProgress: true</code> かつ <code>error</code> あり かつ <code>data</code> あり、のような矛盾した組み合わせが型上作れてしまう。</li>
+<li>Jenkins 自身の定式化は「<strong>REST リクエストには 4 状態ある</strong>（NotAsked / Loading / Failure / Success）」であり、これは<strong>リクエストのモデル</strong>であってデータそのもののモデルではない。ここを読み飛ばすと「状態＝ドメイン」と混同する。</li>
+</ul>
+<h2>解決（判断基準と構造）</h2>
+<h3>判断基準</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>問い</th><th>Yes → ドメイン</th><th>No → 通信/UI層</th></tr></thead><tbody><tr><td>ドメインエキスパートとの会話に出てくるか</td><td>「審査中は編集不可」</td><td>「fetch中」は出ない</td></tr><tr><td>業務ルール・不変条件がその状態に依存するか</td><td>「承認済みのみ発送可」</td><td>loading は何も規定しない</td></tr><tr><td>バックエンドを同期APIにしても残るか</td><td>「下書き→提出→承認」は残る</td><td>loading は消える</td></tr></tbody></table></div>
+<h3>構造：包む、混ぜない</h3>
+<pre tabindex="0"><code class="language-ts">// ❌ ドメインモデルに通信状態が漏れている
+type Order = {
+  id: OrderId;
+  isLoading: boolean; // 注文自体に「ロード中」という業務的意味はない
+  items: OrderItem[];
+};
+
+// ✅ 通信状態（外側）がドメイン型（内側）を包む
+type RemoteData&lt;E, A&gt; =
+  | { type: "idle" }      // NotAsked：未取得と取得済みを区別する要
+  | { type: "loading" }
+  | { type: "failure"; error: E }
+  | { type: "success"; data: A };
+
+type OrderQuery = RemoteData&lt;ApiError, Order&gt;;
+
+// ✅ 業務上のライフサイクルはドメインとしてモデル化する（通信とは無関係に存在）
+type Application =
+  | { status: "draft"; content: DraftContent }
+  | { status: "underReview"; submittedAt: Date }
+  | { status: "approved"; approvedAt: Date }
+  | { status: "rejected"; reason: RejectionReason };
+</code></pre>
+<ul>
+<li><code>success</code> のときだけ完全な <code>Order</code> が存在することが型で保証される。「parse, don't validate」と同じく、境界を越えたら通信の事情を持ち込まない。</li>
+<li><code>NotAsked</code>（idle）の存在がパターンの核心。<code>isLoading: false</code> だけでは「未取得」と「取得済み」を区別できない。</li>
+</ul>
+<h3>2026年時点の実務的な着地点</h3>
+<ul>
+<li>TanStack Query を使うなら、通信状態は query 層が <code>status</code> / <code>fetchStatus</code> の直積として所有済み。自前で RemoteData を定義してドメイン型に混ぜる必要はない。</li>
+<li>コミュニティの語彙では「server state vs client state」として定式化されており、「API レスポンスを Redux/Zustand に入れて loading/error フラグを手動管理する」のがアンチパターンとされる。</li>
+<li>逆方向の注意：<code>loggedIn</code> や <code>isPaidMember</code> のようなバックエンド由来の値をそのままコンポーネントで使うのは業務知識の漏れ出し（フロントエンドのドメインモデル貧血症）。同じ boolean でも「有料会員かどうか」はドメインなのでモデル化する。<strong>業務ルールに登場するかで置き場所が変わる</strong>。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>ローディング状態は「リクエストのモデル」、業務ステータスは「ドメインのモデル」。RemoteData で外から包み、ドメインモデルには混ぜない。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://blog.jenkster.com/2016/06/how-elm-slays-a-ui-antipattern/">Kris Jenkins, "How Elm Slays a UI Antipattern" (2016)</a></li>
+<li>krisajenkins/remotedata (Elm package): WebData でドメイン型を包む使い方</li>
+<li><a href="https://dev.to/joanllenas/remotedata-slaying-a-ui-antipattern-with-angular-2i2h">Joan Llenas, "RemoteData, slaying a UI Antipattern with Angular"</a></li>
+<li><a href="https://tanstack.com/query/v5/docs/framework/react/guides/does-this-replace-client-state">TanStack Query docs, "Does TanStack Query replace Redux, MobX or other global state managers?"</a></li>
+<li><a href="https://zenn.dev/chot/articles/2ceaaf06ee56d9">chot Inc., 「フロントエンドもドメインモデル貧血症にしない」</a></li>
+<li><a href="https://little-hands.hatenablog.com/entry/2022/06/01/ddd-modeling">little hands' lab, 「簡単にできるDDDのモデリング」（業務ステータスはユビキタス言語側にある傍証）</a></li>
+</ul>
+</main>
+</body>
+</html>

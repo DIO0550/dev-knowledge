@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust で mutable な変数の影響範囲をブロックスコープで狭めるのは正しいか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / ownership</header>
+  <h1>Rust で mutable な変数の影響範囲をブロックスコープで狭めるのは正しいか</h1>
+  <figure>
+    <figcaption>追加操作を終えたベクターは、いつまで使える？</figcaption>
+    <div class="map compare">
+      <div><b><code>let items = items;</code></b><span>読み取りは続けられ、今の束縛では <code>push</code> できない</span></div>
+      <div><b><code>drop(items);</code></b><span>所有していたベクターを破棄し、件数も読めなくなる</span></div>
+    </div>
+    <p>三件を追加し、後で件数を表示するなら、必要なのは更新を止めることだ。一方、別の大きな配列を作る前に今の配列を解放したいなら、名前を付け直しても領域は残る。値をまだ読むかどうかが分かれ目になる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「可変性・変数の影響範囲を狭めたい」動機は正しい。だが <strong>Rust は「フラット（浅いネスト）」を価値として推奨</strong>しており、そのためだけにブロックでネストを増やすのは<strong>第一選択ではない</strong>。「可変範囲を狭めるためだけのブロックは避けるべきか」という疑問への答えはおおむね Yes。</li>
+<li>目的別のフラットな代替を先に検討する:
+<ul>
+<li><strong>借用を切りたいだけ</strong> → 何もしない（NLL が最後の使用で借用を終わらせる）</li>
+<li><strong>以降 immutable にしたい</strong> → シャドーイング <code>let b = b;</code>（mut→非mut なので Clippy に怒られない）</li>
+<li><strong>早く drop したい</strong> → <code>drop(b);</code> の1行（公式が推す早期解放の正規手段）</li>
+<li><strong>構築して結果を渡したい</strong> → 値を返すブロック式（build-then-freeze）</li>
+</ul>
+</li>
+<li>ブロックが正当化されるのは主に <strong>値を返す形（build-then-freeze）</strong> と、<strong><code>drop()</code> で表現しづらい「複数の中間変数を一括解放／名前をスコープ外に漏らさない」</strong> ケース。単一の変数を狭めるだけならフラットな手段が勝つ。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<pre tabindex="0"><code class="language-rust">fn a() {
+    // ...処理
+    {
+        let mut b = something();
+        // ...処理（b を変更する）
+    }
+    // ...処理
+}
+</code></pre>
+<p>この「mutable な変数 <code>b</code> の影響範囲を縮めるためにブロックを足す（値は返さない）」書き方は、ネストが増える割に見合うのか。Rust はフラットとブロックのどちらを良しとするのか、を公式情報ベースで整理する。</p>
+<h2>前提: Rust は「フラット（浅いネスト）」を価値として推奨している</h2>
+<p>判断の核心はここ。Rust 公式は、ネストを浅く保つことを明確に良しとしており、そのための言語機能まで用意している。</p>
+<ul>
+<li><strong><code>?</code> 演算子 / <code>let-else</code> / early-return</strong> はいずれも「ネスト（rightward drift＝右に流れていくインデント）を減らす」ための機能。<code>let-else</code> の RFC は、<code>if let</code> が「本体内でしか束縛を作れず、rightward drift を強制し過剰なネストを招く」ことを動機に挙げている（RFC 3137）。The Book も <code>let...else</code> を「happy path に留まれる」書き方として推す。</li>
+<li><strong>Clippy <code>excessive_nesting</code></strong>（<code>complexity</code> グループ・warn-by-default）はネストの深さそのものを問題視する公式 lint で、Why bad に「可読性を著しく損なう」と書かれ、対処として「関数へ抽出」を勧める。
+<ul>
+<li>ただし温度感に注意: この lint は <code>clippy.toml</code> に <code>excessive-nesting-threshold</code>（デフォルト <code>0</code>＝無効）を明示設定しない限り発火しない。<strong>「ネストは浅く」を公式が価値として認めつつ、強制まではしていない</strong>、というのが実態。</li>
+</ul>
+</li>
+</ul>
+<p>つまり「可変性を狭めたい」動機は正しいが、その実現に<strong>ネストを増やす方向（ブロック）はRust の美意識に逆行しやすい</strong>。まずフラットな手段を検討するのが筋。</p>
+<h2>フラットな代替を目的別に</h2>
+<h3>借用を切りたいだけ → 何もしない（NLL）</h3>
+<p><code>&amp;mut</code> 借用を早く終わらせて後続の借用を通したいだけなら、ブロックは不要。NLL（Non-Lexical Lifetimes、Rust 1.63 で全 edition デフォルト）により借用は「最後の使用」で終わる。</p>
+<blockquote>
+<p>"a borrow can end earlier than the scope it was created in."
+— Rust Blog: NLL fully stable</p>
+</blockquote>
+<p>RFC 2094 自身、借用を切るためのブロック導入を「人工的でわかりにくい解決策」と評している。</p>
+<pre tabindex="0"><code class="language-rust">// NLL 下: ブロック不要。slice の最後の使用で借用が切れる
+fn modern(data: &amp;mut Vec&lt;char&gt;) {
+    let slice = &amp;mut data[..];
+    capitalize(slice); // ここで借用終了
+    data.push('d');    // OK
+}
+</code></pre>
+<h3>以降 immutable にしたい → シャドーイング <code>let b = b;</code></h3>
+<p>同名で immutable に締め直す。ネストを増やさず「以降は不変」を表現できる。</p>
+<pre tabindex="0"><code class="language-rust">let mut headers = Vec::new();
+headers.push("Content-Type".to_string());
+headers.push("Accept".to_string());
+let headers = headers;   // mut → 非mut に凍結（freeze）
+</code></pre>
+<p><strong>Clippy の <code>redundant_locals</code>（<code>suspicious</code> グループ）と衝突しないのがポイント。</strong> この lint は <code>let x = x;</code> を冗長として検出するが、発火するのは「前の束縛と mutability が同じ」ときだけ。<code>let mut x = ...; let x = x;</code> は mut→非mut で mutability が異なるため<strong>対象外</strong>になる（実装でこのケースを除外）。</p>
+<ul>
+<li>ただし <code>let mut</code> でない <code>let x = ...; let x = x;</code>（同 mutability で純粋にライフタイムを縮めるだけ）は <code>redundant_locals</code> の警告対象になりうる。freeze 目的（mut→非mut）でだけ安全に使える。</li>
+</ul>
+<h3>早く drop したい → <code>drop(b);</code></h3>
+<p>公式が早期解放の正規手段として第一に挙げるのは、ブロックではなく <code>std::mem::drop</code>。std ドキュメントは <code>RefCell</code> の可変借用を <code>drop(mutable_borrow);</code> で手放してから再借用する例を示している。</p>
+<pre tabindex="0"><code class="language-rust">let mut b = acquire();
+use_mut(&amp;mut b);
+drop(b);          // ここで明示的に解放。フラットで「ここで捨てる」意図も明確
+
+heavy_work();     // b を持たずに続行
+</code></pre>
+<p>ブロックで囲って末尾 drop させるより、<code>drop(b);</code> 1行のほうがフラットで意図も声高に伝わる。<strong>単一の値・ガードを早く落とすだけなら <code>drop()</code> が慣用。</strong></p>
+<p>補足（重要）: NLL が縮めるのは<strong>借用の寿命だけ</strong>で、<strong>所有値そのものの drop タイミングは NLL 後もレキシカルスコープ依存</strong>（束縛位置で決まる）。だから「値を早く落とす」には <code>drop()</code> やスコープ操作という明示手段がいる。<code>std::mem::drop</code> が存在すること自体がその裏返し。</p>
+<h3>まとまった処理を分離したい → 関数に切り出す</h3>
+<p><strong>関数の境界そのものがスコープの役割を果たす</strong>。中で作った所有値は関数を抜けると drop されるので、ブロックと同じ「早期 drop」効果が return で自動的に得られる。Clippy <code>excessive_nesting</code> も深いネストの対処として「関数へ抽出」を第一に勧めている。</p>
+<pre tabindex="0"><code class="language-rust">fn write_resources(xform: &amp;mut FormXObject) {
+    let mut res = xform.resources();
+    // ...res にフォントや xobject を登録
+} // ← 関数を抜けると res が drop → 辞書クローズ &amp; &amp;mut xform 解放
+
+let mut xform = chunk.form_xobject(id, content);
+write_resources(&amp;mut xform);
+xform.bbox(rect);   // この後ふつうに xform を使える
+</code></pre>
+<p>利点は「呼び出し側がフラット（ネストが増えない）」「処理に名前がつく」「テスト・再利用しやすい」。後述の <code>pdf_writer</code> の例も、ブロックの代わりにこの抽出で書ける。</p>
+<p><strong>注意1（最重要）: 借用を持つ writer / ガードを return しない。</strong> 所有値だけ返すこと。借用を内包する値を返すと、借用が呼び出し側まで延びて結局解放できない（Mutex のガードを返す関数と同じアンチパターン）。</p>
+<pre tabindex="0"><code class="language-rust">// NG: Resources(=&amp;mut xform を内包) を返すと借用が呼び出し側まで延びる
+fn bad(xform: &amp;mut FormXObject) -&gt; Resources&lt;'_&gt; {
+    xform.resources()
+}
+</code></pre>
+<p>関数内で <code>res</code> を完結させて <code>()</code> を返すからこそ借用が切れる、という点がキモ。</p>
+<p><strong>注意2: 引数爆発（parameter explosion）に注意。</strong> 抽出のために周辺ローカルを大量に引数で渡す羽目になるなら、かえって読みにくい。その場合はインラインのブロックや <code>finish()</code>/<code>drop()</code> の方が素直なこともある。</p>
+<h2>ブロックが正当化される場面</h2>
+<p>ネストを増やしてでもブロックを使う価値があるのは、主に次の2つ。</p>
+<h3>(1) 値を返すブロック式（build-then-freeze）</h3>
+<p>ブロックは式で、末尾の式（tail expression）を値として返せる。「中で mutable に組み立て、外には immutable で取り出す」形は、ネスト1段と引き換えに「結果が一行で見える」「中間変数を閉じ込める」メリットが得られ、慣用として受け入れられている。</p>
+<pre tabindex="0"><code class="language-rust">let headers = {
+    let mut h = Vec::new();        // 可変はブロック内だけ
+    h.push("Content-Type".to_string());
+    h.push("Accept".to_string());
+    h                              // tail expression で取り出す
+};
+// ここから headers は immutable。`h` も `mut` も外に漏れない
+</code></pre>
+<p>（"block pattern" / "initialize-and-freeze" と呼ばれる。一次の決定打的ドキュメントは薄く、解説は notgull.net など二次情報。仕様面はブロックが式であること＝Rust Reference に基づく。）</p>
+<h3>(2) <code>drop()</code> で表現しづらい一括解放・名前隠し</h3>
+<p><code>drop(a); drop(b); drop(c);</code> と並べるより、<strong>複数の中間変数をまとめてスコープ外に追い出したい</strong>、あるいは<strong>中間変数名を後続コードに漏らしたくない</strong>ときは、ブロックのほうが意図が明確になりうる。Rust by Example も「ブロック <code>{}</code> で変数の lifetime を限定できる」用法を正当なものとして例示している。複数の作業変数を <code>b</code> 周辺で完結させたい性格のコードなら、ブロックは妥当な選択になる。</p>
+<h3>実例: <code>pdf_writer</code> の builder（Drop 副作用 + 排他借用）</h3>
+<p>ブロックが「冗長」どころか<strong>必要</strong>になる典型例が、<code>pdf_writer</code> クレート（typst の PDF 生成クレート、v0.15.0）のような builder/writer API。</p>
+<pre tabindex="0"><code class="language-rust">let mut xform = chunk.form_xobject(id, content);
+{
+    let mut res = xform.resources();
+    // ...res にフォントや xobject を登録する処理
+} // ← ここで res が drop され、(a) 辞書が閉じ、(b) xform の借用が解放される
+// この後 xform を使える
+</code></pre>
+<p>この writer 型は次の2つの性質を持つため、ブロック（または <code>drop</code>/<code>finish</code>）が要る。</p>
+<ol>
+<li>
+<p><strong><code>resources()</code> は <code>&amp;mut self</code>（=xform）を借用して <code>Resources&lt;'_&gt;</code> を返す。</strong> 返り値 <code>res</code> が生きている間、<code>xform</code> は可変借用されたままで触れない。</p>
+<pre tabindex="0"><code class="language-rust">// Chunk
+pub fn form_xobject&lt;'a&gt;(&amp;'a mut self, id: Ref, content: &amp;'a [u8]) -&gt; FormXObject&lt;'a&gt;
+// FormXObject
+pub fn resources(&amp;mut self) -&gt; Resources&lt;'_&gt;
+</code></pre>
+</li>
+<li>
+<p><strong><code>res</code> はただの参照ではなく Drop 副作用を持つ所有値。</strong> Deref 先の <code>Dict</code> の <code>Drop</code> が、辞書の閉じ括弧 <code>&gt;&gt;</code> を出力バッファに書き込む。</p>
+<pre tabindex="0"><code class="language-rust">impl Drop for Dict&lt;'_&gt; {
+    fn drop(&amp;mut self) {
+        // ...
+        self.buf.extend(b"&gt;&gt;");   // ← resources 辞書を閉じる副作用
+    }
+}
+</code></pre>
+</li>
+</ol>
+<p>ここで重要なのは、<strong>この借用は NLL では切れない</strong>こと。NLL が最後の使用で打ち切れるのは「ただの参照」だけで、<code>res</code> のように <code>Drop</code> 副作用を持つ所有値はスコープ末尾まで生存する（前述「所有値の drop タイミングはレキシカル」のとおり）。だから <code>res</code> を早く落とすには明示的なスコープ操作が必須になる。</p>
+<p>ブロックで <code>res</code> を drop すると <strong>(a) resources 辞書が <code>&gt;&gt;</code> で閉じられ（出力の構造が正しくなる）</strong>、<strong>(b) <code>xform</code> への可変借用が解放され再び使える</strong>、の2つが同時に起こる。pdf_writer の公式ドキュメントもこのパターンを案内している。</p>
+<blockquote>
+<p>"When you bind a writer to a variable instead of just writing a chained builder pattern, you may need to manually drop it ... using <code>finish()</code> or <code>drop()</code>."</p>
+</blockquote>
+<p>フラットに書きたいなら、ブロックの代わりに <code>res.finish();</code>（= <code>drop(res);</code> と等価）でもよい。</p>
+<pre tabindex="0"><code class="language-rust">let mut xform = chunk.form_xobject(id, content);
+let mut res = xform.resources();
+// ...処理
+res.finish();   // 辞書を閉じ、借用を解放（ブロックと同じ効果）
+// この後 xform を使える
+</code></pre>
+<p>つまり「writer を変数に束縛して使う builder API」では、<strong>借用を返す型 + Drop 副作用</strong>という組み合わせのため、ブロックか <code>finish()</code>/<code>drop()</code> での明示的な早期 drop が必要になる。NLL があっても消せない、ブロックが正当な場面の代表例。</p>
+<h2>使い分けの早見表</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>目的</th><th>第一選択（フラット）</th><th>ブロックを使うなら</th></tr></thead><tbody><tr><td><code>&amp;mut</code> 借用を切るだけ</td><td>何もしない（NLL）</td><td>—</td></tr><tr><td>以降 immutable</td><td>シャドーイング <code>let b = b;</code></td><td>build-then-freeze</td></tr><tr><td>単一値を早く drop</td><td><code>drop(b);</code></td><td>（基本不要）</td></tr><tr><td>借用を返す writer / Drop 付き値の早期解放（pdf_writer 等）</td><td><code>finish()</code>/<code>drop()</code> または<strong>関数に切り出す</strong></td><td>bare block も可（NLL で消せない正当な場面）</td></tr><tr><td>複数中間変数を一括解放／名前隠し</td><td>関数に切り出す</td><td>bare block が妥当</td></tr><tr><td>構築して結果を渡す</td><td>—</td><td>build-then-freeze が妥当</td></tr><tr><td>大きいロジックの分離</td><td>関数に切り出す</td><td>—</td></tr></tbody></table></div>
+<h2>まとめ</h2>
+<ul>
+<li>結論はフラット第一。Rust は浅いネストを良しとし（<code>?</code>/<code>let-else</code>/early-return、<code>excessive_nesting</code>）、可変変数を狭めるだけなら <strong>シャドーイング <code>let b = b;</code> / <code>drop(b);</code> / 何もしない（NLL）</strong> といったフラットな手段が先に来る。単なる可変範囲の限定でブロックを避ける直感は妥当。</li>
+<li>ブロックがネストの元を取れるのは <strong>値を返す（build-then-freeze）</strong> ときと、<strong><code>drop()</code> で書きづらい複数変数の一括解放・名前隠し</strong> のとき。</li>
+<li><strong>関数抽出も有力なフラット代替</strong>。関数の境界がスコープになり、中の所有値は return で drop される。処理に名前がつく・再利用するなら最有力。ただし「借用を持つ値を返さない」「引数爆発させない」の2点に注意。</li>
+<li>迷ったら「このブロックは値を返すか？返さないなら、<code>drop()</code>／シャドーイング／関数抽出／NLL で平らにできないか？ できないだけの理由（複数変数の一括解放等）があるか？」を順に確認する。</li>
+</ul>
+<h2>参考</h2>
+<p>一次情報:</p>
+<ul>
+<li>
+<p><a href="https://doc.rust-lang.org/book/ch06-03-if-let.html">The Book ch.6-3 <code>if let</code> / <code>let...else</code>（happy path・ネスト削減）</a></p>
+</li>
+<li>
+<p><a href="https://rust-lang.github.io/rfcs/3137-let-else.html">RFC 3137 let-else（rightward drift・過剰ネストが動機）</a></p>
+</li>
+<li>
+<p><a href="https://doc.rust-lang.org/rust-by-example/error/result/early_returns.html">Rust by Example: Early returns（rightward shift 削減）</a></p>
+</li>
+<li>
+<p><a href="https://doc.rust-lang.org/rust-by-example/variable_bindings/scope.html">Rust by Example: Scope（ブロックで変数の lifetime を限定）</a></p>
+</li>
+<li>
+<p><a href="https://rust-lang.github.io/rust-clippy/master/index.html#excessive_nesting">Clippy <code>excessive_nesting</code>（complexity・閾値設定でオプトイン）</a></p>
+</li>
+<li>
+<p><a href="https://doc.rust-lang.org/clippy/lint_configuration.html">Clippy lint configuration（<code>excessive-nesting-threshold</code>, default 0）</a></p>
+</li>
+<li>
+<p><a href="https://doc.rust-lang.org/std/mem/fn.drop.html"><code>std::mem::drop</code>（早期解放の正規手段・RefCell 例）</a></p>
+</li>
+<li>
+<p><a href="https://rust-lang.github.io/rust-clippy/master/index.html#redundant_locals">Clippy <code>redundant_locals</code>（<code>let x = x;</code>・mutability 違いは除外）</a></p>
+</li>
+<li>
+<p><a href="https://github.com/rust-lang/rust-clippy/pull/10885">redundant_locals 実装・PR（mut→非mut の freeze は対象外、drop order はレキシカル）</a></p>
+</li>
+<li>
+<p><a href="https://rust-lang.github.io/rfcs/2094-nll.html">RFC 2094 Non-Lexical Lifetimes（借用を切るブロックは「人工的」）</a></p>
+</li>
+<li>
+<p><a href="https://blog.rust-lang.org/2022/08/05/nll-by-default/">Rust Blog: NLL fully stable（借用は早く終わりうる。NLL は借用のみ）</a></p>
+</li>
+<li>
+<p><a href="https://doc.rust-lang.org/book/ch03-01-variables-and-mutability.html">The Book ch.3-1 Variables and Mutability（デフォルト immutable / <code>mut</code> は意図表明）</a></p>
+</li>
+<li>
+<p><a href="https://docs.rs/pdf_writer/latest/pdf_writer/struct.Chunk.html">pdf_writer <code>Chunk</code>（<code>form_xobject</code> シグネチャ）</a></p>
+</li>
+<li>
+<p><a href="https://docs.rs/pdf_writer/latest/pdf_writer/writers/struct.FormXObject.html">pdf_writer <code>FormXObject</code>（<code>resources</code> シグネチャ）</a></p>
+</li>
+<li>
+<p><a href="https://github.com/typst/pdf-writer/blob/main/src/object.rs">pdf_writer ソース（<code>Dict</code> の <code>Drop</code>・<code>Finish</code>・手動 drop の注意書き）</a></p>
+</li>
+</ul>
+<p>二次情報:</p>
+<ul>
+<li><a href="https://notgull.net/block-pattern/">The block pattern / initialize-and-freeze</a></li>
+</ul>
+</main>
+</body>
+</html>

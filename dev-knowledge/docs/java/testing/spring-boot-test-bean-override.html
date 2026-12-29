@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot 4 のテストで Bean を差し替えるには @TestConfiguration で足し @MockitoBean は共通のメタアノテーションにまとめる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / testing</header>
+  <h1>Spring Boot 4 のテストで Bean を差し替えるには @TestConfiguration で足し @MockitoBean は共通のメタアノテーションにまとめる</h1>
+  <figure>
+    <figcaption>テスト用の時計と通知の代役はどう入れるか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>アプリの構成</b><span>本体の設定を読み込む</span></div>
+      <div><b>時計が未登録</b><span>テスト用の設定で固定時計を追加する</span></div>
+      <div><b>通知先は登録済み</b><span>対象の Bean を特定してモックに差し替える</span></div>
+    </div>
+    <p>通知先を増やすだけでは、同じ型の候補が二つになり、どちらを使うか決まらない場合がある。テストで本物の送信を避けたいなら、注文サービスが実際に参照する相手を置き換えたかを確認したい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>テスト用の Bean を「足す」なら <code>@TestConfiguration</code>。ネストした <code>@Configuration</code> はアプリ本体の設定を「置き換えて」しまう。トップレベルの <code>@TestConfiguration</code> はスキャンされないので <code>@Import</code> で取り込む。</li>
+<li>Spring Boot 4 で <code>@MockBean</code> / <code>@SpyBean</code> は削除された。後継の <code>@MockitoBean</code> / <code>@MockitoSpyBean</code> は「テストクラスのフィールドかクラス」に付けるもので、<code>@Configuration</code> の中には書けない。</li>
+<li>共通のモックはクラスレベルの <code>@MockitoBean(types = ...)</code> をメタアノテーションにまとめて共有する。公式の移行ガイドがこの形を示している。</li>
+<li>モックの有無・フィールド名はコンテキストキャッシュのキーに入る。クラスごとにばらばらにモックすると、その数だけアプリが起動し直す。</li>
+<li>時計（<code>Clock</code>）や外部 API のクライアントのように「固定の偽物を常に使えばよいもの」は、モックではなく <code>@TestConfiguration</code> の <code>@Bean</code> で本物の代替を入れる。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Boot 4.2.0 / Spring Framework 7.1.0 / JUnit Jupiter 6（2026-12-08 時点）。</li>
+<li>テスト用のプロパティ・プロファイル・Testcontainers の接続設定は <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-test-properties-and-profiles">テスト用のプロパティとプロファイル</a> で扱う。コンテキストキャッシュを全体で効かせる工夫は <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/java-e2e-ci-speed-and-flaky-tests">Java の E2E を CI で速く安定させる</a> も参照。</li>
+<li>そもそもサービスクラスのテストで Spring を起動しない選択肢は <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-classicist-fast-service-test">サービスクラスを古典派スタイルで速くテストする</a> を参照。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>テスト用の設定クラスの置き方</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>書き方</th><th>効果</th><th>使いどころ</th></tr></thead><tbody><tr><td>テストクラス内の static な <code>@TestConfiguration</code></td><td>アプリ本体の設定に「追加」される。自動で検出される</td><td>そのテストクラスだけで使う Bean</td></tr><tr><td>トップレベルの <code>@TestConfiguration</code> ＋ <code>@Import</code></td><td>スキャンから除外され、<code>@Import</code> したテストでだけ有効になる</td><td>複数のテストで共有する Bean（コンテナ、固定 <code>Clock</code> など）</td></tr><tr><td>テストクラス内の static な <code>@Configuration</code></td><td>アプリ本体の設定（<code>@SpringBootApplication</code>）の代わりに使われる</td><td>意図的に最小のコンテキストを組むとき</td></tr></tbody></table></div>
+<p>公式リファレンスは「ネストした <code>@Configuration</code> クラスはアプリの主設定の代わりに使われるが、ネストした <code>@TestConfiguration</code> クラスは主設定に加えて使われる」と明記している。</p>
+<p>処理順にも決まりがある。<code>@Import</code> した <code>@TestConfiguration</code> はネストした <code>@TestConfiguration</code> より先に、またコンポーネントスキャンで見つかった設定より先に処理される。Bean の上書きに頼る構成ではこの順番が効く。</p>
+<p><code>@ComponentScan</code> を <code>@SpringBootApplication</code> に足したり直接書いたりすると、トップレベルの <code>@TestConfiguration</code> を除外する <code>TypeExcludeFilter</code> が外れ、テスト用設定が本番のスキャンに紛れ込む。</p>
+<h3>Spring Framework 7.1（Boot 4.2）での変更</h3>
+<p>7.1 から、ネストした <code>@Configuration</code> などの既定の設定が、スーパークラスや外側のクラス（<code>@Nested</code> の外側）からも検出されるようになった。以前は黙って無視されていたので、4.2 に上げると「予期しない Bean が入る、あるいは起動に失敗する」ことがある。7.0.6 以降は無視されるときに警告ログが出る。公式の対処は「<code>@Configuration</code> を外す」「<code>@ContextConfiguration</code> を明示する」「トップレベルのクラスに移す」のいずれかである。</p>
+<h3>Bean の差し替え手段</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>手段</th><th>何が入るか</th><th>置ける場所</th></tr></thead><tbody><tr><td><code>@MockitoBean</code></td><td>Mockito のモック（既存の Bean を置き換え、無ければ作る）</td><td>テストクラス・スーパークラス・<code>@Nested</code> の外側クラスのフィールド、クラスレベル（<code>types</code> 属性）。7.1 からコンストラクタ引数にも置ける</td></tr><tr><td><code>@MockitoSpyBean</code></td><td>既存の Bean を包むスパイ（候補がちょうど 1 つ必要）</td><td>同上</td></tr><tr><td><code>@TestBean</code></td><td>static ファクトリメソッドが返すオブジェクト（Mockito 不要）</td><td>テストクラスのフィールド</td></tr><tr><td><code>@TestConfiguration</code> の <code>@Bean</code></td><td>自分で書いた代替実装</td><td>設定クラス</td></tr></tbody></table></div>
+<p>Boot 4.0 の移行ガイドは「Spring Boot の <code>@MockBean</code> と <code>@SpyBean</code> は削除され、<code>@MockitoBean</code> と <code>@MockitoSpyBean</code> に置き換わった」「新しいアノテーションはテストクラスのフィールドには使えるが、<code>@Configuration</code> クラスでは使えない」と書いている。Boot 3 までによくあった「共有の <code>@TestConfiguration</code> に <code>@MockBean</code> フィールドを並べる」書き方は、そのままでは移行できない。</p>
+<p>OSS（2026-12 時点で Boot 4 系の 9 リポジトリ）では <code>@MockBean</code> の使用はゼロで、thingsboard は <code>@MockitoBean</code> を 245 箇所、<code>@MockitoSpyBean</code> を 105 箇所で使っていた。Boot 4 では選択の余地なく <code>@MockitoBean</code> が主流である。</p>
+<h3>コンテキストキャッシュへの影響</h3>
+<p>Spring Framework のリファレンスは、キャッシュのキーに「<code>@DynamicPropertySource</code> メソッド、Bean の上書き（<code>@TestBean</code>、<code>@MockitoBean</code>、<code>@MockitoSpyBean</code> など）」が含まれると明記している。さらに「フィールド名を含む修飾子も、別のコンテキストを作るかどうかの判定に使われる。フィールド名は一貫させること」と警告している。</p>
+<p>つまり次の 2 クラスは、モックする型が同じでも別のコンテキストになる。</p>
+<pre tabindex="0"><code class="language-java">@SpringBootTest
+class ATests {
+    @MockitoBean PaymentClient paymentClient;
+}
+
+@SpringBootTest
+class BTests {
+    @MockitoBean PaymentClient client; // フィールド名が違うので別キャッシュ
+}
+</code></pre>
+<h2>指針</h2>
+<h3>1. 共通のモックはメタアノテーションにまとめる</h3>
+<p>移行ガイドが示す形で、クラスレベルの <code>@MockitoBean(types = ...)</code> を合成アノテーションにする。</p>
+<pre tabindex="0"><code class="language-java">@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+@SpringBootTest
+@MockitoBean(types = {PaymentClient.class, MailSender.class})
+public @interface ApplicationTest {
+}
+</code></pre>
+<pre tabindex="0"><code class="language-java">@ApplicationTest
+class OrderServiceTests {
+
+    @Autowired PaymentClient paymentClient; // ここにはモックが注入される
+    @Autowired OrderService orderService;
+
+    @Test
+    void placesOrder() {
+        given(paymentClient.charge(any())).willReturn(ChargeResult.ok());
+        // ...
+    }
+}
+</code></pre>
+<ul>
+<li>全テストで同じ型をモックするので、コンテキストは 1 つで済む。モックはテストメソッドごとにリセットされる（<code>reset</code> の既定は <code>MockReset.AFTER</code>）。</li>
+<li>JHipster の生成アプリも <code>@IntegrationTest</code> というメタアノテーションに <code>@SpringBootTest</code> などの構成を集約し、全統合テストで共有している。</li>
+</ul>
+<h3>2. 固定の偽物は @TestConfiguration で入れる</h3>
+<pre tabindex="0"><code class="language-java">@TestConfiguration(proxyBeanMethods = false)
+public class FixedClockConfiguration {
+
+    @Bean
+    @Primary
+    Clock fixedClock() {
+        return Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-java">@ApplicationTest
+@Import(FixedClockConfiguration.class)
+class ExpirationTests {
+}
+</code></pre>
+<ul>
+<li>毎回同じ振る舞いでよいもの（時計、乱数、外部 API の固定応答クライアント）は、モックのスタブを各テストに書くより代替実装のほうが読みやすく、キャッシュのキーも安定する。</li>
+<li><code>@Import</code> もキャッシュのキーに入る。共有するなら <code>@ApplicationTest</code> のほうに <code>@Import</code> を含めておく。</li>
+</ul>
+<p>期限の判定では、同じ瞬間でも UTC と日本時間で日付が異なることがある。<a href="https://dio0550.github.io/dev-knowledge/docs/java/core/clock-business-date-boundary">Clock.fixed で午前 0 時の前後を試す例</a>では、Spring を起動せずにこの境界を確認する。</p>
+<h3>3. 個別のテストで足すモックは最小限にする</h3>
+<ul>
+<li>テスト固有の <code>@MockitoBean</code> を 1 つ足すたびに新しいコンテキストが作られる。どうしても必要な場合に限り、フィールド名を揃える。</li>
+<li>失敗系を再現したいだけなら、共通メタアノテーションでモック済みの Bean のスタブを変えれば足りることが多い。</li>
+<li><code>@DirtiesContext</code> はキャッシュを捨てて作り直すので最後の手段にする。OSS では Spring チームのサンプルには無く、大規模アプリ（halo 17、thingsboard 12）で使われていた。</li>
+</ul>
+<h3>4. モックを使わず本物の Bean で済むならそうする</h3>
+<p><code>@MockitoBean</code> は Spring コンテキストを使うテストで、外部境界（決済・メール・外部 API）を切るためのものと考える。ドメインロジックの協調相手まで全部モックするなら、Spring を起動せずに単体テストしたほうが速い。</p>
+<h2>参考（参照日: 2026-12-08。Spring Boot 4.2.0 / Spring Framework 7.1.0 のドキュメントソースで確認）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html">Spring Boot Reference — Testing Spring Boot Applications（Detecting Test Configuration、Excluding Test Configuration）</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide">Spring Boot 4.0 Migration Guide（@MockBean and @SpyBean Removal）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/annotations/integration-spring/annotation-mockitobean.html">Spring Framework Reference — @MockitoBean and @MockitoSpyBean</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/annotations/integration-spring/annotation-testbean.html">Spring Framework Reference — @TestBean</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html">Spring Framework Reference — Context Caching</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-7.1-Release-Notes">Spring Framework 7.1 Release Notes</a></li>
+<li><a href="https://rieckpil.de/spring-boot-test-context-caching-the-complete-guide/">rieckpil.de — Spring Boot Test Context Caching: The Complete Guide</a></li>
+<li>OSS 実態の集計対象: <a href="https://github.com/jhipster/jhipster-sample-app">jhipster-sample-app</a>（<code>IntegrationTest.java</code>）、<a href="https://github.com/thingsboard/thingsboard">thingsboard</a>、<a href="https://github.com/halo-dev/halo">halo</a></li>
+</ul>
+</main>
+</body>
+</html>

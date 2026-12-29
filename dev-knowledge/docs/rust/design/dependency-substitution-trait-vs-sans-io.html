@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust で依存を差し替えるには「trait で注入」か「注入せず sans-IO」の2択</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust で依存を差し替えるには「trait で注入」か「注入せず sans-IO」の2択</h1>
+  <figure>
+    <figcaption>メールが届かなかったときの振る舞いをどう試す？</figcaption>
+    <div class="map compare">
+      <div><b>送信役を渡す</b><span><code>MailSender</code> の代役が必ず <code>NotSent</code> を返す</span></div>
+      <div><b>送信結果を渡す</b><span>外側で送信し、判定関数に <code>NotSent</code> を渡す</span></div>
+    </div>
+    <p>注文 42 の送信失敗時に <code>AcknowledgmentSent</code> が作られないことは両方で確かめられる。送信役が正しい宛先で呼ばれたかも見たいなら、前者では代役に記録させる。後者では送信前に作った封筒の宛先を直接調べられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Rust には C# の DI コンテナ文化はほぼない。標準は <strong>trait + ジェネリクス（or <code>dyn Trait</code>）</strong> で、これが C# のコンストラクタ注入に相当する。</li>
+<li>もう一つの主流は <strong>sans-IO / Functional Core, Imperative Shell</strong>。ロジックを純粋関数にして I/O を外側に追い出し、そもそも注入しない。ネットワーク系ライブラリ（quinn, quiche, str0m, Firezone connlib）で広く採用されている。</li>
+<li>「関数（クロージャ）を struct に持たせて注入する」書き方は Rust では少数派。クロージャの型に名前が付けられず、ジェネリクスか <code>Box&lt;dyn Fn&gt;</code> になり、trait より重くなるため。関数を<strong>引数で一時的にもらう</strong>こと自体（<code>map</code>, <code>sort_by_key</code>, <code>or_insert_with</code> など）は日常的で、状態なし・振る舞い1つの依存なら <code>impl Fn</code> で受けるのも普通。</li>
+<li>アプリのロジックが「struct + impl + struct を渡す」に落ち着くのは Rust では自然。メソッドは <code>self</code> を第1引数にとる関数の糖衣で、「データ + 関数」の設計と衝突しない。</li>
+<li>「struct でデータを定義して関数に渡す」スタイルは、そのまま Rust コミュニティの推奨と一致している。外の世界に触る部分だけ trait か sans-IO にすればよい。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>C# で「ファクトリやサービスを interface 経由で注入する」ことに慣れている人が、Rust で同じことをどう表現するか。</li>
+<li>「struct + 関数」中心で書いているとき、メール送信・DB・時刻のような外部依存をどこに置くか。</li>
+<li>DI コンテナのクレート（syrette, ferrunix 等）は存在するが、主流ではないので本記事では扱わない。</li>
+</ul>
+<h2>原因：なぜ Rust では「関数を持たせて注入」しにくいか</h2>
+<ol>
+<li><strong>クロージャは 1 つずつ固有の匿名型</strong>で、フィールドに持つには型パラメータ <code>F: Fn(...)</code> か <code>Box&lt;dyn Fn(...)&gt;</code> が必要。型パラメータは使う側にまで伝染し、<code>dyn</code> はヒープ確保と動的ディスパッチになる。</li>
+<li><strong>trait のほうが表現力が高い</strong>。振る舞いが「送る」以外に増えたときメソッドを足すだけで済み、接続などの状態も struct に自然に持てる。</li>
+<li><strong>静的ディスパッチと相性がよい</strong>。<code>impl Trait</code> で受ければコンパイル時に具体型へ展開され、オーバーヘッドがない。</li>
+</ol>
+<p>クロージャを引数で一時的に渡す（<code>map</code>, <code>sort_by_key</code>, <code>retry(|| ...)</code>）のは日常的にやるが、struct に保存して持ち回るのは GUI やルーティングのコールバック系に限られる。</p>
+<h2>解決</h2>
+<p>以下、「確認メールを送り、送れたらイベントを返す」処理を例にする。</p>
+<pre tabindex="0"><code class="language-rust">pub struct Envelope { pub to: EmailAddress, pub body: String }
+pub enum SendResult { Sent, NotSent }
+pub struct AcknowledgmentSent { pub order_id: OrderId, pub to: EmailAddress }
+</code></pre>
+<h3>パターン A：trait + ジェネリクス（C# の interface 注入に相当）</h3>
+<pre tabindex="0"><code class="language-rust">// port（求人票）：ドメイン側で定義する。infra はこれに合わせる（依存関係逆転）
+pub trait MailSender {
+    fn send(&amp;self, envelope: &amp;Envelope) -&gt; SendResult;
+}
+
+// 使う側：ジェネリクスで受ける。静的ディスパッチ
+pub fn acknowledge(order: &amp;Order, sender: &amp;impl MailSender) -&gt; Option&lt;AcknowledgmentSent&gt; {
+    let envelope = Envelope { to: order.customer_email.clone(), body: render(order) };
+    match sender.send(&amp;envelope) {
+        SendResult::Sent =&gt; Some(AcknowledgmentSent { order_id: order.id.clone(), to: envelope.to }),
+        SendResult::NotSent =&gt; None,
+    }
+}
+
+// infra（応募者）
+pub struct SmtpSender { /* client */ }
+impl MailSender for SmtpSender {
+    fn send(&amp;self, envelope: &amp;Envelope) -&gt; SendResult { /* SMTP で送る */ SendResult::Sent }
+}
+
+// テスト：偽物を渡すだけ
+struct AlwaysNotSent;
+impl MailSender for AlwaysNotSent {
+    fn send(&amp;self, _: &amp;Envelope) -&gt; SendResult { SendResult::NotSent }
+}
+assert!(acknowledge(&amp;order, &amp;AlwaysNotSent).is_none());
+</code></pre>
+<ul>
+<li>起動時に実行時で差し替えたいなら <code>&amp;dyn MailSender</code> / <code>Box&lt;dyn MailSender&gt;</code> にする。</li>
+<li>呼び出し順序も 1 か所にまとめたいなら、<code>struct Acknowledger&lt;S: MailSender&gt; { sender: S }</code> に持たせて <code>impl</code> メソッドで呼ぶ。<code>reqwest::Client</code> を struct に持たせるのと同じ感覚。</li>
+</ul>
+<h3>パターン B：sans-IO / Functional Core, Imperative Shell（注入しない）</h3>
+<p>ロジックを「封筒を作る」「送信結果をイベントにする」の 2 つの純粋関数に割り、I/O は外側の層で行う。</p>
+<pre tabindex="0"><code class="language-rust">// core：純粋関数。trait も I/O もない
+pub fn prepare_envelope(order: &amp;Order, body: String) -&gt; Envelope {
+    Envelope { to: order.customer_email.clone(), body }   // 宛先を決めるのはここ
+}
+
+pub fn acknowledgment_event(order: &amp;Order, result: SendResult) -&gt; Option&lt;AcknowledgmentSent&gt; {
+    match result {
+        SendResult::Sent =&gt; Some(AcknowledgmentSent { order_id: order.id.clone(), to: order.customer_email.clone() }),
+        SendResult::NotSent =&gt; None,                       // 送れなくても失敗にしない
+    }
+}
+
+// shell：ここだけが I/O をする。薄いのでテストは統合テストに任せる
+let envelope = prepare_envelope(&amp;order, render(&amp;order));
+let result   = smtp.send(&amp;envelope);
+let event    = acknowledgment_event(&amp;order, result);
+
+// テスト：偽物すら要らない
+assert!(acknowledgment_event(&amp;order, SendResult::NotSent).is_none());
+</code></pre>
+<ul>
+<li>業務ルール（宛先・イベントの中身・失敗時の扱い）は core の純粋関数に残り、infra には漏れない。</li>
+<li>時刻が必要なら <code>Instant::now()</code> を呼ばず <code>Instant</code> を引数で受け取る（Firezone connlib の流儀）。</li>
+<li>失うのは「呼ぶ順番」が shell に移ること。数行なので割り切る。</li>
+</ul>
+<h3>どちらを選ぶか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>選択</th></tr></thead><tbody><tr><td>ロジックが純粋関数に割れる（ほとんどの業務処理）</td><td>B（sans-IO）。まずこれを試す</td></tr><tr><td>呼び出し順序・リトライ・接続状態まで 1 か所に閉じ込めたい</td><td>A（trait を struct に持たせる）</td></tr><tr><td>実行時に実装を切り替える（設定でバックエンド選択）</td><td>A の <code>dyn Trait</code></td></tr><tr><td>C# の <code>IFooFactory</code> を注入していた場面</td><td>多くは B で「生成に必要な情報をデータで渡す」に置き換わる。必要なら <code>trait FooFactory { fn create(&amp;self) -&gt; Foo; }</code></td></tr></tbody></table></div>
+<h2>補足：なぜ「struct + impl + struct を渡す」に落ち着くのか</h2>
+<p>高階関数を多用するのはイテレータや標準ライブラリのような「ライブラリを作る側」で、アプリのロジックを書く側は struct を定義し、<code>impl</code> に処理を置き、struct を受け渡す形で大半が済む。これは Rust の言語設計から来る自然な帰結で、以下が根拠。</p>
+<h3>メソッドは「self を第1引数にとる関数」</h3>
+<p><code>order.total()</code> は <code>Order::total(&amp;order)</code> の糖衣構文。<code>impl</code> にまとめるのは、関数を型の名前空間に置いて <code>.</code> で呼べるようにしただけで、「データと関数を分けて考える」方針と矛盾しない。The Rust Book も、struct や enum にメソッドを付けたものは「オブジェクト」とは呼ばないが GoF の定義ではオブジェクトと同じ機能を提供する、と説明している（継承はないので、継承を必須とするなら Rust は OOP ではない）。</p>
+<h3>struct は「状態（データ）」を中心に設計させられる</h3>
+<p>Rust の struct は他言語のオブジェクトのように振る舞いを持てるが拡張（継承）できないため、開発者は struct をまず状態を中心に設計することを強いられ、データファーストの設計に誘導される。振る舞いのために struct を作るのではなく、データの形として struct を作り、そこに処理を付ける、という順番になる。</p>
+<h3>カプセル化の単位は struct ではなく module</h3>
+<p>Rust フォーラムでよく引かれる指摘として、Rust のカプセル化の単位は struct や impl ブロックではなく module であり、自由関数は同じ module 内なら struct のプライベートフィールドに完全にアクセスでき、公開する必要もない。したがって「struct に属させるため」に関連関数にする理由はなく、関連関数は <code>self</code> をとるメソッドとコンストラクタに限定し、それ以外は自由関数にする、という使い分けが推奨されている。</p>
+<h3>クロージャより struct + <code>&amp;mut self</code> のほうが借用が通しやすい</h3>
+<p>クロージャが <code>self</code> のフィールドを借用すると、同じ <code>self</code> の他フィールドとの借用が衝突しやすい（<code>self.list.retain(|i| self.filter.allowed(i))</code> が「<code>self.list</code> を可変借用中なので <code>self</code> を不変借用できない」で弾かれる問題。Rust 2021 の disjoint capture でフィールド単位になり緩和されたが、<code>&amp;mut self</code> 全体をキャプチャする場面では今も起きる）。状態を struct に持たせ <code>&amp;mut self</code> のメソッドにしたほうが、借用の範囲が明示的で通しやすい。</p>
+<h3>OOP 化を防ぐ3つの目安</h3>
+<p>「struct + impl」が継承ツリーや神クラスに育たないようにするための目安。</p>
+<ol>
+<li>struct は<strong>データの形</strong>を表す。振る舞いのために struct を作らない（<code>Manager</code>、<code>Service</code> のような名前が出てきたら疑う）。</li>
+<li>状態を持たない処理は <code>impl</code> に入れず、普通の <code>fn</code>（自由関数）にする。<code>impl</code> に入れるのは <code>self</code> を本当に使うものとコンストラクタだけ。</li>
+<li>差し替えたい振る舞いだけ trait にする。全部を trait にしない。</li>
+</ol>
+<p>この3つを守っていれば、「struct + impl + struct を渡す」は sans-IO の core を書くときの標準的な形と一致する。本文の <code>prepare_envelope(&amp;order, ...)</code> のような純粋関数も、<code>impl Order { fn envelope(&amp;self, ...) }</code> と書いても本質は同じ。</p>
+<h3>関数（クロージャ）を使う場面</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>場面</th><th>形</th></tr></thead><tbody><tr><td>その場限りの変換・条件・キー（<code>map</code>, <code>filter</code>, <code>sort_by_key</code>, <code>retry(|| ...)</code>）</td><td>引数に <code>impl Fn</code> を取る。日常的</td></tr><tr><td>状態を持たない1つの振る舞いの差し替え（時刻、乱数、1回の送信）</td><td><code>impl Fn</code> で受けても普通。ただし値で渡せるなら値で渡す（<code>now: Instant</code>）</td></tr><tr><td>状態を持つ・振る舞いが複数</td><td>trait</td></tr><tr><td>struct に保存して持ち回る</td><td>コールバック・イベントハンドラ系のみ（<code>Box&lt;dyn Fn&gt;</code>）</td></tr></tbody></table></div>
+<h2>まとめ</h2>
+<ul>
+<li>Rust の依存差し替えは「trait で注入」か「注入せず sans-IO」。関数注入は F# 由来の慣用句で、Rust に直訳するとジェネリクスか <code>Box&lt;dyn Fn&gt;</code> まみれになる。</li>
+<li>struct + 純粋関数で書いているなら、外の世界に触る境界だけ trait か sans-IO にすれば、既存スタイルを変えずに済む。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.firezone.dev/blog/sans-io">Firezone, "sans-IO: The secret to effective Rust for network services"</a></li>
+<li><a href="https://www.howtocodeit.com/guides/master-hexagonal-architecture-in-rust">howtocodeit, "Master Hexagonal Architecture in Rust"</a></li>
+<li><a href="https://jmmv.dev/2022/04/rust-traits-and-dependency-injection.html">Julio Merino, "Rust traits and dependency injection"</a></li>
+<li><a href="https://github.com/joshuayoudev/rust-dependency-injection-example">joshuayou, "Dependency Injection in Rust"（関連型による静的 DI）</a></li>
+<li><a href="https://www.destroyallsoftware.com/talks/boundaries">Gary Bernhardt, "Boundaries"（Functional Core, Imperative Shell の原典）</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch18-01-what-is-oo.html">The Rust Programming Language, "Characteristics of Object-Oriented Languages"</a></li>
+<li><a href="https://users.rust-lang.org/t/cannot-find-function/50663">Rust Users Forum, "Cannot find function"（カプセル化の単位は module、関連関数は self とコンストラクタに限定する意見）</a></li>
+<li><a href="https://users.rust-lang.org/t/when-to-use-functions-and-when-to-define-structs-and-use-methods-on-them/84952">Rust Users Forum, "When to use functions and when to define structs and use methods on them?"</a></li>
+<li><a href="https://brokenco.de/2023/02/22/object-oriented-compulsions.html">R. Tyler Croy, "Considering object-orientedness from the Rust perspective"（struct を状態中心に設計させられる）</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2229-capture-disjoint-fields.html">RFC 2229, "Capture disjoint fields"（クロージャと self の借用衝突）</a></li>
+</ul>
+</main>
+</body>
+</html>

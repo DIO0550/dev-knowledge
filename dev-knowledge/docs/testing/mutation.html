@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ミューテーションテストで誤った実装を見抜けるか調べる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>ミューテーションテストで誤った実装を見抜けるか調べる</h1>
+  <figure>
+    <figcaption>等号を消した実装がテストを通ったら、何を補うか？</figcaption>
+    <div class="map flow">
+      <div><b>実装を少し変える</b><span>無料条件を <code>&gt;= 5000</code> から <code>&gt; 5000</code> に変更</span></div>
+      <div><b>4,000 円と 6,000 円</b><span>どちらの実装でも送料は順に 500 円と 0 円</span></div>
+      <div><b>5,000 円を追加</b><span>送料 0 円を要求すると変更版だけが失敗</span></div>
+    </div>
+    <p>ちょうど 5,000 円を通していても「送料が負でない」だけでは 500 円を見逃す。変更版を検出できない理由を調べるときは、結果に差が出る入力と、その差を見分ける期待値の両方を見る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>ミューテーションテストは実装に小さな変更を加え、既存のテストがその違いを検出できるかを調べる。</li>
+<li>生き残った変更は、入力不足・検証不足・振る舞いが同じ変更に分けて考える。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>正しい式は <code>subtotal &gt;= 5000</code> だ。テストでは 4,000 円と 6,000 円で送料を確認しており、分岐カバレッジは十分に見える。</p>
+<h2>仕組み・仕様</h2>
+<p>まず元のテストが通ることを確認する。ツールが作る変更版をミュータントと呼ぶ。ここでは次の 3 通りを手で考える。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>変更内容</th><th>既存のテスト</th><th>判断</th></tr></thead><tbody><tr><td><code>&gt;=</code> を <code>&gt;</code> にする</td><td>両方成功</td><td>生存。5,000 円を加える</td></tr><tr><td>無料時の送料を 1 円にする</td><td>6,000 円で失敗</td><td>検出済み（killed）</td></tr><tr><td><code>&gt;= 5000</code> を <code>&gt; 4999</code> にする</td><td>両方成功</td><td>整数だけなら等価</td></tr></tbody></table></div>
+<p>5,000 円を追加しても「負でない」としか確認しなければ 500 円でも通る。送料 0 円という期待値まで検証する。</p>
+<h2>使いどころ・注意点</h2>
+<p>Stryker では対象行が実行されない NoCoverage と、実行されても検出されない Survived を区別できる。まず実行の有無、次に入力と期待値を見る。等価な変更を無理に落とすために内部実装へ依存しない。</p>
+<p>変更版ごとに検証するコストがある。料金・権限・在庫など判断を誤る影響が大きい部分から始める。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/coverage">ブラックボックス・ホワイトボックスとカバレッジ</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/boundary">境界値分析</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://stryker-mutator.io/docs/">Stryker — What is mutation testing?</a></li>
+<li><a href="https://stryker-mutator.io/docs/mutation-testing-elements/mutant-states-and-metrics/">Stryker — Mutant states and metrics</a></li>
+</ul>
+</main>
+</body>
+</html>

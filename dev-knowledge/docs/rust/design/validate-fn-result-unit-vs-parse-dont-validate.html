@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust の validate 関数は Result&lt;(), E&gt; でいいのか（parse, don't validate）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust の validate 関数は Result&lt;(), E&gt; でいいのか（parse, don't validate）</h1>
+  <figure>
+    <figcaption>登録処理は、メールアドレスを検査済みだとどう判断する？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b><code>Email::parse</code></b><span>前後の空白を取り除き、例の条件を検査する</span></div>
+      <div><b><code>alice</code></b><span><code>MissingAt</code> を返し、登録へ進めない</span></div>
+      <div><b><code>alice@example.org</code></b><span><code>Email</code> を作り、登録関数に渡せる</span></div>
+    </div>
+    <p>登録関数が文字列を受け取ると、新しく追加した一括登録から検査を飛ばして呼べてしまう。引数を <code>Email</code> に変え、生成経路を検査付きのものに絞ると、その呼び出しは型エラーになる。保証できるのは実装した条件までで、送信先が実在するかは別途確認が要る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>Result&lt;(), E&gt;</code> というシグネチャ自体は Rust で普通。std にも <code>io::Write::write_all() -&gt; io::Result&lt;()&gt;</code> や <code>fmt::Write::write_str() -&gt; Result&lt;(), fmt::Error&gt;</code> が多数ある。型としては何も問題ない。</li>
+<li>問題は型ではなく設計。「<code>validate_xxx(&amp;data) -&gt; Result&lt;(), E&gt;</code> を作って、使う側が呼ぶ」スタイルは Rust では弱い選択肢。呼び忘れをコンパイラが検出できず、「検証済み」が型に残らない。</li>
+<li>Rust の主流は「検証を通った事実を型に刻む」= parse, don't validate。newtype + スマートコンストラクタで <code>Result&lt;Self, E&gt;</code> を返す。</li>
+<li>例外的に <code>Result&lt;(), E&gt;</code> が正解なのは、(a) フォーム入力のエラー集約層、(b) 構築済みデータの不変条件チェック、(c) スマートコンストラクタ内の private ヘルパ、(d) トレイトのメソッド。</li>
+<li><code>clippy::result_unit_err</code> は <code>Result&lt;T, ()&gt;</code>（<strong>エラー側</strong>が unit）が対象。<code>Result&lt;(), E&gt;</code>（<strong>成功側</strong>が unit）は対象外で警告されない。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>AI にコード生成させると <code>fn validate_user(&amp;User) -&gt; Result&lt;(), ValidationError&gt;</code> のような「検証専用関数」が頻出する。これが Rust のイディオムとして妥当かを、The Rust Book / Rust API Guidelines / エコシステムの実例から判断する。</p>
+<ul>
+<li><strong>扱う範囲</strong>: 入力値の制約（範囲・書式・非空・フィールド間の関係）をどう守らせるかの設計判断。</li>
+<li><strong>扱わない範囲</strong>: エラー型そのものの設計（<code>thiserror</code> / <code>anyhow</code> の使い分け）、<code>panic!</code> と <code>Result</code> の一般的な使い分け。</li>
+</ul>
+<h2>原因</h2>
+<h3>なぜ「検証専用関数」が弱いのか</h3>
+<pre tabindex="0"><code class="language-rust">pub struct User {
+    pub email: String,
+    pub age: u32,
+}
+
+pub fn validate_user(user: &amp;User) -&gt; Result&lt;(), ValidationError&gt; {
+    if !user.email.contains('@') {
+        return Err(ValidationError::InvalidEmail);
+    }
+    if user.age &lt; 18 {
+        return Err(ValidationError::TooYoung);
+    }
+    Ok(())
+}
+
+pub fn register(user: &amp;User) -&gt; Result&lt;(), AppError&gt; {
+    validate_user(user)?;   // ← この行を消してもコンパイルは通る
+    save_to_db(user)
+}
+</code></pre>
+<p>弱点は 3 つ。</p>
+<ol>
+<li><strong>呼び忘れをコンパイラが検出できない。</strong> <code>validate_user(user)?;</code> を削除してもビルドは成功する。<code>Result</code> の <code>#[must_use]</code> は「戻り値を捨てる」ことは防げても、「呼び出し自体を書かない」ことは防げない。</li>
+<li><strong>「検証済み」が型に残らない。</strong> <code>save_to_db(user: &amp;User)</code> は、渡された <code>User</code> が検証を通っているか知る手段がない。結果、各所で防御的に再検証するか、暗黙の前提に頼ることになる。</li>
+<li><strong>検証と使用のあいだが空く。</strong> 検証後に <code>user.email</code> を書き換えられても型は何も言わない（フィールドが <code>pub</code> である以上、静的に止められない）。</li>
+</ol>
+<h3>The Rust Book の立場</h3>
+<p>The Rust Book ch.9.3「Custom Types for Validation」は、値が 1〜100 の範囲であることが決定的に重要で、その要件を持つ関数が多数ある場合、すべての関数に同じチェックを書くのは面倒でパフォーマンスにも影響しうる、と述べている。そのうえで、検証を各所で繰り返すのではなく <strong>専用モジュールに新しい型を作り、その型のインスタンスを生成する関数に検証を置く</strong> ことを勧めている。そうすれば関数シグネチャでその型を安全に使え、受け取った値を確信を持って扱える。</p>
+<p>同章の <code>Guess</code> 型では、<code>value</code> フィールドが private であることが本質。外部コードは直接 <code>value</code> を設定できず、必ず <code>Guess::new</code> を経由するしかないため、条件を通っていない <code>Guess</code> は存在しえない。</p>
+<h2>解決</h2>
+<h3>1. newtype + スマートコンストラクタで <code>Result&lt;Self, E&gt;</code> を返す</h3>
+<pre tabindex="0"><code class="language-rust">use std::str::FromStr;
+
+#[derive(Debug, thiserror::Error)]
+pub enum EmailError {
+    #[error("email must contain '@'")]
+    MissingAt,
+    #[error("email is too long: {0} chars")]
+    TooLong(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Email(String);   // 中身は private
+
+impl Email {
+    // 「検証して型を作る」= parse。Result&lt;Self, E&gt; であって Result&lt;(), E&gt; ではない
+    pub fn parse(raw: &amp;str) -&gt; Result&lt;Self, EmailError&gt; {
+        let trimmed = raw.trim();
+        if !trimmed.contains('@') {
+            return Err(EmailError::MissingAt);
+        }
+        if trimmed.len() &gt; 254 {
+            return Err(EmailError::TooLong(trimmed.len()));
+        }
+        Ok(Self(trimmed.to_owned()))
+    }
+
+    pub fn as_str(&amp;self) -&gt; &amp;str { &amp;self.0 }
+}
+
+// 標準トレイトにも乗せるとエコシステムと噛み合う
+impl TryFrom&lt;String&gt; for Email {
+    type Error = EmailError;
+    fn try_from(s: String) -&gt; Result&lt;Self, Self::Error&gt; { Self::parse(&amp;s) }
+}
+
+impl FromStr for Email {
+    type Err = EmailError;
+    fn from_str(s: &amp;str) -&gt; Result&lt;Self, Self::Err&gt; { Self::parse(s) }
+}
+</code></pre>
+<p>こうすると <code>fn save_to_db(email: &amp;Email)</code> は検証を一切書かなくてよい。<code>Email</code> が存在するという事実が、検証を通った証明そのものになる。</p>
+<p><code>TryFrom</code> を実装する根拠は Rust API Guidelines (C-CONV-TRAITS) にある。常に成功する変換には <code>From</code>、失敗しうる変換には <code>TryFrom</code> を実装すべきとされ、<code>u32</code> が大きすぎると <code>u16</code> に収まらないため <code>TryFrom&lt;u32&gt; for u16</code> がエラーを返す形で実装されている。範囲外の文字列を弾く <code>Email</code> はまさにこの <code>TryFrom</code> 側。</p>
+<h3>2. serde 経路も塞ぐ</h3>
+<p>これをやらないと、JSON からの復元だけが検証を素通りする穴が残る。</p>
+<pre tabindex="0"><code class="language-rust">#[derive(serde::Deserialize)]
+#[serde(try_from = "String")]   // Deserialize が TryFrom を経由する
+pub struct Email(String);
+</code></pre>
+<h3>3. <code>Result&lt;(), E&gt;</code> を残してよい場所</h3>
+<p><strong>複数フィールドをまたぐ制約</strong>は newtype 単体では表現できない。この場合も外向きは <code>Result&lt;Self, E&gt;</code> にし、<code>Result&lt;(), E&gt;</code> は private ヘルパに閉じ込める。</p>
+<pre tabindex="0"><code class="language-rust">pub struct DateRange { start: Date, end: Date }
+
+impl DateRange {
+    pub fn new(start: Date, end: Date) -&gt; Result&lt;Self, RangeError&gt; {
+        Self::check(&amp;start, &amp;end)?;          // private なら Result&lt;(), E&gt; で自然
+        Ok(Self { start, end })
+    }
+
+    fn check(start: &amp;Date, end: &amp;Date) -&gt; Result&lt;(), RangeError&gt; {
+        if start &gt; end { return Err(RangeError::Inverted); }
+        Ok(())
+    }
+}
+</code></pre>
+<p><strong>フォーム入力のエラー集約</strong>はエコシステムの事実上の標準がまさに <code>Result&lt;(), E&gt;</code>。<code>validator</code> クレートの <code>validate()</code> は <code>Result&lt;(), ValidationErrors&gt;</code> を返し、<code>ValidationErrors</code> はフィールド名をキーとしたエラーのマップを持つ。カスタム検証関数も <code>Result&lt;(), ValidationError&gt;</code> を返す規約。</p>
+<p>ただしそこで終わらせず、<strong>検証後にドメイン型へ変換する</strong>のが本筋。</p>
+<pre tabindex="0"><code class="language-rust">// 境界層: エラーを集約して返す（Result&lt;(), Errors&gt; が向く）
+#[derive(Deserialize, Validate)]
+struct SignupDto {
+    #[validate(email)] mail: String,
+    #[validate(range(min = 18))] age: u32,
+}
+
+// ドメイン層: 検証済みであることが型で保証された値だけを受け取る
+struct SignupCommand { mail: Email, age: AdultAge }
+
+impl TryFrom&lt;SignupDto&gt; for SignupCommand { /* ... */ }
+</code></pre>
+<h3>4. 判断表</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>推奨シグネチャ</th></tr></thead><tbody><tr><td>単一の値の制約（範囲・書式・非空）</td><td><code>Email::parse(&amp;str) -&gt; Result&lt;Self, E&gt;</code> / <code>TryFrom</code> / <code>FromStr</code></td></tr><tr><td>失敗理由が自明で 1 つだけ</td><td><code>Foo::new(x) -&gt; Option&lt;Foo&gt;</code>（std の <code>NonZeroU32::new</code> と同じ流儀）</td></tr><tr><td>複数フィールドの相互関係</td><td>構造体全体の <code>new() -&gt; Result&lt;Self, E&gt;</code></td></tr><tr><td>呼び出し側のバグ = 契約違反</td><td><code>new()</code> 内で <code>panic!</code>（Book の <code>Guess</code> 型）</td></tr><tr><td>フォーム入力の全エラー列挙</td><td><code>validate(&amp;self) -&gt; Result&lt;(), ValidationErrors&gt;</code> ＋ 後段でドメイン型へ変換</td></tr><tr><td>構築済みデータの不変条件確認</td><td><code>check(&amp;self) -&gt; Result&lt;(), E&gt;</code></td></tr><tr><td>単なる真偽判定、理由が不要</td><td><code>is_valid(&amp;self) -&gt; bool</code></td></tr></tbody></table></div>
+<h3>5. Clippy の混同に注意</h3>
+<p><code>Result&lt;(), E&gt;</code> を書いて Clippy に怒られた記憶があるなら、それは <code>result_unit_err</code> の可能性が高いが、あれは別物。<code>result_unit_err</code> は <code>Result&lt;T, ()&gt;</code>（エラー側が unit）を型付きエラーに置き換えるよう促すリントで、<code>Result&lt;(), MyError&gt;</code> は対象外。</p>
+<h3>6. 自前 newtype が面倒なら</h3>
+<p><code>nutype</code> は通常の newtype にサニタイズと検証を追加する proc macro で、検証を通さずに値を生成することを不可能にする（serde 経路も同様）。</p>
+<pre tabindex="0"><code class="language-rust">use nutype::nutype;
+
+#[nutype(
+    sanitize(trim, lowercase),
+    validate(not_empty, len_char_max = 20),
+    derive(Debug, PartialEq, Clone),
+)]
+pub struct Username(String);
+
+// Username::try_new(" ") -&gt; Err(UsernameError::NotEmptyViolated)
+</code></pre>
+<h2>まとめ</h2>
+<p><code>Result&lt;(), E&gt;</code> は正しい型だが、「validate 関数を作る」という発想自体が OOP 言語からの持ち込みであることが多い。Rust では先に「この制約を型で表現できないか？」を問い、できるなら <code>Result&lt;Self, E&gt;</code> を返すコンストラクタに、できないなら <code>Result&lt;(), E&gt;</code> に、という順序で判断する。The Rust Book が <code>panic!</code> を選ぶ基準のひとつに「その情報を型でうまく表現する方法がない場合」を挙げているのは、裏を返せば型で表現できるならまずそちらを検討せよ、という立て付けである。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/book/ch09-03-to-panic-or-not-to-panic.html">The Rust Programming Language ch.9.3 "To panic! or Not to panic!" — Custom Types for Validation</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/interoperability.html">Rust API Guidelines — Interoperability (C-CONV-TRAITS)</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/checklist.html">Rust API Guidelines — Checklist (C-NEWTYPE / C-CUSTOM-TYPE / C-CTOR)</a></li>
+<li><a href="https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/">Alexis King, "Parse, don't validate"</a></li>
+<li><a href="https://github.com/Keats/validator">validator crate</a></li>
+<li><a href="https://github.com/greyblake/nutype">nutype crate</a></li>
+<li><a href="https://rust-lang.github.io/rust-clippy/master/index.html#result_unit_err">Clippy <code>result_unit_err</code></a></li>
+</ul>
+</main>
+</body>
+</html>

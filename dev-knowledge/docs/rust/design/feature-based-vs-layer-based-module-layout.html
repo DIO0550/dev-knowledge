@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust の Web アプリは単一 crate で始め、機能別と層別を組み合わせたモジュール構成にする</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust の Web アプリは単一 crate で始め、機能別と層別を組み合わせたモジュール構成にする</h1>
+  <figure>
+    <figcaption>記事の公開条件を変えるとき、どこを開く？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>変更内容</b><span>ログイン済みの著者だけが公開できる</span></div>
+      <div><b><code>articles</code></b><span>著者 ID と操作する人の ID を照合する</span></div>
+      <div><b>共通の <code>extractor</code></b><span>ログイン情報から操作する人を取り出す</span></div>
+    </div>
+    <p>利用者プロフィールの編集でもログイン確認は使えるが、記事の著者かどうかは記事側にしか分からない。公開条件だけを変えるなら <code>articles</code> に閉じ、認証方式が変われば共通の入口を直せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>層別（<code>domain/</code> <code>infra/</code> <code>api/</code>）は依存の向きが見えやすいが、1 機能の変更で複数ディレクトリを行き来する。機能別（<code>users/</code> <code>articles/</code>）は変更が 1 か所に集まるが、複数機能にまたがる処理の置き場所に困る。</li>
+<li>実際の Rust プロジェクトはほぼハイブリッド。crates.io は上位が層（<code>controllers/</code> <code>db</code> …）で下位が機能、Lemmy は層ごとの crate の中を機能で分け、realworld-axum-sqlx は <code>http/</code> の下をルート（機能）単位で切る。</li>
+<li>Rust コミュニティの多数意見は「整理のためだけに crate を分けない。まず単一 crate のモジュールで設計する」。crate はコンパイル時間・公開・proc-macro などの理由ができてから分ける。</li>
+<li>小〜中規模なら、機能別モジュールを主にしてハンドラを薄く保ち、<code>error</code> / <code>state</code> / <code>extractor</code> などの共通部品を横断モジュールに置く形から始める。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>Rust の Web API（axum / actix-web）で、ディレクトリを層で切るか機能で切るかの判断。2026-11 時点の公開リポジトリとフォーラムの議論から整理する。層をどの単位（mod / crate）で分けるかは「<a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/layer-split-module-vs-workspace-crate">層の分割は mod で始め、境界の強制やビルド時間が必要になったら workspace の crate に切り出す</a>」を参照。</p>
+<h2>判断軸・比較</h2>
+<h3>3 つの形</h3>
+<pre tabindex="0"><code class="language-text"># 層別
+src/
+  domain/   user.rs  article.rs
+  infra/    user_repo.rs  article_repo.rs
+  api/      user_handlers.rs  article_handlers.rs
+
+# 機能別（vertical slice）
+src/
+  users/     handlers.rs  model.rs  repo.rs
+  articles/  handlers.rs  model.rs  repo.rs
+  shared/    error.rs  db.rs
+
+# ハイブリッド（機能を主に、横断部品を別に）
+src/
+  http/      error.rs  extractor.rs  state.rs   # 横断
+  users/     handlers.rs  model.rs  repo.rs
+  articles/  handlers.rs  model.rs  repo.rs
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>層別</th><th>機能別</th></tr></thead><tbody><tr><td>1 機能の変更</td><td>複数の層ディレクトリにまたがる</td><td>1 ディレクトリで完結しやすい</td></tr><tr><td>依存の向き</td><td>ディレクトリ名で見える。crate に分ければ Cargo が強制する</td><td>機能の中で層が混ざりやすい</td></tr><tr><td>機能をまたぐ処理</td><td>置き場所に困らない</td><td><code>get_user_with_teams</code> のような処理をどこに置くか迷う</td></tr><tr><td>型の役割</td><td>層ごとに揃う</td><td>機能ごとに揃う</td></tr></tbody></table></div>
+<h3>実例</h3>
+<ul>
+<li><strong>crates.io</strong>：<code>src/controllers/</code> の下に <code>krate</code> / <code>user</code> / <code>version</code> などの機能を並べる。DB や API 型は <code>crates/crates_io_database</code> などの別 crate に切り出している。上位は層、下位は機能。</li>
+<li><strong>Lemmy</strong>：workspace の crate を <code>db_schema</code> / <code>db_views</code> / <code>api</code> / <code>apub</code> と層で分け、<code>db_views</code> の下を <code>post</code> / <code>comment</code> / <code>community</code> などの機能で分ける。</li>
+<li><strong>realworld-axum-sqlx（launchbadge）</strong>：<code>src/http/</code> の下に RealWorld 仕様のルート名に合わせて <code>articles</code> / <code>profiles</code> / <code>users</code> を置き、ハンドラと SQL を同じ場所に書く。共通部品（<code>error</code> / <code>extractor</code> / <code>types</code>）は <code>http/</code> 直下。</li>
+<li><strong>Bulletproof Rust Web</strong>：層を先に切り、規模が大きくなったら <code>domain/users/</code> のように層の中を機能で切ってもよいとする。「どちらでもよく、層の境界が明確であることが大事」という立場。</li>
+</ul>
+<h3>コミュニティの意見</h3>
+<ul>
+<li>users.rust-lang.org の「Modern Rust Project Layouts」（2025-12）では、「整理はモジュールで行う。crate のほうがずっと重い」「まず単一 crate で設計する」「純粋に整理のためだけに分割しない」という意見が支持されている。crate を分ける理由として挙がったのは proc-macro、大きなオプション機能、プラットフォームごとのバイナリ、公開ライブラリ、コンパイル時間。</li>
+<li>「How to organize modules for a Rust web service」（2024-03）では、Laravel 式の細かい分割は「実益がないのに扱いにくい」、単純なうちは単純なままにする、という意見が出ている。データとロジックを近くに置き、コントローラ（ハンドラ）は薄く保つハイブリッド案もある。</li>
+<li>機能別（vertical slice）を推す議論（2026-01〜03）では、機能ごとに model / repo / controller を置き、横断部分を <code>shared</code> にまとめる構成が挙がった。一方で、リポジトリを機能ごとに分けると、複数機能にまたがるトランザクションが書きにくいという問題も指摘されている。</li>
+</ul>
+<h2>指針</h2>
+<ol>
+<li><strong>単一 crate で始める</strong>。ファイル 1 つから始め、膨らんだらモジュールに分ける。crate 分割はコンパイル時間や再利用の理由ができてからにする。</li>
+<li><strong>機能別を主にし、横断部品を分ける</strong>。<code>users/</code> <code>articles/</code> のように機能でモジュールを作り、エラー型・State・エクストラクタ・DB プールは <code>http/</code> や <code>shared/</code> に置く。</li>
+<li><strong>ハンドラは薄く保つ</strong>。HTTP の入出力変換だけをハンドラに書き、ロジックは機能モジュール内の関数や domain 型に置く。</li>
+<li><strong>機能をまたぐ処理が増えたら層を意識する</strong>。複数機能の集約やトランザクションが増えたら、その部分だけ <code>services/</code> のような層を足すか、層別（＋層の中を機能別）に寄せる。</li>
+<li>規模が大きくなり層の境界を強制したくなったら、crates.io や Lemmy のように層を crate に切り出し、crate の中を機能で分ける。</li>
+</ol>
+<h2>参考</h2>
+<ul>
+<li><a href="https://users.rust-lang.org/t/modern-rust-project-layouts/137003">Modern Rust Project Layouts（Rust Users Forum, 2025-12）</a></li>
+<li><a href="https://users.rust-lang.org/t/how-to-organize-modules-for-a-rust-web-service/107977">How to organize modules for a Rust web service（Rust Users Forum, 2024-03）</a></li>
+<li><a href="https://users.rust-lang.org/t/structuring-a-rust-backend-feature-based-architecture-that-scales/137452">Structuring a Rust Backend: Feature-Based Architecture That Scales（Rust Users Forum, 2026-01）</a></li>
+<li><a href="https://gruberb.github.io/bulletproof-rust-web/project-structure.html">Bulletproof Rust Web - Project Structure</a></li>
+<li><a href="https://github.com/rust-lang/crates.io">rust-lang/crates.io</a></li>
+<li><a href="https://github.com/LemmyNet/lemmy/blob/main/Cargo.toml">LemmyNet/lemmy Cargo.toml</a></li>
+<li><a href="https://github.com/launchbadge/realworld-axum-sqlx">launchbadge/realworld-axum-sqlx</a></li>
+<li><a href="https://matklad.github.io/2021/08/22/large-rust-workspaces.html">Large Rust Workspaces（matklad, 2021-08-22）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring でメモリを気にするべきなのは Bean の数ではなく参照を持ち続ける場所で、スコープは寿命で選ぶ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / design</header>
+  <h1>Spring でメモリを気にするべきなのは Bean の数ではなく参照を持ち続ける場所で、スコープは寿命で選ぶ</h1>
+  <figure>
+    <figcaption>処理を終えた注文がメモリに残るのはなぜか？</figcaption>
+    <div class="map timeline">
+      <div><b>リクエスト中</b><span>注文を読み、共有の一覧にも追加</span></div>
+      <div><b>応答後</b><span>ローカル変数からの参照が消える</span></div>
+      <div><b>次のリクエスト</b><span>共有の一覧には前の注文が残る</span></div>
+    </div>
+    <p>毎回 1 件追加して一度も取り除かなければ、共有サービスが一つだけでも 1 万回で 1 万件を保持する。どの参照から注文にたどれるかを調べると、削除や有効期限が必要な場所を絞れる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>状態を持たない singleton Bean は、何百個あっても 1 個あたり数十〜数百バイトにすぎない。「メモリを節約するために singleton にする」「new を減らすために Bean にする」という判断は要らない。スコープは、そのオブジェクトがいつ生まれていつ消えるべきかで選ぶ。</li>
+<li>メモリの事故は、長生きするもの（singleton のフィールド、session、ThreadLocal、static）が、短命なはずのデータを参照し続けるときに起きる。典型は singleton のフィールドに置いた上限なしの <code>Map</code> やキャッシュだ。Spring Boot の既定キャッシュ（simple）も <code>ConcurrentHashMap</code> で上限がない。</li>
+<li>5 つの選択肢の性質は次のとおり。都度 <code>new</code> は最も安い。request スコープは 1 リクエストで消える。session スコープは「同時ユーザー数 × セッションの有効時間」の分だけヒープに残る。prototype はコンテナが参照を持たないので GC で回収されるが、<code>@PreDestroy</code> が呼ばれずリソースが漏れうる。</li>
+<li>実際の OSS 10 件を数えると、prototype の宣言は 1 か所、request／session スコープは 0 か所だった。現場の主流は「Bean はすべて状態を持たない singleton にし、利用者ごとのデータは引数・DB・Redis に置く」形だ。</li>
+<li>心配になったら推測せずに測る。<code>jcmd &lt;pid&gt; GC.class_histogram</code> でクラスごとの個数とバイト数が分かる。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：Spring Boot 4.x（Spring Framework 7.x）と JDK 21〜27。Boot 3.x でもスコープの仕様は同じだ。</li>
+<li>扱うのは、アプリの設計の側から見たメモリの話だ。Bean を singleton・prototype・request・session のどれにするか、それとも都度 <code>new</code> するかで、メモリの使われ方がどう変わるかを整理する。</li>
+<li>ドメインオブジェクトを <code>new</code> するか Bean にするか、都度 <code>new</code> するコスト（TLAB・エスケープ解析）、singleton のスレッド安全性は <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/domain-object-new-vs-spring-bean">ドメインオブジェクトは new するか Bean にするか</a> で扱った。本記事はその続きで、スコープごとの寿命とメモリを扱う。</li>
+<li>コンテナで動かすときのヒープの上限や GC の設定は <a href="https://dio0550.github.io/dev-knowledge/docs/java/jvm/jvm-container-memory-settings">コンテナで動かす JVM のメモリ設定</a> を参照。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>寿命と「誰が参照を持つか」で考える</h3>
+<p>GC は、どこからも参照されていないオブジェクトを回収する。だからメモリを考えるときに見るのは、オブジェクトの数よりも、誰がいつまで参照を持ち続けるかだ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方式</th><th>いつ生まれる</th><th>いつ消える</th><th>参照を持ち続けるもの</th><th>個数の目安</th><th><code>@PreDestroy</code></th></tr></thead><tbody><tr><td>singleton（既定）</td><td>コンテキスト起動時</td><td>コンテキスト終了時</td><td><code>ApplicationContext</code></td><td>1</td><td>呼ばれる</td></tr><tr><td>prototype</td><td>取得するたびに</td><td>取得した側が手放したとき（GC）</td><td>取得した側だけ。コンテナは持たない</td><td>取得回数分</td><td>呼ばれない</td></tr><tr><td>request スコープ</td><td>そのリクエストで最初に使ったとき</td><td>リクエストの終了時</td><td>リクエストの属性</td><td>同時リクエスト数</td><td>呼ばれる</td></tr><tr><td>session スコープ</td><td>そのセッションで最初に使ったとき</td><td>セッションの破棄・タイムアウト時</td><td><code>HttpSession</code></td><td>同時ユーザー数 × 有効時間</td><td>呼ばれる</td></tr><tr><td>都度 <code>new</code></td><td><code>new</code> したとき</td><td>参照がなくなったとき（GC）</td><td>呼び出し元のローカル変数</td><td>使った分。すぐ死ぬ</td><td>関係しない</td></tr></tbody></table></div>
+<p>prototype について、Spring のリファレンスは次のように書いている。</p>
+<blockquote>
+<p>The container instantiates, configures, and otherwise assembles a prototype object and hands it to the client, with no further record of that prototype instance.</p>
+</blockquote>
+<p>つまりコンテナは prototype の参照を持たないので、prototype そのものがコンテナ経由でリークすることはない。代わりに破棄のコールバックが呼ばれないので、prototype が持つスレッドプールやコネクションのようなリソースは、使う側が片付ける必要がある。</p>
+<h3>同じ題材で 5 つの方式を書き分ける</h3>
+<p>EC サイトのカートを題材に、利用者ごとのデータをどこに持つかを比べる。</p>
+<h4>❌ 1. singleton のフィールドに利用者ごとのデータを溜める</h4>
+<pre tabindex="0"><code class="language-java">@Service
+public class CartService {
+    // 全ユーザーのカートを singleton が抱え続ける。消す契機がない
+    private final Map&lt;UserId, Cart&gt; carts = new ConcurrentHashMap&lt;&gt;();
+
+    public void add(UserId userId, ProductId productId, int quantity) {
+        carts.computeIfAbsent(userId, id -&gt; new Cart(id))
+             .add(productId, quantity);
+    }
+}
+</code></pre>
+<p>singleton はアプリが止まるまで生きるので、フィールドの <code>Map</code> に入れたものは削除しない限り消えない。ユーザーが二度と来なくてもカートはヒープに残り、時間とともに増え続ける。スレッド安全の面でも、スケールアウトしたときにインスタンス間で共有されない面でも問題がある。</p>
+<p>この例で <code>computeIfAbsent</code> が同時実行から守るのはカートを取得・登録するところまでだ。続く <code>Cart.add</code> はその範囲に入らない。<a href="https://dio0550.github.io/dev-knowledge/docs/java/core/concurrent-hash-map-atomic-merge">ConcurrentHashMap で更新が失われる例</a>で操作の境目を確認できる。</p>
+<h4>✅ 2. 状態を持たない singleton ＋ データは外に置く（主流）</h4>
+<pre tabindex="0"><code class="language-java">@Service
+public class CartService {
+    private final CartRepository carts;   // DB や Redis に置く
+
+    public CartService(CartRepository carts) {
+        this.carts = carts;
+    }
+
+    @Transactional
+    public void add(UserId userId, ProductId productId, int quantity) {
+        Cart cart = carts.findByUserId(userId).orElseGet(() -&gt; new Cart(userId));
+        cart.add(productId, quantity);   // Cart はリクエストの間だけ生きる
+        carts.save(cart);
+    }
+}
+</code></pre>
+<p>Bean は依存先の参照しか持たない。<code>Cart</code> はリクエストの処理中だけヒープにあり、処理が終われば GC で回収される。データの寿命は DB や Redis の TTL が決めるので、ヒープの使用量はユーザー数に比例しない。</p>
+<p><code>orElseGet</code> にラムダを渡すと、保存済みのカートが見つかったときには <code>new Cart(userId)</code> を実行しない。詳しくは <a href="https://dio0550.github.io/dev-knowledge/docs/java/core/optional-or-else-get">Optional の orElse と orElseGet で呼び出し回数を比べる例</a>を参照。</p>
+<h4>3. session スコープの Bean にする</h4>
+<pre tabindex="0"><code class="language-java">@Component
+@SessionScope   // 既定で CGLIB のスコープドプロキシが作られる
+public class SessionCart implements Serializable {
+    private final Map&lt;ProductId, Integer&gt; items = new LinkedHashMap&lt;&gt;();
+
+    public void add(ProductId productId, int quantity) {
+        items.merge(productId, quantity, Integer::sum);
+    }
+}
+
+@Service
+public class CartService {
+    private final SessionCart cart;   // 実体ではなくプロキシが注入される
+
+    public CartService(SessionCart cart) {
+        this.cart = cart;
+    }
+
+    public void add(ProductId productId, int quantity) {
+        cart.add(productId, quantity);   // 呼ぶたびに現在のセッションの実体へ委譲する
+    }
+}
+</code></pre>
+<p>session スコープの Bean は <code>HttpSession</code> の属性として保存される。ユーザーが離脱しても、セッションがタイムアウトするまで（Spring Boot の <code>server.servlet.session.timeout</code> の既定は 30 分）ヒープに残る。使う量は次の式で見積もる。</p>
+<pre tabindex="0"><code class="language-text">session スコープのヒープ使用量 ≒ 同時に有効なセッション数 × 1 セッションあたりのサイズ
+
+例（試算）：30 分以内にアクセスしたユーザーが 2 万人、1 セッション 20KB
+         → 約 400MB がヒープに常駐する
+</code></pre>
+<p>ほかにも次の点に注意が要る。</p>
+<ul>
+<li>未ログインのクローラやボットにもセッションが作られると、その分も積み上がる。</li>
+<li>複数台で動かすならセッションを共有する仕組み（Spring Session ＋ Redis など）が要る。その場合は属性がシリアライズされて外に置かれるので、<code>Serializable</code> が必要になり、読み書きのたびにシリアライズのコストもかかる。</li>
+<li>同じユーザーの複数タブは同じ session スコープの Bean を共有する。</li>
+</ul>
+<p>少量で、セッションと同じ寿命が本当に欲しいデータ（ログイン中のユーザーの表示設定など）に限るなら使ってよい。カートのように増えうる業務データは、2 の形で外に置く方が無難だ。</p>
+<h4>4. request スコープの Bean にする</h4>
+<pre tabindex="0"><code class="language-java">@Component
+@RequestScope
+public class RequestPricingContext {
+    private final Instant requestedAt = Instant.now();
+    private Currency currency = Currency.getInstance("JPY");
+
+    public Instant requestedAt() { return requestedAt; }
+    public Currency currency() { return currency; }
+    public void useCurrency(Currency currency) { this.currency = currency; }
+}
+</code></pre>
+<p>1 リクエストの間だけ生きて、リクエストの終了時に破棄される。メモリの面ではほぼ心配がない。ただし次の点に注意する。</p>
+<ul>
+<li>リクエストに紐づかないスレッド（<code>@Async</code>、<code>@Scheduled</code>、メッセージのリスナー）から使うと、<code>No thread-bound request found</code> の <code>IllegalStateException</code> になる。</li>
+<li>中身は「リクエストの間だけ持ち回す値」なので、多くの場合はメソッドの引数で渡せば済む。引数で渡す方が、依存が見えてテストもしやすい。</li>
+</ul>
+<h4>5. prototype の Bean にする</h4>
+<pre tabindex="0"><code class="language-java">@Component
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+public class CartPriceCalculator {
+    private final TaxPolicy taxPolicy;
+    private Money subtotal = Money.ZERO;   // 計算途中の状態を持つ
+
+    public CartPriceCalculator(TaxPolicy taxPolicy) {
+        this.taxPolicy = taxPolicy;
+    }
+
+    public void add(Money price, int quantity) {
+        subtotal = subtotal.plus(price.times(quantity));
+    }
+
+    public Money total() {
+        return taxPolicy.apply(subtotal);
+    }
+}
+
+@Service
+public class CheckoutService {
+    private final ObjectProvider&lt;CartPriceCalculator&gt; calculators;
+
+    public CheckoutService(ObjectProvider&lt;CartPriceCalculator&gt; calculators) {
+        this.calculators = calculators;
+    }
+
+    public Money total(Cart cart) {
+        CartPriceCalculator calc = calculators.getObject();   // 呼ぶたびに新しいインスタンス
+        cart.lines().forEach(line -&gt; calc.add(line.price(), line.quantity()));
+        return calc.total();
+    }
+}
+</code></pre>
+<p><code>getObject()</code> を呼ぶたびに新しいインスタンスが作られ、メソッドを抜ければ GC で回収される。メモリの振る舞いは都度 <code>new</code> とほぼ同じで、違いは依存（<code>TaxPolicy</code>）をコンテナが入れてくれることだけだ。</p>
+<p>prototype をそのまま singleton にコンストラクタ注入すると、注入は singleton の生成時に 1 回しか起きない。結果として prototype のインスタンスが 1 個だけになり、singleton のフィールドと同じ共有の問題が起きる。毎回別のインスタンスが欲しいなら <code>ObjectProvider</code>・<code>@Lookup</code>・スコープドプロキシのどれかを使う。</p>
+<h4>✅ 6. 都度 new する</h4>
+<pre tabindex="0"><code class="language-java">@Service
+public class CheckoutService {
+    private final TaxPolicy taxPolicy;   // 依存は singleton で受ける
+
+    public CheckoutService(TaxPolicy taxPolicy) {
+        this.taxPolicy = taxPolicy;
+    }
+
+    public Money total(Cart cart) {
+        var calc = new CartPriceCalculator(taxPolicy);   // 状態を持つ作業用オブジェクトは都度 new
+        cart.lines().forEach(line -&gt; calc.add(line.price(), line.quantity()));
+        return calc.total();
+    }
+}
+</code></pre>
+<p>5 と同じことを、prototype を使わずに書いた形だ。依存は singleton が受け取ってコンストラクタで渡す。状態を持つ作業用のオブジェクトはメソッドの中で <code>new</code> すれば、メモリもスレッド安全も心配がない。コンテナの仕組みを経由しない分、読みやすくテストもしやすい。</p>
+<h3>singleton で本当にメモリを食う場面</h3>
+<p>状態を持たない singleton 自体は安い。メモリを食うのは、singleton が増え続けるものを抱えたときだ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>抱えるもの</th><th>何が起きるか</th><th>対策</th></tr></thead><tbody><tr><td>上限のない <code>Map</code> や <code>List</code> のフィールド</td><td>キーの種類だけ増え続ける</td><td>データは DB や Redis に置く。どうしても持つなら上限と期限を付ける</td></tr><tr><td>Spring のキャッシュ抽象の既定（simple プロバイダ）</td><td>Boot のドキュメントのとおり、<code>ConcurrentHashMap</code> で上限も期限もない</td><td>Caffeine などを入れて <code>maximumSize</code> と <code>expireAfterWrite</code> を設定する</td></tr><tr><td>登録して解除しないリスナーやコールバック</td><td>登録した側の参照が残る</td><td>登録と解除を対にする。Spring のイベントなら <code>@EventListener</code> に任せる</td></tr><tr><td><code>static</code> のコレクション</td><td>クラスがアンロードされるまで消えない</td><td><code>static</code> に可変なコレクションを置かない</td></tr><tr><td><code>ThreadLocal</code></td><td>プールのスレッドに値が残る。仮想スレッドならスレッド数だけ値が増える</td><td><code>finally</code> で <code>remove</code> する。JDK 25 以降は <code>ScopedValue</code> も選択肢になる</td></tr></tbody></table></div>
+<p>キャッシュを持つなら、上限を最初から決めておく。</p>
+<pre tabindex="0"><code class="language-java">// ❌ 上限なし。Spring Boot の simple キャッシュも同じ構造
+private final Map&lt;ProductId, ProductView&gt; cache = new ConcurrentHashMap&lt;&gt;();
+
+// ✅ 上限つき。Spring Framework に入っている ConcurrentLruCache を使う例
+private final ConcurrentLruCache&lt;ProductId, ProductView&gt; cache =
+        new ConcurrentLruCache&lt;&gt;(10_000, this::loadProductView);
+</code></pre>
+<pre tabindex="0"><code class="language-yaml"># ✅ @Cacheable を使うなら、Caffeine で上限と期限を付ける
+spring:
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=10000,expireAfterWrite=10m
+</code></pre>
+<p><code>ThreadLocal</code> が後続のリクエストに値を漏らす問題と、<code>ScopedValue</code> での避け方は <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/domain-object-new-vs-spring-bean">ドメインオブジェクトは new するか Bean にするか</a> のスレッド安全の節で扱った。メモリの面で付け加えると、JEP 506 は ThreadLocal の欠点として、値が <code>remove</code> されるまで残り続ける「unbounded lifetime」と、子スレッドへの継承に伴うメモリのコストを挙げている。どちらも仮想スレッドを大量に使うと効いてくる。</p>
+<h3>OSS の実態</h3>
+<p>2026-12 時点の各リポジトリの既定ブランチを <code>git clone --depth 1</code> し、<code>src/main</code> 配下の Java ファイルを grep で数えた。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>prototype</th><th>request／session スコープ</th><th><code>ObjectProvider</code> を使うファイル</th><th><code>ThreadLocal</code> を作るファイル</th></tr></thead><tbody><tr><td>spring-projects/spring-petclinic</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>spring-petclinic/spring-petclinic-rest</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>spring-io/start.spring.io</td><td>0</td><td>0</td><td>2</td><td>0</td></tr><tr><td>spring-io/initializr</td><td>0</td><td>0</td><td>13</td><td>0</td></tr><tr><td>odrotbohm/spring-restbucks</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>jhipster/jhipster-sample-app</td><td>0</td><td>0</td><td>2</td><td>0</td></tr><tr><td>raeperd/realworld-springboot-java</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>halo-dev/halo</td><td>0</td><td>0</td><td>20</td><td>0</td></tr><tr><td>macrozheng/mall</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>YunaiV/ruoyi-vue-pro</td><td>1</td><td>0</td><td>4</td><td>10</td></tr></tbody></table></div>
+<ul>
+<li>prototype の宣言は 10 件中 1 か所（ruoyi-vue-pro のワークフローのリスナー）だけで、request／session スコープは 1 件もなかった。</li>
+<li><code>ObjectProvider</code> は、毎回新しいインスタンスを取るためではなく、あってもなくてもよい依存を受け取るために使われていた。halo は複数のテンプレートリゾルバを集めるため、initializr は任意のカスタマイザを受け取るために使っている。</li>
+<li>利用者ごとのデータを singleton の Bean に持つ例は見当たらなかった。データは DB・Redis・リクエストの引数で扱われていた。</li>
+<li>halo はテーマごとのテンプレートエンジンを <code>ConcurrentLruCache</code> で持ち、上限を 5 にしている。コメントに「不要なメモリの占有を防ぐため」と書かれている。</li>
+<li>ruoyi-vue-pro はテナント ID などを <code>ThreadLocal</code>（TransmittableThreadLocal）に置き、Web フィルタの <code>finally</code> で <code>clear()</code> している。<code>ThreadLocal</code> を使うときの定石どおりの形だ。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<h3>測ってから判断する</h3>
+<p>メモリの心配は推測ではなく計測で確かめる。</p>
+<pre tabindex="0"><code class="language-bash"># クラスごとのインスタンス数とバイト数（上位だけ見る）
+jcmd &lt;pid&gt; GC.class_histogram | head -30
+
+# ヒープダンプを取って Eclipse MAT などで「誰が参照を持っているか」を辿る
+jcmd &lt;pid&gt; GC.heap_dump /tmp/app.hprof
+</code></pre>
+<ul>
+<li>Actuator を入れていれば <code>/actuator/heapdump</code> でもヒープダンプを取れる。中身に個人情報や秘密情報が含まれるので、外部に公開しない。</li>
+<li>増え続けているかは、Micrometer の <code>jvm.memory.used</code>（area=heap）を GC 後の値で追う。GC のたびに下がる底の値が右肩上がりなら、どこかが参照を持ち続けている。</li>
+<li><code>GC.class_histogram</code> で自分のクラス（<code>Cart</code> など）の個数が同時ユーザー数を大きく超えていたら、どこかが参照を握っている。</li>
+</ul>
+<h3>指針</h3>
+<ul>
+<li>Bean は状態を持たない singleton にする。メモリを理由に singleton にしたり、<code>new</code> を減らすために Bean にしたりしない。</li>
+<li>利用者ごと・リクエストごとのデータは、引数とローカル変数で流すか、DB・Redis に置く。singleton のフィールドに溜めない。</li>
+<li>状態を持つ作業用オブジェクトは、メソッドの中で <code>new</code> する。依存が要るなら singleton が受け取ってコンストラクタで渡す。prototype は、コンテナに依存を組み立ててもらう利点が上回るときだけ使う。</li>
+<li>session スコープは、少量で寿命がセッションと一致するデータに限る。使うなら「同時セッション数 × サイズ」を見積もる。</li>
+<li>singleton がキャッシュを持つなら、上限と期限を最初から付ける。</li>
+</ul>
+<h2>まとめ</h2>
+<p>Spring でメモリを左右するのは Bean の個数ではなく、長生きするものが何を参照し続けるかだ。スコープは寿命で選び、データは引数か外部ストアに置き、キャッシュには上限を付ける。</p>
+<h2>参考（参照日: 2026-12-12）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html">Spring Framework Reference — Bean Scopes</a>（prototype の破棄コールバックが呼ばれないこと、スコープドプロキシ）</li>
+<li><a href="https://docs.spring.io/spring-boot/reference/io/caching.html">Spring Boot Reference — Caching（Simple プロバイダ）</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/blob/main/module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/Session.java">Spring Boot ソース — Session.java（<code>server.servlet.session.timeout</code> の既定 30 分）</a></li>
+<li><a href="https://openjdk.org/jeps/506">JEP 506: Scoped Values</a>（JDK 25 で正式化。ThreadLocal の欠点の整理）</li>
+<li><a href="https://github.com/halo-dev/halo/blob/main/application/src/main/java/run/halo/app/theme/TemplateEngineManager.java">halo の TemplateEngineManager（ConcurrentLruCache で上限 5）</a></li>
+<li><a href="https://github.com/YunaiV/ruoyi-vue-pro/blob/master/yudao-framework/yudao-spring-boot-starter-biz-tenant/src/main/java/cn/iocoder/yudao/framework/tenant/core/web/TenantContextWebFilter.java">ruoyi-vue-pro の TenantContextWebFilter（finally で ThreadLocal を clear）</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/jcmd.html">jcmd コマンドのドキュメント（JDK 25）</a></li>
+</ul>
+</main>
+</body>
+</html>

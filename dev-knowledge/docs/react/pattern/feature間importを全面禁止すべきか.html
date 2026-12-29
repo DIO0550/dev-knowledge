@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フロントエンドの feature 間 import は全面禁止すべきか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>フロントエンドの feature 間 import は全面禁止すべきか</h1>
+  <figure>
+    <figcaption>注文機能から商品名を参照すると、どんな変更に弱くなるか？</figcaption>
+    <div class="map compare">
+      <div><b>内部を直接参照</b><span>注文機能が <code>products/internal/model</code> のファイル位置まで知っている</span></div>
+      <div><b>公開した入口を参照</b><span>注文機能は <code>products</code> が公開する商品名の取得方法だけを知る</span></div>
+    </div>
+    <p>商品モデルを別のフォルダに移したとき、公開した入口で変更を吸収できれば注文側には手を入れずに済む。ただし商品側からも注文側を参照すると、公開した入口同士でも依存が一周する。両方を使う処理をページ側に移せないか検討する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>全面禁止は標準ではない。</strong> React 公式・Next.js 公式はフォルダ構成に意見を持たない</li>
+<li>bulletproof-react は「良い考えではないかもしれない」程度の表現。lint 設定例は任意の手段として添えられているだけ</li>
+<li>明確に禁止しているのは FSD だけ。しかも entities 層に <code>@x</code> という例外を後付けしている</li>
+<li>日本語圏・英語圏とも、実運用の着地はほぼ同じ。<strong>規制対象は deep import であって、feature 間の参照そのものではない</strong></li>
+<li>判断すべきは禁止の是非ではなく、<strong>参照が一方向か・循環がないか・公開API を通っているか</strong></li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>feature ベースのディレクトリ構成で、<code>features/a</code> から <code>features/b</code> を import してよいのか。禁止するのが一般的なのか、するとしたら押し出されたコードをどこへ置くのか。</p>
+<h2>なぜ「禁止が標準」に見えるのか</h2>
+<p><strong>1. bulletproof-react の lint 設定例が目立つ</strong></p>
+<p>原文の地の文は「feature を跨いで import するのは良い考えではないかもしれない、代わりにアプリケーションレベルで合成する」という提案レベル。そのあとに「禁止したいなら ESLint でこう書ける」と <code>import/no-restricted-paths</code> の設定例が続く。<strong>コードブロックのほうが視覚的に強いので、断定として読んでしまう。</strong></p>
+<p>しかもその設定例は zones に feature を1つずつ手書きで列挙する形で、feature を追加するたびに設定も足す必要がある。全面禁止を強く推している書き方ではない。</p>
+<p>同じドキュメント内で、以前は barrel file を推奨していたが Vite の tree shaking で問題が出るため直接 import を推奨する、と方針転換も記録されている。<strong>権威筋も意見を変えている</strong>。</p>
+<p><strong>2. FSD の存在感</strong></p>
+<p>FSD は同一レイヤーのスライス間 import を原則禁止としていて、リンター（steiger）と公式のエスケープハッチ（<code>@x</code> 記法）まで揃っている。ただし公式が「cross-import は最小限に、この記法は Entities 層でのみ」と注記しているのは、<strong>当初の禁止が実運用で無理があった</strong>ことの裏返し。</p>
+<p>規模で見ると、FSD 公式ドキュメントが 2,300 スター程度・steiger が 417 に対して、bulletproof-react は 35,800。一桁違う。</p>
+<p><strong>3. 「feature」の指すものがドキュメントごとに違う</strong></p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>feature の意味</th><th>ドメイン層</th></tr></thead><tbody><tr><td>bulletproof-react / FSD</td><td>UI の機能単位（auth, comments）</td><td>独立していない。feature 内に散る</td></tr><tr><td>ドメイン駆動寄りの構成</td><td>ユースケース単位</td><td><code>domains/</code> として独立</td></tr></tbody></table></div>
+<p>前者はドメインが feature の中にあるので、feature 間の参照が即座に重い結合になる。後者はドメインが外にあるので、feature は操作の入れ物でしかなく、参照が起きても被害が小さい。<strong>前提が違うので、そのまま禁止ルールを輸入すると合わない。</strong></p>
+<h2>判断の仕方</h2>
+<h3>何を禁止するか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>対象</th><th>判断</th><th>理由</th></tr></thead><tbody><tr><td>deep import（<code>features/x/components/Foo</code>）</td><td><strong>常に禁止</strong></td><td>内部構造への依存。設定コストだけで防げる</td></tr><tr><td>循環参照</td><td><strong>常に禁止</strong></td><td>依存の順序が決まらなくなる</td></tr><tr><td>公開API 経由の参照（<code>features/x</code>）</td><td><strong>プロジェクト次第</strong></td><td>禁止しても得るものが小さいことが多い</td></tr></tbody></table></div>
+<p>公開API 経由まで禁止すると、<strong>参照が発生した瞬間に共有層への昇格が強制される</strong>。まだ 1 つの feature の事情でしかないものが、境界の固まる前に上へ押し出される。許可しておけば「2 つ以上が必要としたら昇格」まで判断を遅らせられる。</p>
+<h3>禁止した場合の置き場所</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>押し出されるもの</th><th>行き先</th></tr></thead><tbody><tr><td>複数 feature の UI の組み合わせ</td><td>上位レイヤー（page / route / app）で合成する</td></tr><tr><td>2 つ以上が必要とする型・ドメイン</td><td>一段下の共有層へ落とす</td></tr><tr><td>1 操作が 2 feature に跨る手順</td><td>呼び出し元に置く。動詞で名付ける</td></tr></tbody></table></div>
+<p><strong>共有フォルダ（<code>services/</code> 等）に集めない。</strong> 名詞のフォルダに集約すると、結合の形が「feature ↔ feature」から「feature → 共有ハブ ← feature」に変わるだけで、波及範囲はむしろ広がる。乱立が悪いのではなく、<strong>ハブになることが悪い</strong>。判定は「呼び出し元が 1 つか複数か」。1 つなら呼び出し元に同居させる。</p>
+<h3>ネストで解けるケース</h3>
+<p>親でしか使わない子をトップレベルに出さずに済む、という利点がある。ただし成立条件がある。</p>
+<ul>
+<li><strong>子の参照元が親 1 つだけ</strong>であること。参照元が 2 つあると、どちらに入れても兄弟参照か孫への deep import になる</li>
+<li>深さは 2 階層まで。それ以上は相対 import が破綻する</li>
+<li><strong>ドメイン軸でまとまっているものはネストしない。</strong> 画面領域ごとに 3 つの UI を提供していても、同じドメイン・同じ選択状態に反応して一緒に変わるなら、それは 1 つのまとまり。使われ方で割ると凝集が壊れる</li>
+</ul>
+<h3>lint で固定する</h3>
+<p>規約だけでは守れないので機械的に落とす。ただし<strong>今すでに守れているかを先に数える</strong>。0 件なら移行コストなしで入れられるし、違反があるなら禁止の是非から考え直しになる。</p>
+<pre tabindex="0"><code class="language-bash"># feature 間 import の実態を数える（自 feature 内は除外）
+grep -rnE '@/features/' src/features --include="*.ts" --include="*.tsx" \
+  | grep -v "__tests__"
+</code></pre>
+<p>deep import だけを落とす場合（公開API 経由は許可）:</p>
+<pre tabindex="0"><code class="language-js">'no-restricted-imports': [
+  'error',
+  {
+    patterns: [
+      {
+        group: ['@/features/*/*'],   // features/x/... の 2 階層目以降を禁止
+        message: 'feature の内部へ直接 import しない。index.ts 経由で。',
+      },
+    ],
+  },
+],
+</code></pre>
+<p>全面禁止する場合（bulletproof-react 方式・feature を列挙）:</p>
+<pre tabindex="0"><code class="language-js">'import/no-restricted-paths': [
+  'error',
+  {
+    zones: ['auth', 'comments', 'discussions'].map((name) =&gt; ({
+      target: `./src/features/${name}`,
+      from: './src/features',
+      except: [`./${name}`],
+    })),
+  },
+],
+</code></pre>
+<p>列挙が負担になったら <code>eslint-plugin-boundaries</code> の elementTypes に切り替える。パッケージ分割できるなら <code>package.json</code> の <code>exports</code> で塞ぐのが最も強い（lint より前に解決が失敗する）。</p>
+<h2>まとめ</h2>
+<p>feature 間 import の全面禁止は方法論の一つであって業界標準ではない。守るべき線は <strong>deep import の禁止</strong>と<strong>循環の禁止</strong>で、公開API 経由の参照を許すかはプロジェクトの事情で決めてよい。禁止を検討する前に、まず実際の参照を数えること。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md">bulletproof-react / project-structure.md</a></li>
+<li><a href="https://legacy.reactjs.org/docs/faq-structure.html">React 旧ドキュメント File Structure</a>（react.dev では削除済み）</li>
+<li><a href="https://nextjs.org/docs/app/getting-started/project-structure">Next.js / Project structure and organization</a></li>
+<li><a href="https://feature-sliced.design/">Feature-Sliced Design 公式</a></li>
+<li><a href="https://zenn.dev/atamaplus/articles/frontend-package-by-feature">フロントエンドのディレクトリ構成を整理してコードの凝集度を高める（Zenn）</a></li>
+<li><a href="https://zenn.dev/pksha/articles/recursive-features-directory-structure">フロントエンドのディレクトリ構成で再帰的な features 構成を推したい（Zenn）</a></li>
+</ul>
+</main>
+</body>
+</html>

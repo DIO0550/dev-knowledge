@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context を使う前に検討すること（コンポジション優先）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / context</header>
+  <h1>Context を使う前に検討すること（コンポジション優先）</h1>
+  <figure>
+    <figcaption>ユーザー名を表示しないレイアウトに、なぜユーザー情報を渡すのか？</figcaption>
+    <div class="map compare">
+      <div><b>値を順に渡す</b><span><code>Page</code> と <code>Layout</code> が <code>user</code> を受け取り、次へ渡す</span></div>
+      <div><b>表示内容を渡す</b><span>親が <code>&lt;Avatar user={user} /&gt;</code> を作り、枠には <code>children</code> として渡す</span></div>
+    </div>
+    <p>例えば写真の横に氏名を追加しても、枠の役割は中身を配置するだけだ。アバターを親で組み立てられるなら、枠は氏名の型を知らずに済む。別々のルートの奥で多数の部品が同じユーザー情報を読む場合には、共通の祖先から Context で配る利点が大きくなる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Context は「prop drilling（バケツリレー）が辛い」から短絡的に使うものではない。<strong>多くの prop drilling はコンポーネントのコンポジションで消せる</strong>。</li>
+<li>まず疑うべきは「そもそもこの state を上に持ちすぎていないか」「children として渡せば中間コンポーネントに prop を通さずに済まないか」。</li>
+<li>Context が本当に効くのは、<strong>アプリ全体で広く共有される少数の値</strong>（テーマ、認証ユーザー、ロケール、i18n など）。それ以外は state リフトアップ + コンポジションで足りることが多い。</li>
+<li>Kent C. Dodds「How to use React Context effectively」の冒頭の主張がこれ。「Context は最後の手段ではないが、最初の手段でもない」。</li>
+</ul><hr></aside>
+
+
+<h2>1. よくある誤解</h2>
+<p>「prop を 3〜4 階層バケツリレーしていて辛い → Context にしよう」という反射は、しばしば早すぎる。</p>
+<pre tabindex="0"><code class="language-tsx">// 中間の Page / Layout は user を使わないのに通すだけ
+function App() {
+  const [user] = useState(/* ... */);
+  return &lt;Page user={user} /&gt;;
+}
+function Page({ user }) {
+  return &lt;Layout user={user} /&gt;;
+}
+function Layout({ user }) {
+  return &lt;Header user={user} /&gt;;
+}
+function Header({ user }) {
+  return &lt;span&gt;{user.name}&lt;/span&gt;;
+}
+</code></pre>
+<p>「<code>user</code> を 3 段通すのが嫌」というのは事実だが、Context が唯一の解ではない。</p>
+<hr>
+<h2>2. 第一選択: コンポジション（children として渡す）</h2>
+<p>中間コンポーネントが prop を<strong>使わずに通しているだけ</strong>なら、JSX を組み立てる位置を変えれば prop drilling 自体が消える。</p>
+<pre tabindex="0"><code class="language-tsx">function App() {
+  const [user] = useState(/* ... */);
+  // Header をここで組み立てて children として流し込む
+  return (
+    &lt;Page&gt;
+      &lt;Layout&gt;
+        &lt;Header user={user} /&gt;
+      &lt;/Layout&gt;
+    &lt;/Page&gt;
+  );
+}
+
+function Page({ children }) {
+  return &lt;main&gt;{children}&lt;/main&gt;;
+}
+function Layout({ children }) {
+  return &lt;div className="layout"&gt;{children}&lt;/div&gt;;
+}
+</code></pre>
+<p><code>Page</code> / <code>Layout</code> は <code>user</code> を一切知らなくてよくなる。これは "component composition" と呼ばれ、<strong>多くの prop drilling はこれで解決する</strong>（React 公式ドキュメントも Context の前にこれを勧めている）。</p>
+<h3>コンポジションの限界（ここで Context が要る）</h3>
+<p>コンポジションは「<strong>値を組み立てる位置（App など上の方）から、それを使う JSX を流し込める</strong>」場合に効く。逆に、これが届かないケースが Context の本来の出番。</p>
+<ul>
+<li>値を使う場所が<strong>深く・多数</strong>に散らばっていて、全部を children として上から流し込むと JSX が破綻する（"render prop / children の渡しすぎで逆に読みにくい"）。</li>
+<li>値を使うのが<strong>他人が描画する深い位置</strong>（再利用コンポーネントの内部、ルーティング先のページ、ライブラリが内部でレンダーする子）で、JSX の組み立て位置をこちらで制御できない。</li>
+<li>中間が「素通し」ではなく、各階層が<strong>それぞれ別の prop も足していく</strong>ため、children に逃がしても結局あちこちで prop を持ち回ることになる。</li>
+</ul>
+<p>こういう「どうしても深いネストの先で値を使いたい／コンポジションでは届かせられない」状況こそ Context が正解。コンポジションで消せる prop drilling と、消せず Context が要る prop drilling を見分けるのがポイント。</p>
+<hr>
+<h2>3. 第二選択: state リフトアップの見直し</h2>
+<p>そもそも state を持つ場所が高すぎないか。<code>user</code> を使うのが <code>Header</code> 周辺だけなら、<code>App</code> ではなくもっと近い共通祖先に置けば drilling の距離が縮む。「グローバルに見える state が実はローカルで足りる」ことは多い。</p>
+<p>判断の順番:</p>
+<ol>
+<li>その state、本当にこの高さに要る？ → 使う場所の近くに下ろせないか</li>
+<li>中間コンポーネントは prop を使ってる？ 通すだけ？ → 通すだけなら children コンポジション</li>
+<li>それでも「広く・深く・多数の場所」で要る → Context の出番</li>
+</ol>
+<hr>
+<h2>4. Context が正当化される条件</h2>
+<p>以下を<strong>満たすほど</strong> Context が向く。</p>
+<ul>
+<li>アプリの広範囲から参照される（テーマ、認証、ロケール、フィーチャーフラグなど）</li>
+<li>階層が深く、コンポジションでは届かせにくい</li>
+<li>値の種類が少なく安定している（頻繁に変わる巨大 state を素朴に Context へ載せると再レンダー問題が出る → 別記事参照）</li>
+</ul>
+<p>逆に「特定の画面の中だけで使う」「中間が prop を素通ししているだけ」なら、Context はオーバーキル。抽象が一段増えてテスト・追跡が難しくなる割に得が小さい。</p>
+<hr>
+<h2>まとめ</h2>
+<ol>
+<li>prop drilling が辛い ＝ 即 Context、ではない。</li>
+<li>まず children コンポジションで「通すだけの prop」を消せないか見る。</li>
+<li>次に state を持つ高さが適切か見直す。</li>
+<li>それでも広く・深く共有が必要な少数の値だけ Context にする。</li>
+<li>Context は「最後の手段ではないが最初の手段でもない」。</li>
+</ol>
+<blockquote>
+<p>参考: Kent C. Dodds "How to use React Context effectively" / React 公式 "Passing Data Deeply with Context"（Before You Use Context の節）</p>
+</blockquote>
+</main>
+</body>
+</html>

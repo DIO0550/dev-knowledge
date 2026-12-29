@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TransactionalEventListener の AFTER_COMMIT で DB に書いてもコミットされない</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / transaction</header>
+  <h1>TransactionalEventListener の AFTER_COMMIT で DB に書いてもコミットされない</h1>
+  <figure>
+    <figcaption>注文確定後の履歴をどの取引が確定するか？</figcaption>
+    <div class="map timeline">
+      <div><b>元の取引</b><span>注文を保存してコミット</span></div>
+      <div><b>確定後の通知</b><span>元のコミットは既に終了</span></div>
+      <div><b>履歴用の取引</b><span>新たに開始して履歴を保存し、別途コミット</span></div>
+    </div>
+    <p>履歴の書き込みが実行されたというログだけでは、後から読める証拠にならない。次の確定処理がどこにあるかを追ってみよう。履歴用の取引だけが失敗しても、先に確定した注文は残る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>@TransactionalEventListener</code> は既定で AFTER_COMMIT に動く。この時点で元のトランザクションはコミット済みだが、接続などのリソースはまだ紐づいている。リスナーの中の書き込みは元のトランザクションに参加したことになり、二度とコミットされない。</li>
+<li>リスナーで DB に書くなら <code>@Transactional(propagation = Propagation.REQUIRES_NEW)</code> を付ける。Spring 6.1 以降は、AFTER_* のリスナーに <code>REQUIRES_NEW</code> / <code>NOT_SUPPORTED</code> 以外の <code>@Transactional</code> を付けると起動時に例外になる。</li>
+<li>トランザクションの外で発行したイベントは黙って捨てられる。トランザクションがなくても動かしたいなら <code>fallbackExecution = true</code> を付ける。</li>
+<li>AFTER_COMMIT のリスナーで起きた例外はログに出るだけで呼び出し元に伝わらず、本体もコミット済みで戻らない。失敗は黙って消えるので、確実に処理したいなら outbox で記録する。</li>
+<li>実際の用途は「コミット後のキャッシュ削除」と「モジュール間のイベント連携」が中心である（thingsboard は 52 箇所すべてが AFTER_COMMIT）。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>注文確定のイベントを受けて、ポイント付与の行を INSERT するリスナーを書いた。テストでもログでも INSERT は実行されているのに、DB に行が残らない。</p>
+<pre tabindex="0"><code class="language-java">@Component
+class PointListener {
+    @TransactionalEventListener // AFTER_COMMIT
+    void on(OrderConfirmed event) {
+        pointRepository.save(new Point(event.userId(), 100)); // コミットされない
+    }
+}
+</code></pre>
+<ul>
+<li>環境: Spring Boot 4.2.0 / Spring Framework 7.1.0 / Spring Data JPA。</li>
+</ul>
+<h2>原因</h2>
+<p><code>@TransactionalEventListener</code> の Javadoc に警告がある。</p>
+<blockquote>
+<p>if the <code>TransactionPhase</code> is set to <code>AFTER_COMMIT</code> (the default), <code>AFTER_ROLLBACK</code>, or <code>AFTER_COMPLETION</code>, the transaction will have been committed or rolled back already, but the transactional resources might still be active and accessible. As a consequence, any data access code triggered at this point will still "participate" in the original transaction, but changes will not be committed to the transactional resource.</p>
+</blockquote>
+<p>AFTER_COMMIT のリスナーは、元のトランザクションの同期コールバック <code>TransactionSynchronization#afterCompletion</code> の中で、状態がコミット済みのときに呼ばれる（<code>TransactionalApplicationListenerSynchronization</code>）。<code>save</code> は「既存のトランザクションがある」と判断して参加するが、そのトランザクションのコミットはもう終わっているので、二度目のコミットは起きない。<code>afterCompletion</code> の Javadoc も、ここから呼ぶトランザクション処理には <code>PROPAGATION_REQUIRES_NEW</code> を使うよう書いている。</p>
+<h2>解決</h2>
+<h3>1. 書き込むリスナーは REQUIRES_NEW にする</h3>
+<pre tabindex="0"><code class="language-java">@Component
+class PointListener {
+    @TransactionalEventListener
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    void on(OrderConfirmed event) {
+        pointRepository.save(new Point(event.userId(), 100));
+    }
+}
+</code></pre>
+<p>Spring 6.1 から <code>RestrictedTransactionalEventListenerFactory</code> が入り、BEFORE_COMMIT 以外のリスナーに <code>REQUIRED</code> などの <code>@Transactional</code> を付けると起動時に <code>IllegalStateException</code>（<code>@TransactionalEventListener method must not be annotated with @Transactional unless when declared as REQUIRES_NEW or NOT_SUPPORTED</code>）になる。付け忘れ（<code>@Transactional</code> なし）は検出されないので、上の問題はそのまま起きる。</p>
+<p><code>REQUIRES_NEW</code> は呼び出し元のスレッドで 2 本目の接続を取る。プールサイズの注意は <a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-propagation-requires-new-nested">Propagation は REQUIRED のまま使い、REQUIRES_NEW と NESTED は理由があるときだけ使う</a> を参照する。</p>
+<h3>2. 非同期にするなら Spring Modulith の ApplicationModuleListener</h3>
+<p><code>@Async</code> を足すと、リスナーは別スレッドで動き、呼び出し元の応答を待たせない。Spring Modulith の <code>@ApplicationModuleListener</code> は <code>@Async</code> ＋ <code>@Transactional(propagation = REQUIRES_NEW)</code> ＋ <code>@TransactionalEventListener</code> をまとめたメタアノテーションである。</p>
+<pre tabindex="0"><code class="language-java">@Component
+class InventoryManagement {
+    @ApplicationModuleListener
+    void on(OrderCompleted event) { /* ... */ }
+}
+</code></pre>
+<p>ただし Spring Modulith のドキュメント自身が「リスナーが失敗するとイベントは失われる。メソッドが呼ばれる前にシステムが落ちることもある」と書いている。失いたくないならイベント公開レジストリ（outbox）を併用する（<a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transaction-no-external-api-call-inside">外部 API の呼び出しはトランザクションの外に出す</a>）。</p>
+<h3>3. その他の注意点</h3>
+<ul>
+<li>トランザクションの外で発行したイベントは捨てられる。Javadoc は「アクティブなトランザクションの中で発行されなければ、<code>fallbackExecution</code> を明示しない限り破棄する」としている。thingsboard の 52 箇所のうち 17 箇所は <code>fallbackExecution = true</code> を付けており、トランザクションの外から呼ばれる経路でもキャッシュを消せるようにしている。</li>
+<li>AFTER_COMMIT・AFTER_ROLLBACK・AFTER_COMPLETION のリスナーは <code>afterCompletion</code> から呼ばれるので、投げた例外は「ログに出るだけで伝播しない」（<code>afterCompletion</code> の Javadoc）。呼び出し元は成功として返り、リスナーの失敗はログでしか気づけない。</li>
+<li>同じイベントを受ける複数のリスナーの順序は <code>@Order</code> で決められる。</li>
+<li>BEFORE_COMMIT は元のトランザクションの中で動くので、書き込みは一緒にコミットされる。ここで失敗すると本体も巻き戻る。</li>
+<li>テストメソッドに <code>@Transactional</code> を付けると最後にロールバックされるので、AFTER_COMMIT のリスナーは一度も呼ばれない（<a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-test-rollback-false-positive">Spring のテストを Transactional でロールバックすると本番で起きる失敗を見逃す</a>）。</li>
+</ul>
+<h3>OSS での使われ方</h3>
+<ul>
+<li>thingsboard: 52 箇所すべてが既定の AFTER_COMMIT で、エンティティ更新後のキャッシュ削除に使っている。</li>
+<li>spring-modulith のサンプル: <code>@ApplicationModuleListener</code> でモジュール間を連携している。AFTER_ROLLBACK は Spring Modulith のテストにしか出てこなかった。</li>
+<li>ddd-by-examples/library: 読み取りモデルの更新は <code>@TransactionalEventListener</code> ではなく、<code>@Transactional</code> ＋ <code>@EventListener</code>（同期・同じトランザクション）にしている。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/event.html">Transaction-bound Events（Spring Framework Reference）</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/blob/v7.1.0/spring-tx/src/main/java/org/springframework/transaction/event/TransactionalEventListener.java">TransactionalEventListener.java（spring-framework v7.1.0）</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/blob/v7.1.0/spring-tx/src/main/java/org/springframework/transaction/annotation/RestrictedTransactionalEventListenerFactory.java">RestrictedTransactionalEventListenerFactory.java（spring-framework v7.1.0）</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/blob/v7.1.0/spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronization.java">TransactionSynchronization.java（spring-framework v7.1.0）</a></li>
+<li><a href="https://docs.spring.io/spring-modulith/reference/events.html">Working with Application Events（Spring Modulith Reference）</a></li>
+<li><a href="https://github.com/thingsboard/thingsboard/blob/f5169f6a7ac4cfffa7eaa530214f19817fdb92e4/dao/src/main/java/org/thingsboard/server/dao/customer/CustomerServiceImpl.java#L148">thingsboard: CustomerServiceImpl.java</a></li>
+</ul>
+</main>
+</body>
+</html>

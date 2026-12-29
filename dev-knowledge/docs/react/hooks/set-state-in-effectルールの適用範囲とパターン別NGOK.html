@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useEffect内でsetStateを呼ぶルール（set-state-in-effect）の実際の適用範囲とパターン別NG/OK</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>useEffect内でsetStateを呼ぶルール（set-state-in-effect）の実際の適用範囲とパターン別NG/OK</h1>
+  <figure>
+    <figcaption>初回から読み込み中だと分かっているのに、いつ表示を切り替えるのか？</figcaption>
+    <div class="map compare">
+      <div><b>Effect で開始を設定</b><span><code>false</code> で描画し、直後に <code>true</code> を設定して再描画</span></div>
+      <div><b>初期値を使う</b><span><code>useState(true)</code> で最初から読み込み表示。応答時に解除</span></div>
+    </div>
+    <p>初回の通信を必ず行う画面なら、通信開始を表すためだけの描画は省ける。一方、通信が 200 ミリ秒で終わるか 2 秒かかるかは事前には分からない。完了通知を受けて状態を更新する処理には、新しく届いた情報を反映する役目がある。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「useEffect内でuseStateのset関数を呼ぶな」は <strong>全禁止ではなく</strong>、Effect本体で <strong>同期的に</strong> setするケースだけが対象。</li>
+<li><code>.then()</code> / async関数 / タイマー / イベントリスナー / cleanup 内での set は <strong>ルール的にセーフ</strong>（Effectの同期実行の外だから）。</li>
+<li>ローディング初期化などは「Effect本体で <code>setLoading(true)</code> する代わりに <code>useState(true)</code> で初期化する」のが正解。</li>
+<li>本質は「stateに入れる必要のないものを入れない」「同期的な二重レンダーを避ける」の2点。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p><code>eslint-plugin-react-hooks</code> の <code>set-state-in-effect</code> ルール、および <code>eslint-react</code> の同名ルールが問題視している範囲を明確化し、実務で頻出するパターンをNG/OKで整理する。「Effect内で set = 悪」と丸暗記していると、本来必要な購読コールバック内の set まで避けてしまうので、境界を定義する。</p>
+<h2>原因</h2>
+<p><code>set-state-in-effect</code> が問題にしているのは、<strong>Effect本体で同期的に呼ばれる setState</strong> に限定される。</p>
+<p>同期 set が問題な理由: React は Effect の同期実行中に setState が呼ばれると、ブラウザがペイントする前に即座に再レンダリングを走らせる。結果として「state 更新を適用するために 1 回、その後 Effect が走った後にもう 1 回」の二重レンダリングになる。1 レンダーで済むはずのものが 2 レンダーになるのが本質的なムダで、画面のちらつき・カクつき（jank）の原因にもなる。</p>
+<p>一方で以下は <strong>ルールの警告対象にならない</strong>:</p>
+<ul>
+<li><code>.then()</code> / async関数のコールバック内</li>
+<li><code>setTimeout</code> / <code>setInterval</code> / <code>requestAnimationFrame</code> のコールバック内</li>
+<li>イベントリスナー (<code>addEventListener</code> のハンドラ) 内</li>
+<li>cleanup 関数内</li>
+<li>await 後の処理</li>
+</ul>
+<p>理由は同じで、これらは「Effectの同期実行」の外で走るため、即時の二重レンダーを引き起こさないから。</p>
+<h2>解決（パターン別NG/OK集）</h2>
+<h3>パターン1: ローディング初期化</h3>
+<pre tabindex="0"><code class="language-tsx">// ❌ NG: Effect本体で同期set
+function UserProfile({ userId }: { userId: string }) {
+  const [loading, setLoading] = useState(false);
+  const [user, setUser] = useState(null);
+
+  useEffect(() =&gt; {
+    setLoading(true); // 同期set → 余計なレンダー
+    fetchUser(userId).then((data) =&gt; {
+      setUser(data);
+      setLoading(false);
+    });
+  }, [userId]);
+}
+
+// ✅ OK: 初期値をtrueに
+function UserProfile({ userId }: { userId: string }) {
+  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(null);
+
+  useEffect(() =&gt; {
+    fetchUser(userId).then((data) =&gt; {
+      setUser(data);
+      setLoading(false); // .then内はOK
+    });
+  }, [userId]);
+}
+</code></pre>
+<h3>パターン2: データ変換（派生値）</h3>
+<pre tabindex="0"><code class="language-tsx">// ❌ NG: Effectで変換してstateに詰める
+function ProductList({ rawProducts }: { rawProducts: RawProduct[] }) {
+  const [products, setProducts] = useState([]);
+
+  useEffect(() =&gt; {
+    setProducts(rawProducts.map(normalize));
+  }, [rawProducts]);
+}
+
+// ✅ OK: レンダー中に計算（重ければuseMemo）
+function ProductList({ rawProducts }: { rawProducts: RawProduct[] }) {
+  const products = useMemo(
+    () =&gt; rawProducts.map(normalize),
+    [rawProducts]
+  );
+}
+</code></pre>
+<h3>パターン3: propsから派生させたstate</h3>
+<pre tabindex="0"><code class="language-tsx">// ❌ NG: 派生値をstate化してEffectで同期
+function OrderDetail({ orderId, orders }: Props) {
+  const [selectedOrder, setSelectedOrder] = useState(null);
+
+  useEffect(() =&gt; {
+    setSelectedOrder(orders.find((o) =&gt; o.id === orderId) ?? null);
+  }, [orderId, orders]);
+}
+
+// ✅ OK: stateにしない
+function OrderDetail({ orderId, orders }: Props) {
+  const selectedOrder = orders.find((o) =&gt; o.id === orderId) ?? null;
+}
+</code></pre>
+<h3>パターン4: propが変わったらstateを全リセット</h3>
+<pre tabindex="0"><code class="language-tsx">// ❌ NG: Effectでリセット
+function ProfilePage({ userId }: { userId: string }) {
+  const [comment, setComment] = useState("");
+
+  useEffect(() =&gt; {
+    setComment("");
+  }, [userId]);
+}
+
+// ✅ OK: 親からkeyを渡してコンポーネントごとリセット
+function ProfilePageWrapper({ userId }: { userId: string }) {
+  return &lt;ProfilePage key={userId} userId={userId} /&gt;;
+}
+
+function ProfilePage({ userId }: { userId: string }) {
+  const [comment, setComment] = useState(""); // keyが変わると自動リセット
+}
+</code></pre>
+<h3>パターン5: propの一部だけ調整（レンダー中set）</h3>
+<p><code>key</code> でコンポーネント全体をリセットしたくない場合の逃げ道。React公式が推奨するパターン。</p>
+<pre tabindex="0"><code class="language-tsx">// ✅ OK: レンダー中に前回値と比較してset
+function ItemList({ items }: { items: Item[] }) {
+  const [selection, setSelection] = useState(null);
+  const [prevItems, setPrevItems] = useState(items);
+
+  if (items !== prevItems) {
+    setPrevItems(items);
+    setSelection(null);
+  }
+  // Reactは現在のレンダーを破棄して即座に再レンダリングを試みる
+  // items !== prevItems の条件がないと無限ループになるので必須
+}
+</code></pre>
+<p>これはEffect内setより効率的だが、それでも第一選択ではない。可能なら <code>key</code> かレンダー中計算で解決すべき。</p>
+<h3>パターン6: Effect連鎖（chain of Effects）</h3>
+<pre tabindex="0"><code class="language-tsx">// ❌ NG: state→Effect→state→Effect の連鎖
+function CheckoutForm() {
+  const [items, setItems] = useState([]);
+  const [subtotal, setSubtotal] = useState(0);
+  const [tax, setTax] = useState(0);
+  const [total, setTotal] = useState(0);
+
+  useEffect(() =&gt; {
+    setSubtotal(items.reduce((sum, i) =&gt; sum + i.price, 0));
+  }, [items]);
+
+  useEffect(() =&gt; {
+    setTax(subtotal * 0.1);
+  }, [subtotal]);
+
+  useEffect(() =&gt; {
+    setTotal(subtotal + tax);
+  }, [subtotal, tax]);
+}
+
+// ✅ OK: 派生値はインラインで導出
+function CheckoutForm() {
+  const [items, setItems] = useState([]);
+  const subtotal = items.reduce((sum, i) =&gt; sum + i.price, 0);
+  const tax = subtotal * 0.1;
+  const total = subtotal + tax;
+}
+</code></pre>
+<p>itemsが1回変わるだけでスケジューラを3往復してからUIが落ち着く、というのが連鎖の実害。</p>
+<h3>パターン7: ユーザー操作起点のロジック</h3>
+<pre tabindex="0"><code class="language-tsx">// ❌ NG: 購入処理をEffectに置く
+function BuyButton({ product }: { product: Product }) {
+  const [purchased, setPurchased] = useState(false);
+
+  useEffect(() =&gt; {
+    if (purchased) {
+      fetch("/api/buy", { method: "POST", body: JSON.stringify(product) });
+      showNotification("Thanks!");
+    }
+  }, [purchased]);
+
+  return &lt;button onClick={() =&gt; setPurchased(true)}&gt;Buy&lt;/button&gt;;
+}
+
+// ✅ OK: イベントハンドラに書く
+function BuyButton({ product }: { product: Product }) {
+  const handleBuy = async () =&gt; {
+    await fetch("/api/buy", { method: "POST", body: JSON.stringify(product) });
+    showNotification("Thanks!");
+  };
+  return &lt;button onClick={handleBuy}&gt;Buy&lt;/button&gt;;
+}
+</code></pre>
+<p>判断軸: 「コンポーネントが表示された結果」ならEffect、「ユーザーが何かをした結果」ならイベントハンドラ。</p>
+<h3>パターン8: 外部システムとの購読（本来のEffect用途）</h3>
+<pre tabindex="0"><code class="language-tsx">// ✅ OK: 購読コールバック内でのsetは正しい使い方
+function useOnlineStatus() {
+  const [isOnline, setIsOnline] = useState(true);
+
+  useEffect(() =&gt; {
+    const handleOnline = () =&gt; setIsOnline(true);   // ← コールバック内なのでOK
+    const handleOffline = () =&gt; setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () =&gt; {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  return isOnline;
+}
+</code></pre>
+<p>React公式が明言する「Effectのあるべき姿」の1つ: 外部システムからの更新を購読し、コールバックでsetStateを呼ぶ。</p>
+<h3>パターン9: SSRハイドレーション（グレーゾーン）</h3>
+<pre tabindex="0"><code class="language-tsx">// ⚠️ ルールに引っかかるが、公式パターンとして広く採用されている
+function ClientOnlyContent() {
+  const [didMount, setDidMount] = useState(false);
+
+  useEffect(() =&gt; {
+    setDidMount(true); // ← set-state-in-effect ルールが警告を出す
+  }, []);
+
+  if (!didMount) return null;
+  return &lt;ActualContent /&gt;;
+}
+</code></pre>
+<p>React公式ドキュメント / Next.js / next-themes / MUI Joy UI などで採用されている <code>didMount</code> / <code>isClient</code> / <code>isMounted</code> パターン。ルール側が厳しすぎるという議論が GitHub Issue で継続中（facebook/react#34743）。</p>
+<p><strong>対処</strong>: <code>useSyncExternalStore</code> を使うか、そのファイルだけ <code>eslint-disable</code> する。</p>
+<h2>まとめ</h2>
+<ul>
+<li><code>set-state-in-effect</code> は「Effect本体の同期set」だけを問題にしている。<code>.then</code> / async / listener / cleanup 内は対象外。</li>
+<li>本質は「stateに入れる必要のないものを入れない」＋「同期的な二重レンダーを避ける」。ルールは症状の検出であって、原因は state 設計の問題であることが多い。</li>
+<li>判断フローチャート: (1) レンダー中に計算できるか → できるなら state 不要。(2) prop変化で全リセットか → <code>key</code>。(3) 一部だけリセットか → レンダー中set + 前回値比較。(4) ユーザー操作起点か → イベントハンドラ。(5) 外部システム連携か → Effect + コールバック内 set（正しい用途）。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect">set-state-in-effect – React</a></li>
+<li><a href="https://react.dev/learn/you-might-not-need-an-effect">You Might Not Need an Effect – React</a></li>
+<li><a href="https://eslint-react.xyz/docs/rules/set-state-in-effect">set-state-in-effect | ESLint React</a></li>
+<li><a href="https://github.com/facebook/react/issues/34743">Bug: <code>react-hooks/set-state-in-effect</code> overly strict? #34743</a> — SSR hydration パターンなど false positive の議論</li>
+<li><a href="https://zenn.dev/uhyo/articles/state-update-while-rendering">Self-Correcting Components (uhyo)</a> — レンダー中setの理論的背景</li>
+</ul>
+</main>
+</body>
+</html>

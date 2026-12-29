@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java の E2E を CI で速く安定させるにはコンテキストとコンテナを使い回し flaky を可視化して再実行する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>java / testing</header>
+  <h1>Java の E2E を CI で速く安定させるにはコンテキストとコンテナを使い回し flaky を可視化して再実行する</h1>
+  <figure>
+    <figcaption>10 クラスのテストで、起動を共有すると何秒変わるか？</figcaption>
+    <div class="map compare">
+      <div><b>毎回起動</b><span>起動 8 秒と検証 2 秒を 10 回で 100 秒</span></div>
+      <div><b>初回だけ起動</b><span>起動 8 秒と検証 2 秒を 10 回分で計 28 秒</span></div>
+    </div>
+    <p>直列実行で後片付けを除いた例だ。短くなった 72 秒は 9 回分の起動時間に当たる。共有した DB に前の注文が残ると実行順で結果が変わるので、起動は共有しても注文データは隔離する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>速度の最大要因は「アプリ全体とコンテナの起動回数」である。Spring のコンテキストキャッシュが効くよう全 E2E クラスの構成を揃え、コンテナは Spring の Bean かシングルトンパターンで 1 回だけ起動する。</li>
+<li>E2E は通常の <code>test</code> から切り離す（Failsafe の <code>*IT</code>、別モジュール、デフォルト skip）。重いものは「イメージを 1 回ビルド → テストクラスやシナリオごとに matrix で並列ジョブ」に分ける。</li>
+<li>JUnit の並列実行は既定で無効。Spring 公式は <code>@MockitoBean</code>・<code>@DirtiesContext</code>・共有 DB の書き換えを含むテストを並列にしないよう警告している。E2E の並列化はプロセスや CI ジョブの単位で行うほうが安全である。</li>
+<li>flaky は消えない前提で扱う。再実行（Surefire / Failsafe の <code>rerunFailingTestsCount</code>、Gradle の test-retry プラグイン）は「Flakes」として記録が残る形で使い、隔離と修正につなげる。</li>
+<li>失敗時の証拠（動画・トレース・ログ）を必ずアーティファクトに残す。再現できない失敗は直せない。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Boot アプリの API E2E と、Java またはフロント側で書いたブラウザ E2E を GitHub Actions などの CI で回すケース。</li>
+<li>E2E は遅く flaky になりやすい。Google の 2016 年の報告では、テスト実行の約 1.5% が flaky で、テストの約 16% に何らかの flaky さがあり、成功から失敗への遷移の 84% に flaky なテストが関わっていた。ツールを変えても完全には消えないので、仕組みで抑える必要がある。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>速くする: 起動回数を減らす</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>手段</th><th>効果</th><th>注意点</th></tr></thead><tbody><tr><td>Spring コンテキストキャッシュを効かせる</td><td>同じ構成のテストクラスは起動済みのコンテキストを再利用する</td><td>キーに <code>@MockitoBean</code>・<code>@DynamicPropertySource</code>・プロファイル・<code>@TestPropertySource</code> が入る。クラスごとに違うと再起動になる。既定の上限は 32（LRU、<code>spring.test.context.cache.maxSize</code>）。<code>org.springframework.test.context.cache</code> を DEBUG にするとヒット率が見える</td></tr><tr><td><code>@DirtiesContext</code> を使わない</td><td>不要な再起動を防ぐ</td><td>使うとキャッシュから捨てられる</td></tr><tr><td>フォークを増やしすぎない</td><td>キャッシュは JVM 内でしか共有されない</td><td>Surefire をテストクラスごとにフォークするとキャッシュが無効になる</td></tr><tr><td>コンテナを Spring の Bean にする</td><td>コンテキスト 1 つにつきコンテナ 1 回の起動になり、キャッシュと寿命が一致する</td><td>static <code>@Container</code> はクラス終了時に止まり、キャッシュ済みコンテキストと食い違う</td></tr><tr><td>シングルトンコンテナ</td><td>基底クラスの static 初期化子で 1 回だけ起動し、終了時は Ryuk が片付ける</td><td><code>@Testcontainers</code> / <code>@Container</code> と併用しない</td></tr><tr><td>再利用コンテナ（<code>withReuse(true)</code>）</td><td>ローカルでの繰り返し実行が速くなる</td><td>公式に experimental で、CI には向かないと明記されている</td></tr></tbody></table></div>
+<p>Spring Framework 7 からは、使われていないキャッシュ済みコンテキストを一時停止する機能（context pausing）が入った。スケジューラや JMS リスナーなどがバックグラウンドで動き続けて別のテストに干渉する問題を抑えられる（<code>spring.test.context.cache.pause</code>、既定は <code>ON_CONTEXT_SWITCH</code>）。</p>
+<h3>速くする: 並列化の単位</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>単位</th><th>例</th><th>向き不向き</th></tr></thead><tbody><tr><td>JUnit のスレッド並列</td><td><code>junit.jupiter.execution.parallel.enabled=true</code></td><td>既定は無効。共有 DB や <code>@MockitoBean</code> があると干渉する。<code>@ResourceLock</code> / <code>@Isolated</code> で制御はできる</td></tr><tr><td>CI の matrix でテストクラスやシナリオごとに分割</td><td>apache/dolphinscheduler（テストクラスごとに 1 ジョブ、イメージは事前に 1 回ビルドしてアーティファクトで共有）、apereo/cas、apache/shardingsphere</td><td>環境が完全に分離されるので E2E と相性がよい</td></tr><tr><td>番号で均等に分割（シャーディング）</td><td>keycloak（<code>matrix.group: [1..6]</code>）</td><td>テスト数が多い場合に有効</td></tr><tr><td>変更されたモジュールだけ実行</td><td>apache/seatunnel（パスフィルタで E2E モジュールを選ぶ）</td><td>モジュールが分かれている場合に有効</td></tr><tr><td>夜間ジョブに回す</td><td>start.spring.io、shardingsphere、camunda</td><td>PR のフィードバックを速く保つ。重い全組み合わせ検証向き</td></tr></tbody></table></div>
+<h3>安定させる: flaky の扱い</h3>
+<ul>
+<li>再実行は「記録が残る形」で使う。
+<ul>
+<li>Maven Surefire / Failsafe の <code>rerunFailingTestsCount</code>（JUnit 5 対応は 3.0.0-M4 から）は、再実行で通ったテストを「Flakes」として数え、XML レポートに <code>flakyFailure</code> を残す。<code>failOnFlakeCount</code>（3.0.0-M6 から）で flaky が指定件数に達したら失敗にもできる。</li>
+<li>Gradle は公式の <code>org.gradle.test-retry</code> プラグインで <code>maxRetries</code>・<code>maxFailures</code>・<code>failOnPassedAfterRetry</code> を設定する。</li>
+<li>OSS の実例: keycloak は CI 全体に <code>-Dsurefire.rerunFailingTestsCount=2</code>、thingsboard は TestNG の <code>RetryAnalyzer</code> で 2 回、jhipster は Cypress の <code>retries: 2</code>、camunda と keycloak の Playwright は CI だけ <code>retries: 1</code>。</li>
+</ul>
+</li>
+<li>黙って再実行するだけにしない。Google は再実行に加えて、連続 3 回失敗するまで失敗扱いにしない運用や自動隔離（quarantine）を組み合わせている。再実行で通ったテストは一覧化して修正対象にする。</li>
+<li>起動待ちは固定 sleep ではなくヘルスチェックで待つ。Testcontainers の <code>Wait.forHealthcheck()</code>（dolphinscheduler は 300 秒のタイムアウト）、非同期処理の結果は Awaitility で待つ（seatunnel、camunda、conductor）。</li>
+<li>失敗時の証拠を残す。Selenium なら Testcontainers の録画（<code>RECORD_FAILING</code>）、Playwright ならトレース、加えてアプリとコンテナのログを <code>if: always()</code> でアーティファクトにアップロードする（dolphinscheduler は録画を常にアップロードしている）。</li>
+<li>RANDOM_PORT の E2E ではテストの <code>@Transactional</code> がロールバックしないので、データの後片付け漏れが順序依存の flaky を生む。テストごとに一意なデータを使う。</li>
+</ul>
+<p>たとえば Maven Failsafe で E2E（<code>*IT</code>）を実行している場合、既存の <code>maven-failsafe-plugin</code> の <code>configuration</code> に次の 2 項目を置く（3.0.0-M6 以降）。</p>
+<pre tabindex="0"><code class="language-xml">&lt;configuration&gt;
+  &lt;rerunFailingTestsCount&gt;1&lt;/rerunFailingTestsCount&gt;
+  &lt;failOnFlakeCount&gt;1&lt;/failOnFlakeCount&gt;
+&lt;/configuration&gt;
+</code></pre>
+<p><code>mvn verify</code> で初回に失敗したテストは 1 回だけ再実行される。再実行で通った場合も Flakes が 1 件に達するため、この設定ではビルドが失敗する。<code>target/failsafe-reports/TEST-*.xml</code> で初回の失敗を追える。</p>
+<h2>指針</h2>
+<ol>
+<li>E2E は通常のユニットテストと別タスクに分け、PR では API E2E、夜間に全組み合わせや重いブラウザ E2E、と頻度を分ける。</li>
+<li>全 E2E クラスの Spring 構成を 1 つの基底クラスかメタアノテーションに集約し、コンテナは Bean として定義する。キャッシュの DEBUG ログでコンテキストの起動回数を確認する。</li>
+<li>並列化はまず CI の matrix（クラス・シナリオ・シャード単位）で行い、JUnit のスレッド並列は干渉がないと確認できた範囲に限る。</li>
+<li>再実行は 1〜2 回に留め、Flakes の数をレポートで追う。増えたら失敗にする（<code>failOnFlakeCount</code> / <code>failOnPassedAfterRetry</code>）。</li>
+<li>失敗時の動画・トレース・ログを必ず保存する。</li>
+</ol>
+<h2>参考（参照日: 2026-12-08）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html">Spring Framework Reference — Context Caching</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/context-pausing.html">Spring Framework Reference — Context Pausing</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/parallel-test-execution.html">Spring Framework Reference — Parallel Test Execution</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/testcontainers.html">Spring Boot Reference — Testcontainers</a></li>
+<li><a href="https://docs.junit.org/6.2.0/writing-tests/parallel-execution.html">JUnit User Guide — Parallel Execution</a></li>
+<li><a href="https://java.testcontainers.org/test_framework_integration/manual_lifecycle_control/">Testcontainers for Java — Manual container lifecycle control（シングルトンコンテナ）</a></li>
+<li><a href="https://java.testcontainers.org/features/reuse/">Testcontainers for Java — Reusable Containers</a></li>
+<li><a href="https://www.docker.com/blog/running-testcontainers-tests-using-github-actions/">Docker Blog — Running Testcontainers tests using GitHub Actions</a></li>
+<li><a href="https://maven.apache.org/plugins/maven-failsafe-plugin/examples/rerun-failing-tests.html">Maven Failsafe Plugin — Rerun Failing Tests</a></li>
+<li><a href="https://maven.apache.org/surefire/maven-failsafe-plugin/verify-mojo.html#failOnFlakeCount">Maven Failsafe Plugin — verify の failOnFlakeCount</a></li>
+<li><a href="https://github.com/gradle/test-retry-gradle-plugin">Gradle — test-retry-gradle-plugin</a></li>
+<li><a href="https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html">Google Testing Blog — Flaky Tests at Google and How We Mitigate Them（2016）</a></li>
+<li>OSS の CI 設定: apache/dolphinscheduler <code>.github/workflows/e2e.yml</code>、keycloak/keycloak <code>.github/workflows/ci.yml</code>、apache/seatunnel <code>.github/workflows/backend.yml</code>、apache/shardingsphere <code>.github/workflows/e2e-sql.yml</code>、apereo/cas <code>.github/workflows/functional-tests.yml</code></li>
+</ul>
+</main>
+</body>
+</html>

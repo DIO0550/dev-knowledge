@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust のアプリはロジックを lib.rs に置き main.rs は起動処理だけにする</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust のアプリはロジックを lib.rs に置き main.rs は起動処理だけにする</h1>
+  <figure>
+    <figcaption>CLI と統合テストが同じ処理を使うには？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b><code>src/lib.rs</code></b><span><code>mod user;</code> を一度だけ宣言し、登録関数を公開</span></div>
+      <div><b><code>src/main.rs</code></b><span>引数の名前を登録関数へ渡し、結果を表示</span></div>
+      <div><b><code>tests/signup.rs</code></b><span>空の名前を渡し、エラーの種類を確認</span></div>
+    </div>
+    <p>同じパッケージに置いても、実行ファイルとライブラリは別々にコンパイルされる。両方に <code>mod user;</code> を書くと、同じ定義のファイルから異なる二つの型ができる。ライブラリの公開関数を両者から呼べば、テスト時に端末の入力を用意せずに済む。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>src/lib.rs</code> と <code>src/main.rs</code> が同じパッケージにあると、同名の <strong>2 つの crate</strong>（ライブラリとバイナリ）になる。main.rs からは <code>パッケージ名::foo</code>（ハイフンはアンダースコア）でライブラリを参照する。</li>
+<li><code>tests/</code> の統合テストから関数として呼べるのはライブラリ crate だけ。だからアプリでもロジックは lib.rs 配下に置き、main.rs は引数・設定・<code>run</code> の呼び出し・エラー処理だけにする（Rust Book ch12 の推奨）。</li>
+<li><code>mod foo;</code> を lib.rs と main.rs の両方に書くと、同じファイルが 2 回コンパイルされて <strong>別の型</strong> になり、mismatched types エラーになる。<code>mod</code> 宣言は lib.rs 側に 1 回だけ書き、main.rs では <code>use</code> する。</li>
+<li>追加のバイナリは <code>src/bin/&lt;name&gt;.rs</code>、複数ファイルなら <code>src/bin/&lt;name&gt;/main.rs</code>。どれもライブラリの公開 API を使える。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>Cargo の標準パッケージレイアウトのうち、アプリケーション（バイナリ）を作るときの lib.rs / main.rs / bin/ の使い分け。Cargo Book・Rust Book の最新版（2026-11 時点）を参照。</p>
+<h2>仕組み・仕様</h2>
+<h3>標準レイアウトと自動検出</h3>
+<pre tabindex="0"><code class="language-text">.
+├── Cargo.toml
+├── src/
+│   ├── lib.rs                  # ライブラリ crate のルート
+│   ├── main.rs                 # バイナリ crate のルート（名前はパッケージ名）
+│   └── bin/
+│       ├── migrate.rs          # 追加バイナリ「migrate」
+│       └── admin/
+│           ├── main.rs         # 複数ファイルのバイナリ「admin」
+│           └── args.rs
+├── tests/                      # 統合テスト（1 ファイル = 1 crate）
+├── examples/
+└── benches/
+</code></pre>
+<ul>
+<li>Cargo はこの配置からターゲットを自動で推論する。ターゲット名はファイル名またはディレクトリ名になる。</li>
+<li><code>autobins = false</code> などで種類ごとに自動検出を止められる（<code>autolib</code> は Rust 1.83 から）。</li>
+</ul>
+<h3>lib.rs と main.rs は別 crate</h3>
+<pre tabindex="0"><code class="language-rust">// src/lib.rs
+pub mod config;
+pub mod domain;
+pub mod http;
+
+pub async fn run(config: config::Settings) -&gt; anyhow::Result&lt;()&gt; {
+    // サーバの組み立てと起動
+    Ok(())
+}
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// src/main.rs（パッケージ名が my-app の場合）
+use my_app::{config, run};
+
+#[tokio::main]
+async fn main() -&gt; anyhow::Result&lt;()&gt; {
+    let settings = config::load()?;
+    run(settings).await
+}
+</code></pre>
+<p>main.rs に残すのは、Rust Book ch12 の挙げる「引数パースの呼び出し」「設定のセットアップ」「lib.rs の <code>run</code> の呼び出し」「<code>run</code> のエラー処理」だけ。main 関数は直接テストできないので、テストしたいものは全部 lib 側に寄せる。</p>
+<h3>統合テストから見えるのはライブラリだけ</h3>
+<pre tabindex="0"><code class="language-rust">// tests/api.rs
+use my_app::domain::UserName;  // lib.rs の公開 API は使える
+
+#[test]
+fn rejects_empty_name() {
+    assert!(UserName::parse(String::new()).is_err());
+}
+</code></pre>
+<ul>
+<li>統合テストはライブラリの公開 API と依存 crate にリンクされる。main.rs だけのパッケージだと、テストから <code>use</code> できるものがない。</li>
+<li>バイナリ自体は統合テストのために自動でビルドされ、<code>env!("CARGO_BIN_EXE_my-app")</code> でパスが取れる。外部プロセスとして実行して確かめることはできる。</li>
+<li>doctest もライブラリにしか効かない。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<h3>mod を両方に書くと型が 2 つになる</h3>
+<pre tabindex="0"><code class="language-rust">// ❌ src/main.rs
+mod domain;                       // lib.rs にも `pub mod domain;` がある
+use my_app::run_with;
+
+fn main() {
+    let name = domain::UserName::parse("a".into()).unwrap();
+    run_with(name);               // 期待は my_app::domain::UserName
+}                                 // → mismatched types（同じ名前なのに別の型）
+</code></pre>
+<p><code>mod domain;</code> は、その場所にファイルの中身を展開する宣言。lib.rs と main.rs の両方に書くと、<code>domain</code> は 2 つの crate にそれぞれコンパイルされ、<code>crate::domain::UserName</code> と <code>my_app::domain::UserName</code> は別の型になる。</p>
+<pre tabindex="0"><code class="language-rust">// ✅ src/main.rs
+use my_app::{domain::UserName, run_with};
+</code></pre>
+<p>main.rs にだけ必要なモジュール（CLI 引数の定義など）は main.rs で <code>mod cli;</code> してよいが、lib.rs と同じファイルを <code>mod</code> しない。この紛らわしさから、lib.rs と main.rs の同居を非推奨にする案が Rust Internals で議論されている（2025-06 時点で提案段階）。</p>
+<h3>統合テストは 1 バイナリにまとめる</h3>
+<p><code>tests/</code> の各ファイルは別々の crate としてコンパイル・リンクされる。テストファイルが増えるとリンク時間が積み上がるので、Zero To Production は <code>tests/api/main.rs</code> を起点にサブモジュールでテストを分ける構成を勧めている。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/cargo/guide/project-layout.html">Package Layout - The Cargo Book</a></li>
+<li><a href="https://doc.rust-lang.org/cargo/reference/cargo-targets.html">Cargo Targets - The Cargo Book</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch07-01-packages-and-crates.html">Packages and Crates - The Rust Programming Language ch07-01</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch11-03-test-organization.html">Test Organization - The Rust Programming Language ch11-03</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch12-03-improving-error-handling-and-modularity.html">Refactoring to Improve Modularity and Error Handling - The Rust Programming Language ch12-03</a></li>
+<li><a href="https://lpalmieri.com/posts/2020-08-09-zero-to-production-3-how-to-bootstrap-a-new-rust-web-api-from-scratch/">Zero To Production #3（Luca Palmieri, 2020-08-09）</a></li>
+<li><a href="https://lpalmieri.com/posts/skeleton-and-principles-for-a-maintainable-test-suite">Skeleton And Principles For A Maintainable Test Suite（Luca Palmieri, 2021-02）</a></li>
+<li><a href="https://users.rust-lang.org/t/mismatched-types-when-types-are-the-same-but-paths-differ-for-some-reason/61451/2">Mismatched types when types are the same but paths differ（Rust Users Forum, 2021-06）</a></li>
+<li><a href="https://internals.rust-lang.org/t/deprecating-having-both-src-lib-rs-and-src-main-rs-in-the-same-package/23033">Deprecating having both src/lib.rs and src/main.rs in the same package（Rust Internals, 2025-06）</a></li>
+</ul>
+</main>
+</body>
+</html>

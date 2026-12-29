@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>消費者が 1 つなら Context 化は不要 — Provider 化の判断基準</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / context</header>
+  <h1>消費者が 1 つなら Context 化は不要 — Provider 化の判断基準</h1>
+  <figure>
+    <figcaption>表示モードを「一覧」から「詳細」に変えると、誰がその値を読むか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>表示モード</b><span>値を受け取って判断する部品を数える</span></div>
+      <div><b>本文だけ</b><span><code>AppShellBody</code> 内で状態を持つか、親から渡す</span></div>
+      <div><b>離れた複数の部品</b><span>本文と別の枝のツールバーが使うなら Context を検討</span></div>
+    </div>
+    <p>値が 4 階層を通っても、中間の 3 層が渡すだけなら、実際に表示を選ぶのは 1 か所だ。本文でしか必要としない値を本文まで下ろせば、途中の props も Provider も消える。状態を共有する相手が増えたら、その時点で置き場所を見直す。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Context は「<strong>離れた複数のコンポーネント</strong>（distant components in different parts of the tree）」で値を共有するための仕組み。消費者が 1 つしかないなら公式のユースケースに当てはまらず、Context にする意味はない。</li>
+<li>React 公式も「prop を数階層深く渡す必要がある <strong>だけ</strong> では Context に入れる理由にならない」と明言している。まず props / コンポジションを試すのが先。</li>
+<li>消費者が 1 つなら、props で直接渡すか、state を親コンポーネント内で持つだけで足りる。</li>
+<li>不要な Context 化は、Provider の配置問題・<code>key</code> remount の副作用・Context 消費のための Body 分離など、<strong>二次的な複雑性</strong>を新たに生む。</li>
+<li>Context 化の前提条件は「<strong>消費者が本当に複数（かつ離れて）いるか</strong>」。1 つならやらない。</li>
+</ul><hr></aside>
+
+
+<h2>1. 問題</h2>
+<p><code>useAppView</code> を Provider + Context 化したが、実際に <code>useAppView()</code> を呼ぶのは <code>AppShellBody</code> の <strong>1 コンポーネントだけ</strong>だった。</p>
+<pre tabindex="0"><code class="language-tsx">// 消費者は AppShellBody 一つだけなのに Context を挟んでいる
+function App() {
+  return (
+    &lt;AppViewProvider&gt;
+      &lt;AppShellBody /&gt; {/* useAppView() を呼ぶのはここだけ */}
+    &lt;/AppViewProvider&gt;
+  );
+}
+
+function AppShellBody() {
+  const view = useAppView(); // 唯一の消費者
+  return &lt;&gt;{/* ... */}&lt;/&gt;;
+}
+</code></pre>
+<h2>2. 原因</h2>
+<p>Context は「離れた複数の子孫」で値を共有するための仕組みであって、prop drilling を短絡的に消すための道具ではない。React 公式ドキュメント "Passing Data Deeply with Context" は、Context に手を出す前にまず次を試すよう促している。</p>
+<blockquote>
+<p>Just because you need to pass some props several levels deep doesn't mean you should put that information into context.</p>
+</blockquote>
+<p>Context が正当化されるのは、値を使う場所が「離れた・別の場所」に散っているときだと明記されている。</p>
+<blockquote>
+<p>if some information is needed by <strong>distant components in different parts of the tree</strong>, it's a good indication that context will help you.</p>
+</blockquote>
+<p>消費者が 1 つしかない今回のケースは、この「distant components in different parts of the tree」に当てはまらない。公式が Context の前に勧める代替（props を直接渡す／コンポーネントを切り出して <code>children</code> で渡す）で十分足りる。にもかかわらず Context を挟むと、抽象を一段増やしているだけになり、次のような<strong>二次的な複雑性</strong>を新たに生む。</p>
+<ul>
+<li><strong>Provider の配置問題</strong>: <code>useContext</code> は「呼び出したコンポーネントより上にある最も近い Provider」を探し、<strong>自分自身が return で描画する Provider は見ない</strong>（公式リファレンス）。そのため消費側で Provider を描画すると値が取れず、配置に頭を悩ませることになる。</li>
+<li><strong><code>key</code> remount の副作用</strong>: リセット目的で Provider に <code>key</code> を付けると、配下の in-flight な state まで巻き込んでリセットされる。</li>
+<li><strong>Body 分離</strong>: Context を消費するためだけの中間コンポーネント（<code>AppShellBody</code>）を切り出す羽目になる。</li>
+</ul>
+<h2>3. 解決</h2>
+<p>Context と Provider 自体を撤去し、<code>AppShellBody</code> の分離もやめる。state は親コンポーネントで持ち、props で渡す。</p>
+<pre tabindex="0"><code class="language-tsx">function App() {
+  const view = useAppView(); // Context を挟まず素の hook / state で十分
+  return &lt;AppShell view={view} /&gt;;
+}
+</code></pre>
+<p>今後は「<strong>消費者が本当に複数いるか</strong>」を Context 化の前提条件にする。1 つしかいないなら Context にしない。</p>
+<h2>4. 判断のポイント</h2>
+<ul>
+<li>Context 化の前に「消費者は何箇所あるか」を数える。<strong>1 つなら即やめる</strong>（props / 親 state で足りる）。公式も「まず props、次に <code>children</code> コンポジション」を先に試せと言っている。</li>
+<li>「離れた場所か」も併せて見る。近い数階層のバケツリレーは Context の理由にならない（公式: prop を数階層深く渡す必要があるだけでは不十分）。</li>
+<li>「Context を読むためだけの Body コンポーネント」が生まれていたら、そもそも Context が不要／Provider の配置が一段低いサインのことが多い。</li>
+<li>「prop drilling が辛い → 即 Context」という一般論の是非は別記事「Context を使う前に検討すること（コンポジション優先）」を参照。本記事はその中でも特に「消費者が 1 つ」というシンプルな足切り基準の実例。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/learn/passing-data-deeply-with-context">Passing Data Deeply with Context – React</a>（"Before you use context" / "Use cases for context" の節）</li>
+<li><a href="https://react.dev/reference/react/useContext">useContext – React</a>（Provider は呼び出し元より上の最も近いものが探索される仕様）</li>
+<li>関連記事: 「Context を使う前に検討すること（コンポジション優先）」「Provider を return で描画する側は useContext できない — hoist で中間コンポーネントを消す」</li>
+</ul>
+</main>
+</body>
+</html>

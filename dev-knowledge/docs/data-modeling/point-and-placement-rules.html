@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>座標の正しさは Point が守り、配置の可否は図形と用紙で決める</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>座標の正しさは Point が守り、配置の可否は図形と用紙で決める</h1>
+  <figure>
+    <figcaption>同じ座標でも付箋の幅で答えが変わるのはなぜか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>左端は 90</b><span>用紙の右端は 100。残りは 10</span></div>
+      <div><b>幅 10</b><span>右端 100 でちょうど収まる</span></div>
+      <div><b>幅 20</b><span>右端 110 で 10 はみ出す</span></div>
+    </div>
+    <p>動かしていないのは付箋の左上だ。幅を倍にすると右端だけが動く。座標を作る段階で左上を拒否すると、幅 10 の付箋まで置けなくなるので、幅を知っている配置処理で判断する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>図面の座標に固有の単位や精度があり、複数の編集操作が頼るなら、<code>Point</code> を <code>domains/geometry/</code> に置く理由がある。</li>
+<li>図面上のどこでも成り立つ条件は座標型に、図形の大きさや用紙に依存する条件は配置の操作に持たせる。</li>
+<li>同じ形の数値でも画面と図面では原点や単位が違う。変換前の座標をそのまま渡せないよう型を分けると、ズーム時の取り違えを検出できる。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>幅 100、高さ 80 の用紙に、幅 20、高さ 10 の付箋を置く。座標は左上が原点で、右と下が正方向とする。回転はなく、用紙の端にぴったり接する配置は許す。編集領域は用紙の外にも広がり、ドラッグ中は付箋を一時的に外へ出せる。</p>
+<p>この仕様で <code>(90, 20)</code> は正しい座標だろうか。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>場面</th><th>計算</th><th>結論</th></tr></thead><tbody><tr><td>ドラッグ中の左上を記録する</td><td>x と y は有限</td><td>有効な座標</td></tr><tr><td>幅 20 の付箋を確定する</td><td>右端は 90 + 20 = 110</td><td>用紙から 10 はみ出すので拒否</td></tr><tr><td>幅 10 の付箋を確定する</td><td>右端は 90 + 10 = 100</td><td>用紙に収まるので受理</td></tr><tr><td>幅 120 の用紙に幅 20 の付箋を確定する</td><td>右端は 110</td><td>用紙に収まるので受理</td></tr></tbody></table></div>
+<p>同じ座標に対する答えを変えたのは付箋と用紙だ。<code>Point.create</code> で用紙内かを判定すると、ドラッグ時に必要な負の座標を失い、しかも右端のはみ出しは見逃す。</p>
+<h2>判断軸・比較</h2>
+<h3>座標を作る、変換する、配置を決める</h3>
+<p>画面のピクセルを図面上の単位に変えるところから追う。画面上で図面の原点が <code>(20, 10)</code> にあり、倍率が 2 なら、画面上の <code>(200, 50)</code> は図面上で <code>((200 − 20) ÷ 2, (50 − 10) ÷ 2) = (90, 20)</code> になる。</p>
+<pre tabindex="0"><code class="language-ts">type ScreenPoint = Readonly&lt;{ space: "screen"; x: number; y: number }&gt;
+
+class Point {
+  readonly space = "document"
+
+  private constructor(readonly x: number, readonly y: number) {
+    Object.freeze(this)
+  }
+
+  static create(x: number, y: number): Point | undefined {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return undefined
+    }
+    return new Point(x, y)
+  }
+
+  equals(other: Point): boolean {
+    return this.x === other.x &amp;&amp; this.y === other.y
+  }
+}
+
+function toDocument(p: ScreenPoint, origin: ScreenPoint, zoom: number) {
+  if (!Number.isFinite(zoom) || zoom &lt;= 0) {
+    return undefined
+  }
+  return Point.create((p.x - origin.x) / zoom, (p.y - origin.y) / zoom)
+}
+</code></pre>
+<p><code>Point.create(-5, 20)</code> は成功する。等しさは同じ図面座標系での x、y の一致と定めた。別々に生成した点の比較には <code>equals</code> を使う。ポインターが「近い」と感じる許容幅はズームで変わるため、選択時の当たり判定で扱う。</p>
+<h3>配置の判定はどこから呼ぶか</h3>
+<p>次の関数では、寸法はすでに正の有限値として確認済みとする。付箋の左上と右下を調べるだけで、軸に平行な矩形全体が収まるかが決まる。</p>
+<pre tabindex="0"><code class="language-ts">type Size = Readonly&lt;{ width: number; height: number }&gt;
+
+function canPlace(at: Point, note: Size, page: Size): boolean {
+  if (at.x &lt; 0 || at.y &lt; 0) {
+    return false
+  }
+  if (at.x + note.width &gt; page.width) {
+    return false
+  }
+  return at.y + note.height &lt;= page.height
+}
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>処理</th><th>置き場所の例</th><th>その処理が知ること</th></tr></thead><tbody><tr><td><code>Point.create</code> と <code>equals</code></td><td><code>domains/geometry/Point.ts</code></td><td>図面座標の表現と等しさ</td></tr><tr><td><code>toDocument</code></td><td><code>editor/viewport/toDocument.ts</code></td><td>表示倍率と原点のずれ</td></tr><tr><td><code>canPlace</code></td><td><code>domains/layout/canPlace.ts</code></td><td>用紙に収めるという編集仕様</td></tr><tr><td><code>Document.placeNote</code></td><td><code>domains/document/Document.ts</code></td><td>対象の付箋と用紙を取得し、許可されたときだけ位置を更新する</td></tr></tbody></table></div>
+<p>ドラッグ中は <code>canPlace</code> の結果を枠の色に反映できる。確定時は文書側でも現時点の寸法で判定する。キーボード移動や貼り付けでも同じ操作を通せば、ドラッグ処理だけに制約を書いたときの抜け道がなくなる。</p>
+<h3>どこまでが汎用の幾何計算か</h3>
+<p>「矩形 A が矩形 B に収まるか」は幾何計算として再利用できる。「印刷用の付箋は収める。作業用のメモは外に置ける」は編集製品の方針だ。仕様が増えたら前者を <code>Rect.containsRect</code> に切り出し、後者を <code>canPlace</code> に残す。用紙の外を許す仕様に変わっても、包含判定の数学的な意味は変わらない。</p>
+<p>一方、「図面上の座標はすべて 0.5 刻み」という仕様なら、<code>Point.create</code> で表現可能な値を絞れる。「Shift を押す間だけ 0.5 刻みに吸着する」なら、キーボード操作の設定を見て入力側で丸める。前者でも変換途中に端数が出るなら、未確定の座標を保持し、丸め方を決めてから確定用の点を作る。</p>
+<h2>指針</h2>
+<p>実装を選ぶときは、ライブラリに任せられる部分と、製品が決める部分を具体的な値で確かめる。</p>
+<ul>
+<li>Rust の euclid 0.22.14 は <code>Point2D&lt;T, U&gt;</code> の <code>U</code> に単位を持たせ、画面と図面の混同を型で防げる。単位に別の型を指定したときに効く仕組みだ。付箋を用紙から出せるかは利用側が決める。</li>
+<li>Penpot は <code>common/src/app/common/geom/</code> に点と矩形の実装を置く。<code>point.cljc</code> には加算や距離計算があり、<code>rect.cljc</code> の <code>make-rect</code> は数値の幅と高さをそれぞれ最低 0.01 に補正する。これはその実装で選んだ下限だ。幅 0 の選択範囲に意味があるツールに同じ補正を入れると、点や線を面積のある矩形に変えてしまう。</li>
+</ul>
+<p>値の補正を決める前に、入力をそのまま残す場面、補正して採用する場面、操作を拒否する場面を分ける。数量で拒否を選ぶ例は <a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/value-object-invariants">値オブジェクトが守るルール</a>、汎用計算を切り出す時期は <a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/value-object-folder-structure">フォルダの分け方</a> を参照。</p>
+<h2>まとめ</h2>
+<p>座標を作れたことと、そこに置いてよいことは別々に検証できる。同じ点で付箋の幅だけを変えるテストを書くと、どちらにルールを置くべきかが見える。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.rs/euclid/0.22.14/euclid/">euclid 0.22.14 — 単位による座標系の区別</a></li>
+<li><a href="https://github.com/penpot/penpot/blob/e5613dd5bbf72645c6eae7a45cc6e086578217f4/common/src/app/common/geom/point.cljc#L93-L220">Penpot — point.cljc</a></li>
+<li><a href="https://github.com/penpot/penpot/blob/e5613dd5bbf72645c6eae7a45cc6e086578217f4/common/src/app/common/geom/rect.cljc#L38-L70">Penpot — rect.cljc の make-rect</a></li>
+</ul>
+</main>
+</body>
+</html>

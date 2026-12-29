@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fetch のレースコンディションはリクエスト ID 振りではなく AbortController で防ぐ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>fetch のレースコンディションはリクエスト ID 振りではなく AbortController で防ぐ</h1>
+  <figure>
+    <figcaption>検索欄は「東京」なのに「東」の結果が出るのはなぜか？</figcaption>
+    <div class="map timeline">
+      <div><b>0 ミリ秒</b><span>「東」で検索を始める</span></div>
+      <div><b>100 ミリ秒</b><span>「東京」に入力を更新</span></div>
+      <div><b>200 ミリ秒</b><span>「東京」の応答を表示</span></div>
+      <div><b>600 ミリ秒</b><span>放置した「東」の応答が表示を上書き</span></div>
+    </div>
+    <p>最後に届いた応答が最新の入力に対応するとは限らない。100 ミリ秒の時点で前の Effect の後片付けが走るので、そこで「東」用の <code>abort()</code> を呼ぶ。「東京」用には新しいコントローラーを作り、中断済みのシグナルを使い回さない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>検索バー等で「古い応答が新しい応答を上書きする」レースコンディションに対し、リクエストごとに ID を振って <code>ref</code> で比較する実装は、古いリクエストが走り続けるためベストプラクティスではない。</li>
+<li><code>AbortController</code> + <code>useEffect</code> の cleanup で<strong>古いリクエスト自体を中断</strong>するのが正攻法。</li>
+<li>イベント駆動の場合は例外的に <code>ref</code> が正当だが、<code>ref</code> に持つのはカウンタではなく <code>AbortController</code> インスタンス。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>入力が変わるたびに fetch する検索バーを考える。タイピング速度より応答が遅いと、古いリクエストの結果が新しいリクエストの結果を上書きしてしまう（"Macron" 検索の応答が "Trump" 検索の応答より遅れて到着し、"Trump" で検索したのに "Macron" の情報が表示される）。</p>
+<p>AI や既存コードが <code>useRef</code> でリクエスト ID を振って判定する実装を提案してくる:</p>
+<pre tabindex="0"><code class="language-ts">function useUserSearch(query: string) {
+  const [results, setResults] = useState&lt;User[]&gt;([]);
+  const requestIdRef = useRef(0);
+
+  useEffect(() =&gt; {
+    const myId = ++requestIdRef.current;
+    searchUsers(query).then((data) =&gt; {
+      if (myId === requestIdRef.current) setResults(data);
+    });
+  }, [query]);
+
+  return results;
+}
+</code></pre>
+<p>これでも上書きは防げるが、<strong>古いリクエストは走り続けて帯域とサーバリソースを浪費</strong>する。</p>
+<h2>原因</h2>
+<p>「最新でないリクエストの結果を捨てる」という事後対処になっており、本質的な解決ではない。問題の本質は「キャンセル可能性」なのに、整数カウンタの比較で間接的に表現しているため、次の問題が残る:</p>
+<ul>
+<li>古いリクエストはネットワーク上で完走する</li>
+<li><code>catch</code> の中で「これは古いから無視」という分岐が増える</li>
+<li>可変カウンタで順序を管理するのは命令型の発想であり、React の宣言的モデルと噛み合わない</li>
+</ul>
+<p><code>AbortController</code> がブラウザ標準 API として使える現代では、自前の ID 振りで再実装する理由がない。</p>
+<h2>解決</h2>
+<p><code>AbortController</code> + <code>useEffect</code> の cleanup で古いリクエスト自体を中断する。React は前の Effect の cleanup を実行してから次の Effect を走らせる保証があるので、<code>query</code> が変わるたびに前回のリクエストが必ず中断される。</p>
+<pre tabindex="0"><code class="language-ts">// useUserSearch.ts ← query が変わるたびに自動で fetch
+export function useUserSearch(query: string) {
+  const [results, setResults] = useState&lt;User[]&gt;([]);
+
+  useEffect(() =&gt; {
+    if (query === '') return;
+    const controller = new AbortController();
+
+    searchUsers(query, { signal: controller.signal })
+      .then(setResults)
+      .catch((err: Error) =&gt; {
+        if (err.name === 'AbortError') return;
+        throw err;
+      });
+
+    return () =&gt; controller.abort();
+  }, [query]);
+
+  return query === '' ? [] : results;
+}
+</code></pre>
+<p>イベントハンドラ駆動（検索ボタンクリック等）の場合は、<code>ref</code> を使うのが正当なケース。ただし <strong><code>ref</code> に持つのはカウンタではなく <code>AbortController</code> インスタンス</strong>:</p>
+<pre tabindex="0"><code class="language-ts">// useUserSearchOnDemand.ts ← ボタンクリック等で明示的に発火
+export function useUserSearchOnDemand() {
+  const [results, setResults] = useState&lt;User[]&gt;([]);
+  const controllerRef = useRef&lt;AbortController | null&gt;(null);
+
+  const search = useCallback(async (query: string) =&gt; {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    try {
+      const data = await searchUsers(query, { signal: controller.signal });
+      setResults(data);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      throw err;
+    }
+  }, []);
+
+  return { results, search };
+}
+</code></pre>
+<p>非同期処理で <code>ref</code> を使うのが正当になるのは「レンダー中に読まない可変値を保持するとき」に限られる。<code>AbortController</code> インスタンスはまさにそれに該当する。</p>
+<p>ID 振りと <code>AbortController</code> の対比:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>ID 振り</th><th>AbortController</th></tr></thead><tbody><tr><td>古いリクエスト</td><td>走り続ける</td><td>中断される</td></tr><tr><td>意図の表現</td><td>「最新でないので捨てる」</td><td>「もう不要なので止める」</td></tr><tr><td><code>ref</code> の中身</td><td>カウンタ（実装詳細）</td><td>標準 API の意味あるオブジェクト</td></tr><tr><td>エラー処理</td><td>ID 比較で無視</td><td><code>AbortError</code> を catch</td></tr><tr><td>TanStack Query</td><td>（使っていない）</td><td>内部で使っている</td></tr></tbody></table></div>
+<p>TanStack Query も <code>query</code> が変わると前の <code>query</code> の <code>signal</code> を自動で中断する仕組みで、内部実装に <code>AbortController</code> を使っている。</p>
+<h2>まとめ</h2>
+<p>レースコンディションは「古い結果を捨てる」ではなく「古い処理を止める」で解く。標準 API の <code>AbortController</code> が答え。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/learn/you-might-not-need-an-effect">React docs: You Might Not Need an Effect</a></li>
+<li><a href="https://developer.mozilla.org/en-US/docs/Web/API/AbortController">MDN: AbortController</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/query-cancellation">TanStack Query — Query Cancellation</a></li>
+</ul>
+</main>
+</body>
+</html>

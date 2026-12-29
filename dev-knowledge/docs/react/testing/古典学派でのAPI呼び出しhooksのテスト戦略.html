@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>古典学派でのReact API呼び出しhooksテスト戦略（モック境界とテストケース数）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / testing</header>
+  <h1>古典学派でのReact API呼び出しhooksテスト戦略（モック境界とテストケース数）</h1>
+  <figure>
+    <figcaption>HTTP の応答が 3 種類なら、必ず 3 本のテストが必要か？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>利用者一覧を取得</b><span>HTTP の応答だけを MSW で差し替える</span></div>
+      <div><b>200 で 1 件と 3 件</b><span>件数による分岐がなく、同じ処理で配列を返すなら代表例を選ぶ</span></div>
+      <div><b>403 で拒否</b><span>権限エラーを返すなら別に確認する</span></div>
+    </div>
+    <p>例えば 0 件のときだけ初期登録を案内する状態をフックが返すようになれば、成功応答でも空配列のテストを追加する。境目は、フックの利用者から違いが見えるかどうかだ。内部で使う取得関数を置き換えずに試せば、通信手段を変えても同じ期待結果を使える。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>古典学派ではプロセス外依存（HTTP境界）だけをモック化する。hooks内部の関数・useQuery等はプロダクションコードのまま動かす。具体的にはMSWでネットワーク層をインターセプトする。</li>
+<li>テストケース数は「APIの返却パターン数」ではなく「hooks側の観察可能な振る舞いの分岐数」で決まる。hooks内部に分岐がなければ、異なるレスポンスパターンでも1テストで代表させて十分。</li>
+<li>「どのレスポンスパターンでhooksの振る舞いが変わるか」を基準にテストを分け、「同じ振る舞いになるレスポンスパターン」は同値クラスとしてまとめる。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>React で API を呼び出すカスタムhooks（例: <code>useUserList</code>）をテストするとき、古典学派（デトロイト学派 / Khorikov『単体テストの考え方/使い方』）の原則に沿ってどう設計するか。対象は主にTanStack Query + MSW環境だが、fetch/axios + useEffect構成でも考え方は同じ。</p>
+<h2>モック境界: 何をモック化し、何をしないか</h2>
+<h3>古典学派の原則</h3>
+<ul>
+<li><strong>モック化する</strong>: テストケース間で共有されるプロセス外依存（= HTTP API）</li>
+<li><strong>モック化しない</strong>: プライベート依存（axios, fetch, useQuery, APIクライアント関数など hooks 内部の全て）</li>
+</ul>
+<h3>ロンドン学派寄り（避けたい例）</h3>
+<pre tabindex="0"><code class="language-ts">// ❌ 実装の詳細に結びつく
+jest.mock('axios');
+(axios.get as jest.Mock).mockResolvedValue({ data: users });
+
+// ❌ useQuery自体をモック化
+jest.mock('@tanstack/react-query');
+</code></pre>
+<p>axiosからfetchへの変更、APIクライアント関数の抽出など、振る舞いに影響しないリファクタリングでテストが壊れる。</p>
+<h3>古典学派寄り（推奨）</h3>
+<pre tabindex="0"><code class="language-ts">// ✅ HTTP境界だけをMSWでモック化
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+
+const server = setupServer(
+  http.get('/api/users', () =&gt;
+    HttpResponse.json([{ id: 1, name: 'Alice' }])
+  )
+);
+
+beforeAll(() =&gt; server.listen());
+afterEach(() =&gt; server.resetHandlers());
+afterAll(() =&gt; server.close());
+</code></pre>
+<p>hooks内部でaxiosを使おうがfetchを使おうが、TanStack Queryに乗せ換えようが、振る舞いが同じならテストは壊れない。</p>
+<h3>TanStack Query使用時の最低限の設定</h3>
+<pre tabindex="0"><code class="language-tsx">const createTestQueryClient = () =&gt;
+  new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity },
+    },
+  });
+
+const wrapper = ({ children }: { children: React.ReactNode }) =&gt; (
+  &lt;QueryClientProvider client={createTestQueryClient()}&gt;
+    {children}
+  &lt;/QueryClientProvider&gt;
+);
+</code></pre>
+<p><code>retry: false</code> は必須。デフォルトだとエラーケースで3回リトライしてテストが遅くなる。</p>
+<h2>テストケース数: 何を基準に決めるか</h2>
+<h3>原則</h3>
+<p>テストケース数を決めるのは <strong>APIが何パターンのレスポンスを返しうるか</strong> ではなく、<strong>hooks側のコードに振る舞いの分岐がいくつあるか</strong>。</p>
+<p>これは2つの原則の組み合わせ:</p>
+<ul>
+<li><strong>古典学派</strong>: 「観察可能な振る舞い」を検証する。実装の詳細（どのステータスコードが来たか）ではなく、hooks側の出力（data, isError, errorMessage等）で判断する</li>
+<li><strong>同値分割法（ブラックボックステスト技法）</strong>: 同じ出力をもたらす入力群は1つの同値クラスとして代表値1つで検証すれば十分</li>
+</ul>
+<p>※ 同値分割法は古典学派固有の技法ではなく、より古いブラックボックステストの技法。ただし古典学派はブラックボックステスト寄りの立場なので、自然に組み合わさって使われる。</p>
+<h3>パターン別: hooks内に分岐がある場合</h3>
+<pre tabindex="0"><code class="language-ts">export function useUserList() {
+  const query = useQuery({ queryKey: ['users'], queryFn: fetchUsers });
+  const code = query.data?.resultCode;
+
+  return {
+    ...query,
+    errorType:
+      code === 'E001' ? 'validation' :
+      code === 'E401' ? 'auth' :
+      code === 'E404' ? 'notFound' :
+      code?.startsWith('E') ? 'unknown' : null,
+  };
+}
+</code></pre>
+<p>→ hooks内に4分岐あるので <strong>4ケース + 正常系1ケース</strong> 書く。各分岐が別々の「観察可能な振る舞い」を持つため。</p>
+<pre tabindex="0"><code class="language-ts">test('正常時にdataが返る', ...)
+test('E001のときerrorTypeがvalidationになる', ...)
+test('E401のときerrorTypeがauthになる', ...)
+test('E404のときerrorTypeがnotFoundになる', ...)
+test('その他Eコード（E500等）のときerrorTypeがunknownになる', ...) // 代表1つ
+</code></pre>
+<p>E500とE999は同じ分岐（<code>startsWith('E')</code>）に入るので、代表値1つでOK。</p>
+<h3>パターン別: hooks内に分岐がない場合（pass through）</h3>
+<pre tabindex="0"><code class="language-ts">export function useUserList() {
+  const query = useQuery({ queryKey: ['users'], queryFn: fetchUsers });
+  return {
+    data: query.data?.data,
+    resultCode: query.data?.resultCode,
+    isLoading: query.isLoading,
+  };
+}
+</code></pre>
+<p>→ hooks内に分岐がないので <strong>正常系1ケース + エラー系の代表1ケース</strong> で十分。</p>
+<h3>パターン別: 分岐がコンポーネント側にある場合</h3>
+<p>hooksはresultCodeを露出するだけで、コンポーネント側でResultCodeごとに表示を分岐するケース。</p>
+<ul>
+<li><strong>hooksテスト</strong>: 「エラー時にresultCodeが入る」を代表1つ</li>
+<li><strong>コンポーネントテスト</strong>: コンポーネント内の分岐数分テストを書く</li>
+</ul>
+<p>分岐が存在するレイヤーでテストを書く。</p>
+<h3>判断の簡易ルール</h3>
+<blockquote>
+<p>テスト対象のhooksのコード内に、そのレスポンスパターンで分岐する if / 三項演算子 / 派生state があるか？</p>
+<ul>
+<li>ある → その分岐数分テストを書く</li>
+<li>ない → 既存の同値クラスに吸収（代表1つで十分）</li>
+</ul>
+</blockquote>
+<h2>まとめ</h2>
+<p>古典学派でReactのAPI呼び出しhooksをテストするときは「HTTP境界だけMSWでモック化、テストケース数はhooks側の振る舞い分岐で決める」。APIが返すレスポンスのバリエーションの多さ自体はテストケース数に影響せず、hooks/コンポーネントのどこに分岐コードがあるかが全てを決める。</p>
+<h2>参考</h2>
+<ul>
+<li>Vladimir Khorikov『単体テストの考え方/使い方』（マイナビ出版, 2022）— 古典学派の原則、観察可能な振る舞い vs 実装の詳細</li>
+<li><a href="https://tkdodo.eu/blog/testing-react-query">TkDodo "Testing React Query"</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/testing">TanStack Query Testing Guide</a></li>
+<li><a href="https://mswjs.io/">MSW</a></li>
+<li>同値分割法・境界値分析 — ブラックボックステスト技法（古典学派固有ではないが、古典学派と自然に組み合わさる）</li>
+</ul>
+</main>
+</body>
+</html>
