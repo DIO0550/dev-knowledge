@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>const fn でコンパイル時に評価可能な関数を定義する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / compile-time</header>
+  <h1>const fn でコンパイル時に評価可能な関数を定義する</h1>
+  <figure>
+    <figcaption>幅 16、高さ 8 の面積はいつ決まる？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>関数の定義</b><span><code>const fn area(w: usize, h: usize) -&gt; usize { w * h }</code></span></div>
+      <div><b>配列の長さ</b><span><code>[0u8; area(16, 8)]</code> は 128 要素</span></div>
+      <div><b>利用者が入力</b><span><code>area(w, h)</code> は入力後に値が決まる</span></div>
+    </div>
+    <p>配列の型を決めるにはコンパイル中に要素数が要る。実行中に 16 と 8 を入力すると計算結果は同じ 128 でも、その値を配列の型には使えない。<code>const</code> は呼び出し先の計算を定数式に使えるという約束だ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>const fn</code> は「<strong>コンパイル時にも実行できる</strong>」関数。<strong>常にコンパイル時に走るわけではない</strong></li>
+<li><code>const</code> / <code>static</code> の初期化式や配列長など、<strong>const コンテキストで呼び出されたときだけ</strong>コンパイル時評価される</li>
+<li>通常コンテキストで呼ぶと普通の関数として実行時に走る</li>
+<li>通常関数 → <code>const fn</code> への変更は<strong>後方互換</strong>。書ける範囲なら基本付けて困らない</li>
+<li>制約はある: トレイトメソッド呼び出し、ヒープ確保、<code>for</code> ループ、<code>?</code> などはまだ不可（バージョンで段階的に解禁中）</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p><code>const fn</code> とは何か、通常の関数とどう違うか、何ができて何ができないか、いつ使うべきかを整理する。</p>
+<p>環境: Rust 1.79 以降を想定（<code>if</code> / <code>match</code> / <code>while</code> や <code>const { ... }</code> ブロックが安定化済み）</p>
+<h2>const fn とは何か</h2>
+<p><code>fn</code> の前に <code>const</code> を付けた関数。これだけ。</p>
+<pre tabindex="0"><code class="language-rust">const fn square(x: i32) -&gt; i32 {
+    x * x
+}
+</code></pre>
+<p>普通の <code>fn</code> と違うのは「<strong>const コンテキストでも呼び出せる</strong>」点。</p>
+<pre tabindex="0"><code class="language-rust">// const コンテキスト = コンパイル時に値が確定している必要がある場所
+const SQUARED: i32 = square(5);     // ✓ const fn だからOK
+static TABLE: [i32; square(3) as usize] = [0; 9];  // ✓ 配列長にも使える
+
+// 通常コンテキストでも普通に呼べる
+fn main() {
+    let x = square(10);  // ✓ ランタイムで実行
+}
+</code></pre>
+<h2>const fn と通常関数の違い</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>通常の <code>fn</code></th><th><code>const fn</code></th></tr></thead><tbody><tr><td>ランタイムで呼べる</td><td>✓</td><td>✓</td></tr><tr><td><code>const</code>/<code>static</code> の初期化式で呼べる</td><td>✗</td><td>✓</td></tr><tr><td>配列長 <code>[T; N]</code> の <code>N</code> に使える</td><td>✗</td><td>✓</td></tr><tr><td><code>const</code> ジェネリック引数に使える</td><td>✗</td><td>✓</td></tr><tr><td>関数本体の制約</td><td>自由</td><td>限られた操作のみ</td></tr></tbody></table></div>
+<p>つまり <code>const fn</code> は通常関数の<strong>上位互換</strong>で、使える場所が増える代わりに書ける処理が制限される。</p>
+<h2>いつコンパイル時に評価されるか</h2>
+<p>ここがハマりやすいポイント。<code>const fn</code> だからといって自動的にコンパイル時に走るわけではない。</p>
+<pre tabindex="0"><code class="language-rust">const fn square(x: i32) -&gt; i32 { x * x }
+
+const A: i32 = square(5);   // ✓ コンパイル時評価される（const コンテキスト）
+
+fn main() {
+    let b = square(5);      // ✗ コンパイル時評価は保証されない（普通の関数呼び出し）
+                            //   ※ ただし最適化で結果的に消えることはある
+
+    // 強制したいなら const ブロック or const 宣言で囲む
+    let c = const { square(5) };  // ✓ コンパイル時評価される
+}
+</code></pre>
+<p>つまり「<strong>コンパイル時に評価したい側のコンテキストで呼ぶ</strong>」必要がある。<code>const fn</code> 側はあくまで「呼べる」という能力を提供しているだけ。</p>
+<h2>何が書けるか / 書けないか</h2>
+<p>書ける（安定化済み・抜粋）:</p>
+<ul>
+<li>基本的な算術・論理・比較・ビット演算</li>
+<li><code>if</code> / <code>else</code> / <code>match</code></li>
+<li><code>while</code> / <code>loop</code> ループ</li>
+<li><code>let</code> バインディング、ブロック式</li>
+<li>構造体・タプル・配列の構築とアクセス</li>
+<li>他の <code>const fn</code> の呼び出し</li>
+<li><code>panic!</code>（文字列リテラルのみ）</li>
+</ul>
+<p>書けない（執筆時点の stable）:</p>
+<ul>
+<li>トレイトメソッド呼び出し全般（<code>+</code> などの演算子オーバーロードは型ごとに別途対応中）</li>
+<li>ヒープ確保（<code>Vec::new</code> などは const にできるが要素追加は不可）</li>
+<li><code>for</code> ループ（<code>0..N</code> を含め内部で <code>IntoIterator::into_iter</code> を呼ぶため不可。<code>while</code> で代用する）</li>
+<li><code>?</code> 演算子（<code>Try</code> トレイト呼び出しを伴うため不可）</li>
+<li>動的ディスパッチ</li>
+</ul>
+<p><code>const fn</code> でできる範囲は<strong>バージョンごとに段階的に拡大</strong>している。詰まったらまず最新の Rust リファレンスを見るのが確実。</p>
+<h2>後方互換性</h2>
+<p><strong>通常関数を <code>const fn</code> に変えるのは後方互換な変更</strong>。既存の呼び出し側コードはそのまま動き、加えて const コンテキストでも使えるようになる。逆向き（<code>const fn</code> → 通常 <code>fn</code>）は破壊的変更になる。</p>
+<p>ライブラリのコンストラクタや純粋計算関数は、書ける範囲で最初から <code>const fn</code> にしておくとユーザー側の選択肢が広がる。</p>
+<pre tabindex="0"><code class="language-rust">// よくあるパターン: コンストラクタは const fn
+pub struct YearMonth { year: u16, month: u8 }
+
+impl YearMonth {
+    pub const fn new(year: u16, month: u8) -&gt; Self {
+        Self { year, month }
+    }
+}
+
+// これで const 文脈で使える
+const EPOCH: YearMonth = YearMonth::new(1970, 1);
+</code></pre>
+<h2>マクロとの違い（どちらを選ぶか）</h2>
+<p><code>const fn</code> もマクロも「コンパイル時に何かする」点では似ているが、役割が違う。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th><code>const fn</code></th><th>宣言マクロ</th></tr></thead><tbody><tr><td>何を生成するか</td><td><strong>値</strong>（コンパイル時に計算した結果）</td><td><strong>コード</strong>（関数定義・式・パターン）</td></tr><tr><td>型システム</td><td>通常の関数と同じ</td><td>トークン操作。型は展開後に解決</td></tr><tr><td>デバッグ</td><td>普通の関数として追える</td><td>展開後を見ないと分かりにくい</td></tr><tr><td>使いどころ</td><td>純粋計算をコンパイル時に済ませたい</td><td>似た定義を量産したい、型/識別子を引数にしたい</td></tr></tbody></table></div>
+<p>「<strong>値が欲しい → <code>const fn</code></strong>、<strong>コードが欲しい → マクロ</strong>」と覚えるとよい。</p>
+<h2>実用例</h2>
+<h3>コンパイル時テーブル生成</h3>
+<pre tabindex="0"><code class="language-rust">const fn build_table() -&gt; [u32; 256] {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i &lt; 256 {
+        table[i] = (i * i) as u32;
+        i += 1;
+    }
+    table
+}
+
+static SQUARES: [u32; 256] = build_table();  // 起動時に計算済み
+</code></pre>
+<h3>バージョン情報の文字列リテラル化</h3>
+<pre tabindex="0"><code class="language-rust">const fn version_string() -&gt; &amp;'static str {
+    concat!(env!("CARGO_PKG_VERSION"), "-release")
+}
+</code></pre>
+<h3>配列長や const ジェネリック引数の計算に使う</h3>
+<pre tabindex="0"><code class="language-rust">const fn buffer_size(n: usize) -&gt; usize {
+    n * 4 + 16
+}
+
+struct Buffer&lt;const N: usize&gt; {
+    data: [u8; N],
+}
+
+// 具体定数を渡して配列長・const ジェネリック引数を計算できる
+const BUF_LEN: usize = buffer_size(16);
+type DefaultBuffer = Buffer&lt;{ buffer_size(16) }&gt;;
+// ※ struct Buffer&lt;const N: usize&gt; { data: [u8; buffer_size(N)] } のように
+//    ジェネリック引数 N を式に混ぜる書き方は nightly (generic_const_exprs) 限定
+</code></pre>
+<h2>まとめ</h2>
+<p><code>const fn</code> は「コンパイル時にも呼べる関数」。const コンテキストで呼ばれたときだけコンパイル時に評価され、それ以外は普通の関数として動く。後方互換なので、書ける範囲のコンストラクタや純粋計算は最初から <code>const fn</code> にしておくと選択肢が広がる。マクロが「コードを生成」するのに対し、<code>const fn</code> は「値を生成」する道具。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/reference/const_eval.html">The Rust Reference - Constant evaluation</a></li>
+<li><a href="https://doc.rust-lang.org/std/keyword.const.html">std::keyword::const</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/0911-const-fn.html">RFC 0911 - const fn</a></li>
+<li><a href="https://felixwrt.dev/posts/const-fn/">When are Rust's const fns executed? (felixwrt.dev)</a></li>
+</ul>
+</main>
+</body>
+</html>

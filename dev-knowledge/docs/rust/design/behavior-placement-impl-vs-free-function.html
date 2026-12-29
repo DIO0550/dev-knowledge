@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rustの振る舞い配置 — 基本は impl ベース、ただしメモリ(借用)の事情で free 関数を選ぶ場合がある</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rustの振る舞い配置 — 基本は impl ベース、ただしメモリ(借用)の事情で free 関数を選ぶ場合がある</h1>
+  <figure>
+    <figcaption>ログを借りたまま解析を一歩進められるか？</figcaption>
+    <div class="map compare">
+      <div><b>解析器全体を渡す</b><span><code>parser.advance()</code> は <code>&amp;mut self</code> を要求</span></div>
+      <div><b>一部を渡す</b><span><code>advance(&amp;mut parser.lexer, &amp;mut parser.state)</code></span></div>
+    </div>
+    <p>ログへの参照を解析後にも使うとする。前者ではメソッドの中でログに触れていなくても、呼び出し時の借用範囲が重なる。後者なら三つのフィールドが別々だと分かるので、ログをコピーせずに処理を進められる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>基本方針は DDD 寄りで impl ベース</strong>。型に紐づく振る舞い・変換・生成は impl のメソッド/関連関数にまとめる（公式 API ガイドライン C-METHOD / C-CTOR / C-CONV）。これが Rust コミュニティの定石。</li>
+<li>ただし、それだけではない。<strong>メモリ（所有権・借用）の事情から free 関数や <code>self</code> なし関連関数を選ぶのが正当なケースがある</strong>。「分かりにくいから純粋関数にしている」のではなく、言語制約への対応であることが多い。</li>
+<li>具体的には「借用分割の回避」「Deref 強制によるシャドウイング回避」「FFI」など。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>設計の基本として「型 + impl にまとめる（DDD 的なリッチモデル寄り）」で進めてよい一方、impl 一辺倒では説明がつかず、<strong>メモリ（借用チェッカー）由来で free 関数が要求される場面</strong>がある。その例外側と判断基準を整理する。</p>
+<h2>原因</h2>
+<h3>基本は impl ベースでよい（これが主軸）</h3>
+<ul>
+<li><strong>C-METHOD</strong>: 明確なレシーバを持つ操作はメソッドにする。自動借用（<code>value.method()</code>）が効き、<code>use</code> が不要で、rustdoc の型ページに一覧化され IDE 補完で見つけやすい。</li>
+<li><strong>C-CTOR</strong>: コンストラクタは impl の関連関数 <code>new</code>。<code>make_type()</code> のような free 関数はモジュール名前空間を汚す。</li>
+<li><strong>C-CONV</strong>: 型変換は <code>as_</code> / <code>to_</code> / <code>into_</code> プレフィックスのメソッド。</li>
+<li>標準ライブラリも <code>str::to_lowercase()</code> のようにメソッドで提供している。</li>
+</ul>
+<p>→ struct + impl が主流という認識で正しい。free 関数を漫然と散らかすのはアンチパターン。</p>
+<h3>メモリの事情で free 関数が正当になるケース</h3>
+<p>impl にまとめる規範と、借用チェッカーの制約は<strong>対立する圧力</strong>になることがある。</p>
+<ul>
+<li><strong>借用分割（Splitting Borrows）の回避</strong>: <code>&amp;mut self</code> を取ると、コンパイラはシグネチャだけ見て「構造体全体が排他借用された」と判定する（本体には踏み込まない）。互いに独立したフィールドへの同時アクセスでも E0499 で弾かれる場合があり、必要なフィールドだけを個別引数で受ける free 関数に切り出すのは<strong>正当な設計判断</strong>。</li>
+<li><strong>Deref 強制によるシャドウイング回避（C-SMART-PTR）</strong>: スマートポインタに固有メソッドを足すと、Deref で解決される中身の型の同名メソッドと衝突する。だから <code>Box::into_raw(b)</code> は <code>b.into_raw()</code> にしない（<code>impl Box</code> 内の関連関数として定義されている）。</li>
+<li><strong>FFI</strong>: <code>extern "C"</code> + <code>#[no_mangle]</code> の公開関数は、C 言語側に名前マングリングや <code>self</code> の概念がないため、必ずトップレベル free 関数になる。</li>
+</ul>
+<h2>解決</h2>
+<p>判断の優先順位:</p>
+<ol>
+<li><strong>デフォルトは impl のメソッド/関連関数</strong>。型に帰属する操作・変換・生成はここに集約する。</li>
+<li><strong>借用で詰まったら free 関数に逃がす</strong>。<code>&amp;mut self</code> 一つに処理を詰めてコンパイルが通らないなら、それは設計ミスではなく言語制約。必要なフィールドだけ個別引数で受ける free 関数にするのが回避策。</li>
+<li><strong>スマートポインタ・FFI は例外</strong>。所有権移送やバイナリ互換のため、あえて <code>self</code> を取らない関連関数 / free 関数を使う。</li>
+</ol>
+<pre tabindex="0"><code class="language-rust">// 基本: 型に紐づく操作は impl にまとめる
+impl Rectangle {
+    fn new(w: u32, h: u32) -&gt; Self { Self { width: w, height: h } } // C-CTOR
+    fn area(&amp;self) -&gt; u32 { self.width * self.height }              // C-METHOD
+}
+
+// ❌ 借用分割で詰まる: &amp;mut self メソッド同士の併用で構造体全体が借用扱いになり E0499
+impl Parser {
+    fn next_token(&amp;mut self) -&gt; &amp;Token { self.lexer.next() }
+    fn apply(&amp;mut self, tok: &amp;Token) { self.state.update(tok); }
+    fn step(&amp;mut self) {
+        let tok = self.next_token(); // self 全体が可変借用扱い
+        self.apply(tok);             // E0499: 2 回目の &amp;mut self 借用が衝突
+    }
+}
+
+// ✅ メモリの事情で free 関数に切り出す（必要なフィールドだけ個別借用）
+fn advance(lexer: &amp;mut Lexer, state: &amp;mut State) {
+    let tok = lexer.next();  // lexer だけ可変借用
+    state.update(tok);       // state だけ可変借用（独立フィールドなので OK）
+}
+</code></pre>
+<h2>まとめ</h2>
+<ul>
+<li><strong>基本は impl ベース（DDD 寄り）でよい。ただし借用・Deref・FFI などメモリ側の事情で free 関数が正当になる場面がある</strong>。</li>
+<li>impl にまとめられるのに散らかしているならアンチパターン、借用分割等のために関数化しているなら正当、と見分ける。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://rust-lang.github.io/api-guidelines/checklist.html">Rust API Guidelines（C-METHOD, C-CTOR, C-CONV, C-SMART-PTR）</a></li>
+<li><a href="https://doc.rust-lang.org/nomicon/borrow-splitting.html">The Rustonomicon - Splitting Borrows</a></li>
+<li><a href="https://doc.rust-lang.org/std/boxed/struct.Box.html#method.into_raw">std::boxed::Box::into_raw</a></li>
+</ul>
+</main>
+</body>
+</html>

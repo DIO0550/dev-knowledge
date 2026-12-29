@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust で親子グラフを表すなら index ベース arena が基本 — Rc/RefCell を避ける理由</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust で親子グラフを表すなら index ベース arena が基本 — Rc/RefCell を避ける理由</h1>
+  <figure>
+    <figcaption>親が子を所有しなくても、木を下にたどれる？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b><code>NodeId(0)</code> の親ノード A</b><span>子の索引は <code>0 → [1, 2]</code></span></div>
+      <div><b><code>NodeId(1)</code> の B</b><span>親として 0 を記録</span></div>
+      <div><b><code>NodeId(2)</code> の C</b><span>親として 0 を記録</span></div>
+    </div>
+    <p>ノード本体は三つとも一つの配列が所有する。B と C の親番号を集めれば、A の下に表示する順番を別途計算できる。途中の要素を削除して配列を詰めると番号がずれるため、削除も必要なら番号の有効性を管理する設計を選ぶ。</p>
+  </figure>
+  <figure>
+    <figcaption>深い木を再帰せずに A、B、C の順で表示するには？</figcaption>
+    <div class="map flow">
+      <div><b>開始</b><span>スタックに A を積む</span></div>
+      <div><b>A を取り出す</b><span>子を C、B の順に積む</span></div>
+      <div><b>次の取り出し</b><span>後から積んだ B が先に出る</span></div>
+    </div>
+    <p>子の一覧が B、C のままなら、その順に積むと C が先に出てしまう。先に訪れたい子を最後に積むことで、呼び出しの深さに頼らず表示順を保てる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Rust で親子グラフを持つなら、まず <strong><code>Vec&lt;Node&gt;</code> + 型付き index（arena）</strong>。<code>Rc&lt;RefCell&lt;Node&gt;&gt;</code> + <code>Weak</code> は「動くが割に合わない」。</li>
+<li>index が推奨される最大の理由は性能ではなく<strong>借用チェッカとの相性</strong>。「index だけでは変更できず <code>&amp;mut self</code> が要る」ので、可変性の追跡・<code>Send</code>/<code>Sync</code>・反復中変更の静的禁止がすべて無料で付いてくる。</li>
+<li>裸の <code>usize</code> ではなく <strong>newtype</strong>（<code>struct NodeId(usize)</code>）にする。rustc の <code>IndexVec</code> / <code>newtype_index!</code> は「間違った index 型はコンパイル時に落ちる」ことを明示的な目的に挙げている。</li>
+<li><strong><code>Rc</code> の深い連鎖は、走査せず drop するだけでスタックオーバーフローする</strong>（実測: debug ビルドで 10 万段）。しかも debug と release で閾値が違うので再現性の低いバグになる。</li>
+<li><code>HashMap</code> の反復順は<strong>実行ごとに変わる</strong>（実測）。出力の安定性が要るなら <code>BTreeMap</code> にするか出力直前にソート。キーが連番 id なら <code>Vec&lt;Vec&lt;NodeId&gt;&gt;</code> が最速かつ決定的。</li>
+<li>「同じ隣接情報を並び順違いで 2 本持つ」は避ける。<code>sort_by_key</code> が<strong>安定ソート</strong>なので、挿入順を保った 1 本 + 安定ソートで 2 本目の情報は復元できることが多い。</li>
+<li>深い木では再帰 DFS ではなく明示スタックの反復 DFS。<code>#![recursion_limit]</code> は<strong>コンパイル時</strong>の話で実行時再帰とは無関係（よくある誤解）。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>Rust で「各ノードが親への 1 本のリンクを持つ」データから木・グラフを組み立て、走査する場面の実装選択。</li>
+<li>表現（arena / <code>Rc&lt;RefCell&gt;</code> / arena crate）、隣接リストのマップ型選択、並び順の持ち方、走査方法。</li>
+<li>「親リンクのみ → 木」の変換が計算量的になぜ隣接リストなのか、という言語非依存の一般論は別記事（<code>algorithm/親リンクだけのデータから木を組むときの隣接リスト</code>）に分ける。</li>
+</ul>
+<h2>遭遇した問題</h2>
+<p>親リンクだけを持つノード集合から木を組む処理を Rust で書くとき、選択肢が多くて決め手がわからない。</p>
+<ul>
+<li>ノードの持ち方: <code>Vec</code> + index か、<code>Rc&lt;RefCell&lt;Node&gt;&gt;</code> + <code>Weak</code> か、arena crate か。</li>
+<li>隣接リストのマップ型: <code>HashMap</code> か <code>BTreeMap</code> か <code>Vec&lt;Vec&lt;_&gt;&gt;</code> か。</li>
+<li>同じ隣接情報を並び順違いで 2 種類持つ設計は妥当か。</li>
+<li>走査は再帰 DFS でよいか。</li>
+</ul>
+<h2>原因（なぜ Rust では選択が難しくなるのか）</h2>
+<p>グラフは本質的に「複数の所有者」「循環」を持ちうる構造で、Rust の所有権モデルと最も相性が悪い。素直に参照で書こうとすると借用チェッカに阻まれ、<code>Rc&lt;RefCell&lt;T&gt;&gt;</code> に逃げると今度はコンパイル時の保証を実行時チェックに引き換えることになる。この緊張が選択肢の多さの正体。</p>
+<h2>解決</h2>
+<h3>1. 表現: index ベース arena を既定にする</h3>
+<p>Rust コミュニティでこの主張の原典に近いのが Niko Matsakis の "Modeling graphs in Rust using vector indices"（2015）。挙げられている利点:</p>
+<ul>
+<li><strong>an index alone is not enough to mutate the graph: you must use one of the <code>&amp;mut self</code> methods</strong> — index だけでは変更できないので、グラフ全体の可変性を Rust が他のデータ構造と同じように追跡できる。</li>
+<li><strong>graphs implemented this way can easily be sent between threads and used in data-parallel code</strong> — <code>Send</code> / <code>Sync</code> になりやすい。</li>
+<li><strong>statically prevented from modifying the graph while iterating over it</strong> — 反復中の変更を静的に防げる。</li>
+<li>構造がコンパクトで、ノードごとのアロケーションが不要。追加は償却 O(1)。</li>
+</ul>
+<p>同記事は欠点も明示している。削除が難しく、フリーリストで再利用すると「dangling indices」（別物を指す古い index）が生じ、プレースホルダを残すとリークになる。要は「malloc/free の問題を再発明する」形になる。著者自身が「<strong>作って捨てるだけのグラフでは理論上の問題にすぎないが、長寿命で頻繁に変更されるグラフでは実際的な問題になる</strong>」と条件付けている点は重要で、無条件に「arena が常に正しい」とする根拠にはならない。</p>
+<p>rustc 本体も同じ方針。<code>rustc_index::IndexVec</code> のドキュメントが型安全性の論拠を直接述べている。</p>
+<blockquote>
+<p>An <code>IndexVec</code> allows element access only via a specific associated index type, meaning that trying to use the wrong index type (possibly accessing an invalid element) <strong>will fail at compile time</strong>.
+It also documents what the index is indexing: in a <code>HashMap&lt;usize, Something&gt;</code> it's not immediately clear what the <code>usize</code> means, while a <code>HashMap&lt;FieldIdx, Something&gt;</code> makes it obvious.</p>
+</blockquote>
+<p>つまり「裸の <code>usize</code> ではなく newtype を使え」は rustc の実践そのもの。</p>
+<h3>2. なぜ <code>Rc&lt;RefCell&lt;Node&gt;&gt;</code> を避けるのか</h3>
+<p>The Rust Book 15.6 が公式に紹介する形ではある。</p>
+<pre tabindex="0"><code class="language-rust">struct Node {
+    value: i32,
+    parent: RefCell&lt;Weak&lt;Node&gt;&gt;,
+    children: RefCell&lt;Vec&lt;Rc&lt;Node&gt;&gt;&gt;,
+}
+</code></pre>
+<p>親を <code>Weak</code> にするのは循環参照によるリークを防ぐため（「the reference count of each item in the cycle will never reach 0」）。ただし "Learn Rust With Entirely Too Many Linked Lists" の第 4 章は、この形を扱う章の冒頭で <strong>this chapter is basically a demonstration that this is a very bad idea</strong> と明言している。理由:</p>
+<ul>
+<li><code>RefCell</code> は借用規則を静的にではなく<strong>実行時</strong>に強制する。破れば panic してクラッシュする。</li>
+<li><code>Ref</code> / <code>RefMut</code> はスコープを抜けるまで <code>RefCell</code> を借用したままなので、内部の借用がスコープ越しに漏れる。</li>
+<li>同章の結論は「a nightmare to implement, leaks implementation details, and doesn't support several fundamental operations」。</li>
+</ul>
+<p><strong>そして Rust 固有の最大の地雷が drop の再帰。</strong> 深いポインタ連鎖は、走査しなくても drop するだけでスタックが溢れる。Box のデストラクタは中身を drop した「後で」メモリを解放するため末尾呼び出しにならない。</p>
+<p>実測（rustc 1.94.1 / Linux / メインスレッド、<code>ulimit -s</code> = 8 MiB）:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>ケース</th><th>10 万</th><th>20 万</th><th>100 万</th></tr></thead><tbody><tr><td>反復 DFS（明示スタック）</td><td>OK</td><td>OK</td><td>OK（500 万でも OK）</td></tr><tr><td>再帰 DFS（<code>-O</code>）</td><td>OK</td><td><strong>stack overflow</strong></td><td>stack overflow</td></tr><tr><td>再帰 DFS（debug）</td><td>OK</td><td><strong>stack overflow</strong></td><td>stack overflow</td></tr><tr><td><code>Rc</code> 連鎖の drop（<code>-O</code>）</td><td>OK</td><td>OK</td><td><strong>stack overflow</strong></td></tr><tr><td><code>Rc</code> 連鎖の drop（debug）</td><td><strong>stack overflow</strong></td><td>stack overflow</td><td>stack overflow</td></tr></tbody></table></div>
+<p>最後の 2 行が効く。<strong>debug では 10 万段で落ち、release では 20 万段でも生き残る</strong>ので、「開発中は落ちるが本番は通る／その逆」という再現性の低いバグになる。全ノードが単一の <code>Vec</code> にあり drop が線形ループになる index ベース arena では、原理的に起きない。</p>
+<h3>3. arena crate の選び分け — 分岐点は「削除が要るか」</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>crate</th><th>ハンドル</th><th>削除</th><th>特徴</th></tr></thead><tbody><tr><td><code>typed-arena</code></td><td><code>&amp;'arena T</code></td><td>不可</td><td>全オブジェクトが同じライフタイムを持つので<strong>安全に循環を作れる</strong>。arena ごと一括破棄</td></tr><tr><td><code>id-arena</code></td><td><code>Id&lt;T&gt;</code>（型付き ID）</td><td><strong>非対応</strong></td><td>「does not support deletion, which makes its implementation simple and allocation fast」。削除が要るなら generational-arena を使えと明記</td></tr><tr><td><code>generational-arena</code></td><td>index + generation</td><td>対応</td><td>素の index は「obj1 が index i の obj2 を取りに行ったら obj3 が返る」ABA 問題を起こす。世代カウンタで検出</td></tr><tr><td><code>slotmap</code></td><td>versioned key</td><td>対応</td><td>各スロットが <code>(value, version)</code>。<code>SecondaryMap</code> で付随データをハッシュなし直接 index 管理。「Great for ... graph nodes」</td></tr><tr><td><code>indextree</code></td><td><code>NodeId</code></td><td>世代付き再利用</td><td>木専用。単一 <code>Vec</code> に全ノード。<code>RefCell</code> を排して通常の <code>&amp;mut</code> にでき、<code>Vec</code> のようにスレッド間で送れる</td></tr><tr><td><code>petgraph</code></td><td><code>NodeIndex</code> / <code>EdgeIndex</code></td><td><code>Graph</code> は削除で index がずれる</td><td>汎用グラフアルゴリズム。index 安定性が要るなら <code>StableGraph</code>（ただし O(e') の削除コストと穴あき）</td></tr></tbody></table></div>
+<p>一時的に組んで捨てるだけなら、外部 crate を足さず自前の <code>Vec</code> + newtype で十分。</p>
+<h3>4. 隣接リストのマップ型: <code>HashMap</code> の順序に注意</h3>
+<p>構築イディオムは <code>entry().or_default().push()</code>。<code>Vec</code> は <code>Default</code> を実装するのでそのまま書ける。ポイントは<strong>ルックアップが 1 回で済む</strong>こと（<code>contains_key</code> → <code>get_mut</code> の二度引きを避ける）。</p>
+<p>問題は反復順。<code>HashMap</code> のドキュメントは全反復系メソッドに「in arbitrary order」と明記し、ハッシュは DoS 耐性のため<strong>ランダムにシードされる</strong>とある。</p>
+<p>実測（同一バイナリを 3 回実行）:</p>
+<pre tabindex="0"><code class="language-text">hash : ["f", "a", "g", "e", "c", "d", "b", "h"]
+hash : ["f", "h", "c", "a", "g", "b", "e", "d"]
+hash : ["d", "g", "b", "e", "c", "f", "h", "a"]
+btree: ["a", "b", "c", "d", "e", "f", "g", "h"]   &lt;- 3回とも同じ
+</code></pre>
+<p>つまり <code>HashMap</code> を反復してログ・スナップショット・生成コード・ハッシュ値を出力すると、<strong>実行するたびに出力が変わる</strong>。テストの golden 比較や再現ビルドでは致命的。</p>
+<ul>
+<li>出力の安定性が要る → <code>BTreeMap</code>（「produce their items in key order」）。計算量は O(log n) だが決定的。</li>
+<li>キーが 0..n の連番 <code>NodeId</code> → <code>HashMap</code> も <code>BTreeMap</code> も不要。<code>Vec&lt;Vec&lt;NodeId&gt;&gt;</code> が最速かつ決定的。マップが要るのはキーが疎な場合だけ。</li>
+<li><code>HashMap</code> のまま出力する → 出力直前にキーをソートして安定化。</li>
+</ul>
+<h3>5. 「並び順違いの隣接リストを 2 本持つ」は避ける</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方式</th><th>利点</th><th>欠点</th></tr></thead><tbody><tr><td>都度ソート</td><td>単一の真実源。同期ズレなし</td><td>呼ばれるたび O(n log n)</td></tr><tr><td>2 本持つ</td><td>参照は O(1)。両順序が常に使える</td><td>更新経路が 2 つ。片方だけ更新するバグ。メモリ 2 倍</td></tr><tr><td>1 本持ち + 必要時のみソート（メモ化可）</td><td>単一の真実源を保ちつつコストも抑えられる</td><td>キャッシュ無効化のロジックが要る</td></tr></tbody></table></div>
+<p>「single source of truth を保て」は Rust 固有ではなく一般的な設計原則だが、<strong>Rust 側の技術的な後押しがある</strong>。<code>sort_by_key</code> は安定ソートで、<code>sort_unstable_by_key</code> は不安定だが in-place。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>メソッド</th><th>安定性</th><th>アロケーション</th></tr></thead><tbody><tr><td><code>sort_by_key</code></td><td>安定</td><td>しうる</td></tr><tr><td><code>sort_unstable_by_key</code></td><td>不安定</td><td>なし（in-place）</td></tr><tr><td><code>sort_by_cached_key</code></td><td>安定</td><td>する（キー計算が高価なとき有利）</td></tr></tbody></table></div>
+<p><code>sort_by_key</code> が安定であることは「1 本持ち + 必要時ソート」の裏付けになる。挿入順（＝ソース順）を保った 1 本があれば、別基準で <code>sort_by_key</code> した結果は「別基準 → 同着は元の挿入順」という決定的な順序になる。<strong>2 本目が表現していた情報は安定ソートで復元できることが多い</strong>。逆に <code>sort_unstable_by_key</code> を使うと同着要素の順序が実装依存になり再現性が壊れる（キーが一意なら安定性は無意味なのでこちらが有利）。</p>
+<p>2 本持つ場合、両方を <code>pub</code> にすると不変条件を型で守れない。<code>&amp;mut</code> で片方だけ触れる API を作った時点で同期ズレは避けられなくなる。1 本を private にして「ソート済みビューを返すメソッド」だけ公開するのが、Rust の可視性・借用と噛み合う。</p>
+<h3>6. 走査: 明示スタックの反復 DFS</h3>
+<p><code>Vec</code> をスタックにして <code>while let Some(x) = stack.pop()</code> で回すのが定石（<code>Vec::pop</code> が LIFO）。子を <code>iter().rev()</code> で積むと訪問順が元の並びと一致する。行きがけ・帰りがけ両方が要るなら <code>enum Visit { Pre(NodeId), Post(NodeId) }</code> を積む。</p>
+<p>再帰が実際に危ないことの最も強い証拠は rustc 自身の対処。<code>rustc_data_structures::stack::ensure_sufficient_stack</code> は:</p>
+<blockquote>
+<p>Grows the stack on demand to prevent stack overflow. Call this in strategic locations to "break up" recursive calls. E.g. almost any call to <code>visit_expr</code> or equivalent can benefit from this.</p>
+</blockquote>
+<p>実装は <code>stacker::maybe_grow(RED_ZONE = 100KB, STACK_PER_RECURSION = 1MB, f)</code>。rustc は AST/HIR の再帰走査を反復に書き換える代わりに、スタックを動的に伸ばすという別解を採っている。</p>
+<p>スタックサイズの前提も押さえておく。<code>std::thread</code> のドキュメントによれば spawn したスレッドの既定は Tier-1 プラットフォームで 2 MiB、そして <strong>メインスレッドのスタックサイズは Rust の管轄外</strong>（Linux では <code>ulimit -s</code>、通常 8 MiB）。「spawn したスレッドで再帰したら 2 MiB で溢れた」がよくある形。</p>
+<p><strong>注意（よくある誤解）</strong>: <code>#![recursion_limit = "256"]</code> は実行時の再帰深度とは無関係。Rust Reference によれば、これはマクロ展開・自動 deref・トレイト解決といった<strong>コンパイル時</strong>の再帰の上限（既定 128）。</p>
+<h3>7. まとめたコード例</h3>
+<p>rustc 1.94.1 でコンパイル・実行確認済み。</p>
+<pre tabindex="0"><code class="language-rust">use std::collections::BTreeMap;
+
+/// 裸の usize を避けるための newtype。誤った index の混入をコンパイル時に防ぐ。
+/// rustc の newtype_index! と同じ発想。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeId(usize);
+
+#[derive(Debug)]
+pub struct Node {
+    pub name: String,
+    /// 親。ルートは None。`Weak` も `RefCell` も要らない。
+    pub parent: Option&lt;NodeId&gt;,
+}
+
+#[derive(Debug, Default)]
+pub struct Arena {
+    nodes: Vec&lt;Node&gt;,
+}
+
+impl Arena {
+    /// 追加は償却 O(1)。返る `NodeId` が唯一のハンドル。
+    pub fn push(&amp;mut self, name: &amp;str, parent: Option&lt;NodeId&gt;) -&gt; NodeId {
+        let id = NodeId(self.nodes.len());
+        self.nodes.push(Node { name: name.to_owned(), parent });
+        id
+    }
+
+    pub fn get(&amp;self, id: NodeId) -&gt; &amp;Node {
+        &amp;self.nodes[id.0]
+    }
+
+    /// `NodeId` だけでは書き換えられず `&amp;mut self` が要る = 借用チェッカが可変性を追える。
+    pub fn get_mut(&amp;mut self, id: NodeId) -&gt; &amp;mut Node {
+        &amp;mut self.nodes[id.0]
+    }
+
+    pub fn ids(&amp;self) -&gt; impl Iterator&lt;Item = NodeId&gt; + '_ {
+        (0..self.nodes.len()).map(NodeId)
+    }
+
+    /// 親リンクから子リストを導出する。`entry().or_default().push()` が定番イディオム。
+    /// `BTreeMap` にすると反復順が NodeId 昇順に決まり、出力が再現可能になる。
+    pub fn children_map(&amp;self) -&gt; BTreeMap&lt;NodeId, Vec&lt;NodeId&gt;&gt; {
+        let mut map: BTreeMap&lt;NodeId, Vec&lt;NodeId&gt;&gt; = BTreeMap::new();
+        for id in self.ids() {
+            if let Some(p) = self.get(id).parent {
+                map.entry(p).or_default().push(id);
+            }
+        }
+        map
+    }
+
+    /// 再帰ではなく明示スタックによる反復 DFS。深い木でもスタックオーバーフローしない。
+    pub fn dfs(&amp;self, root: NodeId, children: &amp;BTreeMap&lt;NodeId, Vec&lt;NodeId&gt;&gt;) -&gt; Vec&lt;NodeId&gt; {
+        let mut out = Vec::new();
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            out.push(id);
+            if let Some(kids) = children.get(&amp;id) {
+                // Vec のスタックは LIFO なので、逆順に積むと訪問順が元の並びになる。
+                stack.extend(kids.iter().rev().copied());
+            }
+        }
+        out
+    }
+}
+</code></pre>
+<p>並び順が 2 種類欲しくなったら、2 本目を持つのではなく 1 本を安定ソートする:</p>
+<pre tabindex="0"><code class="language-rust">// 2 本持つのではなく、必要な場所で 1 本をソートして使う。
+// sort_by_key は stable なので、同キーの要素は元の（= NodeId 昇順の）並びが保たれる。
+let mut by_name: Vec&lt;NodeId&gt; = children.get(&amp;root).cloned().unwrap_or_default();
+by_name.sort_by_key(|&amp;id| arena.get(id).name.clone());
+</code></pre>
+<h2>まとめ</h2>
+<ul>
+<li>Rust で親子グラフを持つなら <code>Vec&lt;Node&gt;</code> + newtype index が既定。<code>Rc&lt;RefCell&lt;Node&gt;&gt;</code> は公式にも紹介される形だが、実行時 panic・借用の漏れ・<strong>drop だけでスタックが溢れる</strong>という Rust 固有の地雷を抱える。</li>
+<li>削除が要るかどうかが arena crate 選択の分岐点。削除不要なら自前 <code>Vec</code> か <code>id-arena</code>、要るなら <code>slotmap</code> / <code>generational-arena</code>。</li>
+<li><code>HashMap</code> の反復順は実行ごとに変わる。出力の安定性が要るなら <code>BTreeMap</code> か出力直前のソート。連番 id なら <code>Vec&lt;Vec&lt;_&gt;&gt;</code>。</li>
+<li>隣接情報を並び順違いで 2 本持つより、1 本 + 安定ソート。<code>sort_by_key</code> が安定であることがその技術的根拠。</li>
+<li>深い木は反復 DFS。<code>#![recursion_limit]</code> はコンパイル時の話なので混同しない。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://smallcultfollowing.com/babysteps/blog/2015/04/06/modeling-graphs-in-rust-using-vector-indices/">Niko Matsakis「Modeling graphs in Rust using vector indices」（index ベースの原典。利点と欠点の両方）</a></li>
+<li><a href="https://kyren.github.io/2018/09/14/rustconf-talk.html">Catherine West「My RustConf 2018 Closing Keynote」（世代付き index、<code>Rc&lt;RefCell&gt;</code> 回避）</a></li>
+<li><a href="https://rustc-dev-guide.rust-lang.org/memory.html">rustc dev guide「Memory Management in Rustc」（arena allocation と interning）</a></li>
+<li><a href="https://doc.rust-lang.org/beta/nightly-rustc/rustc_index/vec/struct.IndexVec.html"><code>rustc_index::IndexVec</code>（型付き index がコンパイル時に誤用を弾く）</a></li>
+<li><a href="https://doc.rust-lang.org/stable/nightly-rustc/rustc_index/macro.newtype_index.html"><code>newtype_index!</code> マクロ</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch15-06-reference-cycles.html">The Rust Book 15.6「Reference Cycles Can Leak Memory」（<code>Weak</code> による親リンク）</a></li>
+<li><a href="https://rust-unofficial.github.io/too-many-lists/fourth.html">「Learn Rust With Entirely Too Many Linked Lists」第 4 章（<code>Rc&lt;RefCell&gt;</code> 批判）</a></li>
+<li><a href="https://rust-unofficial.github.io/too-many-lists/first-drop.html">同 Drop の章（深い連鎖の drop が再帰する）</a></li>
+<li><a href="https://doc.rust-lang.org/std/collections/struct.HashMap.html"><code>std::collections::HashMap</code>（反復順は arbitrary、ランダムシード）</a></li>
+<li><a href="https://doc.rust-lang.org/std/collections/struct.BTreeMap.html"><code>std::collections::BTreeMap</code>（キー順で反復）</a></li>
+<li><a href="https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html"><code>Entry::or_default</code></a></li>
+<li><a href="https://doc.rust-lang.org/std/primitive.slice.html">slice のソート（<code>sort_by_key</code> は安定、<code>sort_unstable_by_key</code> は in-place）</a></li>
+<li><a href="https://doc.rust-lang.org/stable/nightly-rustc/rustc_data_structures/stack/fn.ensure_sufficient_stack.html"><code>rustc_data_structures::stack::ensure_sufficient_stack</code>（rustc が <code>stacker</code> でスタックを伸ばしている）</a></li>
+<li><a href="https://doc.rust-lang.org/std/thread/index.html"><code>std::thread</code>（spawn したスレッドの既定スタックは 2 MiB、メインスレッドは対象外）</a></li>
+<li><a href="https://doc.rust-lang.org/reference/attributes/limits.html">Rust Reference「Limits」（<code>recursion_limit</code> はコンパイル時の再帰の上限）</a></li>
+<li>arena crate: <a href="https://docs.rs/typed-arena/latest/typed_arena/"><code>typed-arena</code></a> / <a href="https://docs.rs/id-arena/latest/id_arena/"><code>id-arena</code></a> / <a href="https://docs.rs/generational-arena/latest/generational_arena/"><code>generational-arena</code></a> / <a href="https://docs.rs/slotmap/latest/slotmap/"><code>slotmap</code></a> / <a href="https://docs.rs/indextree/latest/indextree/"><code>indextree</code></a> / <a href="https://docs.rs/petgraph/latest/petgraph/"><code>petgraph</code></a></li>
+</ul>
+<h3>検証環境</h3>
+<ul>
+<li>rustc 1.94.1 / Linux 6.18.5。コード例はコンパイル・実行確認済み。スタック深度と <code>HashMap</code> 反復順は同環境での実測（メインスレッド、<code>ulimit -s</code> = 8 MiB）。</li>
+</ul>
+</main>
+</body>
+</html>

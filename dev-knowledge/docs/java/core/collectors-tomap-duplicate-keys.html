@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collectors.toMap のキー重複は明細を合算するか残すかで対処を決める</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / core</header>
+  <h1>Collectors.toMap のキー重複は明細を合算するか残すかで対処を決める</h1>
+  <figure>
+    <figcaption>同じ商品 A が 2 行あったら何を残すか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>明細</b><span>A が 2 個と A が 3 個</span></div>
+      <div><b>倉庫への指示</b><span>A を合計 5 個取り出す</span></div>
+      <div><b>明細の表示</b><span>2 個と 3 個の両方を残す</span></div>
+    </div>
+    <p>先の行を後の行で上書きすると、倉庫には 3 個と伝わり、伝票からは最初の 2 個が消える。さらに各行の単価が違えば、数量を合計しても元の明細を再現できない。出力から必要な情報を逆算して集約方法を決める。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>2 引数の <code>Collectors.toMap</code> は同じキーが 2 回現れると <code>IllegalStateException</code> を投げる。重複がデータ異常なら、この挙動を利用できる。</li>
+<li>商品別の合計数量は <code>toMap</code> と <code>Integer::sum</code> で求められる。グループごとに何を集計するかを強調するなら <code>groupingBy</code> と <code>summingInt</code> を組み合わせる。</li>
+<li>同じ商品の明細を後で 1 件ずつ使うなら、<code>groupingBy</code> で商品別のリストを作る。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>注文の明細を商品コードで引けるようにしたところ、同じ商品を別の配送先にも送る注文でだけ変換に失敗する。商品 A は東京に 2 個、札幌に 3 個。どちらも正しい明細だ。</p>
+<p>JDK 21 で次を <code>OrderLines.java</code> に保存し、<code>java OrderLines.java</code> で実行する。比較のために最初の例外だけを捕捉している。</p>
+<pre tabindex="0"><code class="language-java">import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+class OrderLines {
+    record Line(String sku, String destination, int quantity) {}
+
+    public static void main(String[] args) {
+        var lines = List.of(new Line("A", "東京", 2), new Line("A", "札幌", 3));
+
+        try {
+            lines.stream().collect(Collectors.toMap(Line::sku, Line::quantity));
+        } catch (IllegalStateException e) {
+            System.out.println(e.getClass().getSimpleName());
+        }
+
+        Map&lt;String, Integer&gt; totals = lines.stream()
+            .collect(Collectors.toMap(Line::sku, Line::quantity, Integer::sum));
+        Map&lt;String, Integer&gt; bySku = lines.stream()
+            .collect(Collectors.groupingBy(Line::sku, Collectors.summingInt(Line::quantity)));
+        Map&lt;String, List&lt;Line&gt;&gt; shipments = lines.stream()
+            .collect(Collectors.groupingBy(Line::sku));
+
+        System.out.println("出庫数 " + totals.get("A"));
+        System.out.println("集計結果は同じか " + totals.equals(bySku));
+        for (var line : shipments.get("A")) {
+            System.out.println(line.destination() + " " + line.quantity());
+        }
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-text">IllegalStateException
+出庫数 5
+集計結果は同じか true
+東京 2
+札幌 3
+</code></pre>
+<h2>原因</h2>
+<p>元の 2 行は配送先が違うが、<code>Line::sku</code> が取り出すキーは両方とも <code>"A"</code> だ。2 引数の <code>toMap</code> はキーごとに値が 1 件に決まることを前提にしている。数量が両方とも 2 だったとしても、同じキーの 2 件目で失敗する。</p>
+<h2>解決</h2>
+<p>先に、変換後のデータを何に使うのかを決める。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>用途</th><th>商品 A に対して必要な情報</th><th>選ぶ処理</th></tr></thead><tbody><tr><td>商品マスターを取り込む</td><td>商品コードごとに 1 件だけ</td><td>2 引数の <code>toMap</code> で重複時に失敗させる</td></tr><tr><td>倉庫から商品を取り出す</td><td>合計 5 個</td><td>3 引数の <code>toMap</code> で 2 と 3 を足す</td></tr><tr><td>送り状を作る</td><td>東京 2 個と札幌 3 個</td><td><code>groupingBy</code> で両方の明細を残す</td></tr></tbody></table></div>
+<p>例外を消すためだけに <code>(first, second) -&gt; first</code> を指定すると、東京の 2 個だけが残り、出庫数が 3 個足りなくなる。逆に合計の 5 だけから配送先は復元できない。出庫と配送の両方に使うなら、元の明細を保持したまま出庫用の合計を別に作る。</p>
+<h3>toMap と groupingBy のどちらでも合計を求められるとき</h3>
+<p>Java SE 25 の API は、キーが重複し得る場合の <code>toMap</code> にマージ関数を渡す方法と、<code>groupingBy</code> に集計用の Collector を渡す方法を示している。実行例の <code>totals</code> と <code>bySku</code> は同じ結果になる。違うのは、読み手が最初に目にするルールだ。</p>
+<ul>
+<li><strong>同じキーに二つの値が来たらどうするか</strong> を示すなら <code>toMap</code> が読みやすい。<a href="https://github.com/keycloak/keycloak/blob/8e7f0ca5fe7ff65e724d0ac5ce2cd1a0d2ecefdc/services/src/main/java/org/keycloak/protocol/oidc/utils/AcrUtils.java#L168-L181">Keycloak の AcrUtils</a> は同じ URI に複数のレベルが対応した場合、<code>Math.max</code> で高い方を残す。</li>
+<li><strong>グループごとに何を計算するか</strong> を示すなら <code>groupingBy</code> が読みやすい。<a href="https://github.com/apache/fineract/blob/7b90ff0d09034946e5427ff4f3156261138edf37/fineract-accounting/src/main/java/org/apache/fineract/accounting/journalentry/service/LoanCommonAccountingHelper.java#L50-L60">Fineract の手数料別の税額集計</a> は手数料 ID ごとに <code>reducing</code> と <code>BigDecimal::add</code> で税額を合算する。明細リストを作ってから別のループで足す必要はない。</li>
+</ul>
+<p>5 プロジェクトでは <code>toMap</code> 450 件中 415 件が 2 引数版で、そのうち 260 件を Kafka が占める。<code>groupingBy</code> 66 件中 47 件は集計方法などを指定する 2・3 引数版だった。この件数にはキーが一意な入力も含まれる。重複し得る注文の実装を選ぶときは、変換後に必要な情報を優先する。</p>
+<details>
+<summary>5 プロジェクトの内訳と集計方法（2026 年 12 月 12 日）</summary>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>対象コミット</th><th align="right">toMap（2 引数）</th><th align="right">toMap（3・4 引数）</th><th align="right">groupingBy（1 引数）</th><th align="right">groupingBy（2・3 引数）</th></tr></thead><tbody><tr><td><a href="https://github.com/spring-projects/spring-boot/tree/1e2393bdd5d150bbc9b8defdcc8385f798785c3c">Spring Boot</a></td><td align="right">13</td><td align="right">2</td><td align="right">0</td><td align="right">0</td></tr><tr><td><a href="https://github.com/keycloak/keycloak/tree/8e7f0ca5fe7ff65e724d0ac5ce2cd1a0d2ecefdc">Keycloak</a></td><td align="right">75</td><td align="right">13</td><td align="right">0</td><td align="right">8</td></tr><tr><td><a href="https://github.com/apache/fineract/tree/7b90ff0d09034946e5427ff4f3156261138edf37">Apache Fineract</a></td><td align="right">43</td><td align="right">6</td><td align="right">9</td><td align="right">14</td></tr><tr><td><a href="https://github.com/apache/kafka/tree/e5f1a3c4df985d4fce1c1ded4f96fab28b45a4e9">Apache Kafka</a></td><td align="right">260</td><td align="right">11</td><td align="right">8</td><td align="right">14</td></tr><tr><td><a href="https://github.com/trinodb/trino/tree/26489e2b563818a35ad974ce83a0d7288f23349a">Trino</a></td><td align="right">24</td><td align="right">3</td><td align="right">2</td><td align="right">11</td></tr><tr><td>合計</td><td align="right">415</td><td align="right">35</td><td align="right">19</td><td align="right">47</td></tr></tbody></table></div>
+<p>各リンク先の <code>src/main/java</code> 以下にある Java ファイル 28,883 件のうち、tree-sitter-java 0.23.5 で構文解析できた 28,791 件を集計した。解析エラーの 92 件は対象外。ビルド用やテスト支援用のモジュールも含む。結果はこの 5 件のコードに限られる。</p>
+<p><code>Collectors</code> または <code>java.util.stream.Collectors</code> を明記した呼び出しと、同クラスから static import した呼び出しを引数の数で分類した。型解決はしていない。独自の Collector やループでの集計は含まない。</p>
+</details>
+<h2>まとめ</h2>
+<p>重複が不正なら失敗させる。正しい入力なら、まとめる規則を定義するか、後の処理に必要な明細をすべて残す。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html">Java SE 21 API — Collectors.toMap と groupingBy</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Collectors.html">Java SE 25 API — Collectors のマージ関数とグループごとの集計</a></li>
+</ul>
+</main>
+</body>
+</html>

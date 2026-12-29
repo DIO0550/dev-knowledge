@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TypeScript で注入なしに I/O を分離する：domains / lib / service の3層とモジュール境界</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>TypeScript で注入なしに I/O を分離する：domains / lib / service の3層とモジュール境界</h1>
+  <figure>
+    <figcaption>注文 42 のメールが送れなかったら、どこで記録を止めるか？</figcaption>
+    <div class="map flow">
+      <div><b>宛先の決定</b><span><code>Order.envelope</code> で注文から宛先、件名、本文を作る</span></div>
+      <div><b>送信</b><span><code>Mail.send</code> は必要な値だけを受け取り、<code>NotSent</code> を返す</span></div>
+      <div><b>結果の判断</b><span><code>Order.ackEvent</code> に注文と結果を渡すと、送信済みイベントは作られない</span></div>
+    </div>
+    <p>送信担当に注文番号や業務ルールを教えなくても、サービスが前後をつなげば注文ごとの判断ができる。失敗時にイベントを作らない規則は <code>NotSent</code> を直接渡して試せるので、メールサーバーの停止もモックも要らない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>層は3つ。<strong>domains</strong>（純粋な型とコンパニオン、I/O を知らない）／<strong>lib</strong>（<code>window</code>・<code>fetch</code>・<code>Date</code> などの I/O をラップした関数を1か所に集める）／<strong>service</strong>（lib と domains を呼んでつなぐ）。</li>
+<li><strong>lib は自分の関心ごとのデータしか受け取らない。</strong> 注文書のような業務データを渡さず、宛先と本文のような「送るのに必要な最小の型」だけ渡す。返すのも成否や生データだけで、業務の意味は付けない。</li>
+<li><strong>service の仕事は両方向の翻訳。</strong> 行きは domains で業務データから lib の入力を作り、帰りは lib の結果を domains に渡して業務の意味（イベントを出す／出さない）に変える。小さな業務判断が service にあるのは普通。</li>
+<li>依存を引数で上から渡す（注入）ことはしない。lib を直接 import し、テストではモジュール境界ごと差し替える（<code>vi.mock</code>）。TS ではモジュール境界が注入点の代わりになる。</li>
+<li>守る線は1本だけ：<strong>業務の判断を lib に入れない。</strong> service か domains に置く。<code>vi.mock</code> なしでテストしたい判断は domains に降ろす。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>フロントエンド／Node の TypeScript で、コンパニオンオブジェクト（型と同名の <code>const</code> に関数をまとめる）中心に書いている場合の I/O の分離方法。</li>
+<li>DI コンテナや関数注入を使わずに、テストと差し替えを成立させる構成。</li>
+<li>Rust など、モジュールモックが使えない環境への持ち出し方も末尾で触れる。</li>
+</ul>
+<h2>遭遇した問題</h2>
+<ul>
+<li>依存を引数で受け取る設計（DI）にすると、I/O を呼ぶ深さの分だけ上から依存を渡し続けることになり、面倒。</li>
+<li>逆に I/O ラッパーに業務データをそのまま渡すと、ラッパーが「誰に送るか」「送れたら何を記録するか」まで決め始め、I/O 実装を替えるたびに業務ルールをコピーすることになる。</li>
+<li>業務の判断が I/O と同じ関数にあると、その判断をテストするのに本物の I/O かモックが必要になる。</li>
+</ul>
+<h2>原因</h2>
+<ul>
+<li>差し替えの単位を「関数1個」と考えると、関数型を定義して注入する形になる。コンパニオン方式では振る舞いは最初から型ごとのまとまりとして置かれているので、注入の必要自体が薄い。</li>
+<li>I/O ラッパーに業務データを渡すのは、ラッパーの入力型が広すぎる（知りすぎ）ことが原因。知っていれば選べてしまうので、判断が漏れる（決めすぎ）。</li>
+<li>Functional Core, Imperative Shell の考え方では、コアは純粋関数だけで書き、シェルは I/O を編成する薄い層に留める。判断がシェルに入るほどテストが重くなる。</li>
+</ul>
+<h2>解決</h2>
+<h3>3層の役割</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>層</th><th>中身</th><th>知っているもの</th><th>テスト</th></tr></thead><tbody><tr><td><code>domains</code></td><td>型 + コンパニオン（純粋関数）</td><td>他のドメイン型のみ</td><td>値を渡すだけ</td></tr><tr><td><code>lib</code></td><td>I/O をラップした関数。<code>browser/clock.ts</code>、<code>browser/storage.ts</code>、<code>mail/smtp.ts</code> など</td><td>ブラウザ API・外部ライブラリのみ。ドメインを知らない</td><td>統合テスト or 触らない</td></tr><tr><td><code>service</code></td><td>lib と domains を呼んでつなぐ。小さな業務判断も可</td><td>両方</td><td><code>vi.mock</code> で lib を差し替える</td></tr></tbody></table></div>
+<h3>lib が受け取るもの・返すものを絞る</h3>
+<pre tabindex="0"><code class="language-ts">// lib/mail.ts ―― 自分の関心ごとのデータだけ受け取る
+export type Envelope = { to: string; subject: string; html: string };
+export type SendResult = "Sent" | "NotSent";
+
+export const Mail = {
+  send: async (env: Envelope): Promise&lt;SendResult&gt; =&gt; {
+    try {
+      await transporter.sendMail({ from: FROM, ...env });
+      return "Sent";
+    } catch (e) {
+      console.error("mail failed", e);   // ログやリトライは lib の仕事
+      return "NotSent";
+    }
+  },
+};
+</code></pre>
+<p><code>Order</code> 型はここに出てこない。だから <code>Order</code> の構造が変わっても <code>lib/mail.ts</code> は無関係で、別のアプリでも使い回せる。</p>
+<h3>domains は純粋関数で業務の判断を持つ</h3>
+<pre tabindex="0"><code class="language-ts">// domains/order.ts ―― I/O を知らない
+export type Order = { readonly id: OrderId; readonly customerEmail: string; /* ... */ };
+export type AckSent = { readonly orderId: OrderId; readonly to: string };
+
+export const Order = {
+  envelope: (o: Order, html: string): Envelope =&gt;
+    ({ to: o.customerEmail, subject: "ご注文を承りました", html }),   // 誰に送るか
+  ackEvent: (o: Order, r: SendResult): AckSent | undefined =&gt;
+    r === "Sent" ? { orderId: o.id, to: o.customerEmail } : undefined, // 送れたら何が起きたことにするか
+};
+</code></pre>
+<h3>service は翻訳とつなぎ</h3>
+<pre tabindex="0"><code class="language-ts">// service/acknowledgeOrder.ts ―― lib を直接 import。注入しない
+import { Mail } from "../lib/mail";
+import { Order } from "../domains/order";
+import { renderAckLetter } from "../lib/template";
+
+export const acknowledgeOrder = async (order: Order): Promise&lt;AckSent | undefined&gt; =&gt; {
+  const env = Order.envelope(order, renderAckLetter(order)); // 行き：domains で lib の入力を作る
+  const result = await Mail.send(env);                       // I/O
+  return Order.ackEvent(order, result);                      // 帰り：lib の結果を業務の意味に
+};
+</code></pre>
+<h3>テスト</h3>
+<pre tabindex="0"><code class="language-ts">// domains：モック不要
+expect(Order.ackEvent(order, "NotSent")).toBeUndefined();
+
+// service：モジュール境界ごと差し替える
+vi.mock("../lib/mail", () =&gt; ({ Mail: { send: async () =&gt; "Sent" } }));
+expect(await acknowledgeOrder(order)).toEqual({ orderId: order.id, to: order.customerEmail });
+</code></pre>
+<h3>判断をどこに置くかの基準</h3>
+<ul>
+<li>業務の判断（宛先、記録の内容、失敗時の扱い）は <strong>lib に入れない</strong>。これだけは必ず守る。</li>
+<li>service に小さな判断があるのは普通。ただし <code>vi.mock</code> なしでテストしたい判断は domains のコンパニオンに降ろす。</li>
+<li>目安：「別のやり方もありえた」と言える行（担当者に送る、失敗したら注文を保留、など）は業務の判断。if 文の有無は関係ない。</li>
+</ul>
+<h3>lib の切り方は2段構え</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>切り方</th><th>例</th><th>性質</th></tr></thead><tbody><tr><td>技術ごと</td><td><code>lib/browser/storage.ts</code>（<code>getItem</code> / <code>setItem</code>）</td><td>汎用。ドメインを知らない。キー名などの決めごとは呼ぶ側に散る</td></tr><tr><td>用途ごと</td><td><code>lib/preferencesStore.ts</code>（<code>loadTheme</code> / <code>saveTheme</code>）</td><td>ドメインの言葉。中で <code>localStorage</code> を使う。呼ぶ側は保存先を知らない</td></tr></tbody></table></div>
+<p>技術ごとの薄いラッパーを下に置き、その上に用途ごとの関数を載せると、汎用性と使いやすさを両立できる。</p>
+<h3>モジュールモックの注意点</h3>
+<ul>
+<li>Jasmine のドキュメントは「多くの場合 DI のほうがモジュールモックより良い選択」と明言しており、Vitest も「テスト可能にするのはテストランナーではなくアプリの設計の責任」という立場。モジュールモックは「密結合したコードでもテストできる」手段であって、設計の代わりではない。</li>
+<li><code>vi.mock</code> はファイル単位で hoist され、テスト間で状態が汚染されるリスクがある。lib を1か所に集めておくと、モックする対象も1か所になり、この問題が小さくなる。</li>
+<li>同じモジュール内の関数呼び出しは <code>vi.spyOn</code> で差し替えられない（Vitest はこれを意図した挙動としている）。lib は必ず別モジュールに置く。</li>
+</ul>
+<h3>注入に切り替える条件</h3>
+<p>次のどちらかに当たるときだけ、lib を引数で受け取る形（オブジェクト型 <code>Sender</code> など）に変える。</p>
+<ul>
+<li>同じ処理を実行時に複数の実装で動かしたい（SMTP と SES を設定で切り替える等）</li>
+<li>モジュールモックが使えない環境に持ち出す（Rust への移植など）</li>
+</ul>
+<p>Rust に移す場合の対応：domains → struct + impl の純粋関数、lib → trait を実装した struct、service → trait をジェネリクスで受ける関数、または I/O を外側に出す sans-IO。</p>
+<h2>まとめ</h2>
+<ul>
+<li>domains は純粋、lib は自分の関心ごとしか受け取らない、service が両方向の翻訳をする。</li>
+<li>注入は不要。lib を1か所に集めて直接 import し、テストではモジュール境界ごと差し替える。</li>
+<li>守るのは「業務の判断を lib に入れない」だけ。domains に降ろすかは、テストの都合で決める。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.destroyallsoftware.com/talks/boundaries">Gary Bernhardt, "Boundaries"（Functional Core, Imperative Shell の原典）</a></li>
+<li><a href="https://functional-architecture.org/functional_core_imperative_shell/">functional-architecture.org, "Functional Core, Imperative Shell"</a></li>
+<li><a href="https://kennethlange.com/functional-core-imperative-shell/">Kenneth Lange, "The Functional Core, Imperative Shell Pattern"（TS 例あり）</a></li>
+<li><a href="https://typescriptbook.jp/tips/companion-object">サバイバルTypeScript「コンパニオンオブジェクトパターン」</a></li>
+<li><a href="https://zenn.dev/bmth/articles/ts-companion-object">Zenn「値・型・名前空間の『三重定義』でReactコンポーネントをより柔軟に設計する」</a></li>
+<li><a href="https://vitest.dev/guide/mocking/modules">Vitest, "Mocking Modules"</a></li>
+<li><a href="https://jasmine.github.io/tutorials/module_mocking">Jasmine, "Module Mocking"（DI との比較）</a></li>
+<li><a href="https://www.howtocodeit.com/guides/master-hexagonal-architecture-in-rust">howtocodeit, "Master Hexagonal Architecture in Rust"（Rust へ持ち出す場合）</a></li>
+</ul>
+</main>
+</body>
+</html>

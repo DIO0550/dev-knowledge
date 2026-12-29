@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust で Clone / Arc / 参照渡しを選ぶ軸はコストではなくセマンティクス</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / ownership</header>
+  <h1>Rust で Clone / Arc / 参照渡しを選ぶ軸はコストではなくセマンティクス</h1>
+  <figure>
+    <figcaption>画面名「受注一覧」を別の場所でも使うには？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>元の値</b><span><code>String</code> の「受注一覧」</span></div>
+      <div><b>今だけ表示</b><span><code>&amp;str</code> で借りる</span></div>
+      <div><b>別名を編集</b><span><code>String::clone</code> で複製し「受注一覧（仮）」に変える</span></div>
+      <div><b>複数の処理が長く保持</b><span><code>Arc&lt;str&gt;</code> の所有者を増やす</span></div>
+    </div>
+    <p>名前の編集後も元の表示を保ちたいなら、別々の文字列として扱う理由がある。複数の処理が同じ内容を読み、作った処理が先に終了する場合は共有所有が役立つ。<code>Arc::clone</code> で増えるのは同じ内容を指す持ち手だ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「Clone するくらいなら Arc」はコストの話としては方向が正しいが、判断軸としては一段ずれている。</li>
+<li><code>&amp;T</code> / <code>T::clone()</code> / <code>Arc&lt;T&gt;</code> は代替関係ではなく、それぞれ意味が違う。<code>clone</code> は独立した値、<code>Arc</code> は共有所有権（かつ不変）。</li>
+<li><code>Arc</code> も無料ではない。アトミック操作は通常のメモリアクセスより高価で、高競合下では false sharing でさらに悪化する。</li>
+<li>先に決めるのは「この値は共有したいのか、独立させたいのか」。コスト比較はその後。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「<code>.clone()</code> を書きそうになったら <code>Arc</code> にすべきか、参照渡しにすべきか」という所有権モデルの選択を扱う。パフォーマンスチューニングではなく、API 設計・データ構造設計の判断軸が対象。</p>
+<h2>原因</h2>
+<p>3 つを「同じ目的に対するコスト違いの手段」と捉えると判断を誤る。実際には表現している意味が違う。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>意味</th><th>得られるもの</th></tr></thead><tbody><tr><td><code>&amp;T</code></td><td>借用</td><td>所有権なし。呼び出し側の寿命に縛られる</td></tr><tr><td><code>T::clone()</code></td><td>値の複製</td><td><strong>独立した別の値</strong>。以後お互いに影響しない</td></tr><tr><td><code>Arc&lt;T&gt;</code></td><td>共有所有権</td><td><strong>同じ実体</strong>を複数箇所が見る。ただし不変</td></tr></tbody></table></div>
+<p><code>.clone()</code> を <code>Arc</code> に置き換えると「コピーが減る」だけでなく「独立していた値が共有になる」。独立していてほしい値を <code>Arc</code> にすると設計バグになる。</p>
+<h3>Arc が安いとも限らない</h3>
+<p><code>std::sync::Arc</code> のドキュメントは、アトミック操作は通常のメモリアクセスより高価であり、スレッド間で共有しないなら <code>Rc&lt;T&gt;</code> を検討せよと明記している。</p>
+<p>さらに高競合下では false sharing が効く。複数スレッドが <code>Arc</code> の参照カウントを increment すると、論理的に無関係でも同じキャッシュラインを奪い合い、MESI が cache line 単位で所有権を扱うため互いの L1/L2 を無効化し合う。低競合・シングルスレッドでは、スタックへのディープコピーのほうが <code>Arc</code> 共有より速いことすらある。</p>
+<p>参考値として、サードパーティクレートのベンチマークでは <code>Arc::clone()</code> はシングルスレッドで約 3.88ns、マルチスレッドでは競合が大きいと報告されている（環境依存なので目安）。</p>
+<p>小さい構造体を数回 clone する程度なら、素直に clone したほうが速く読みやすい。<code>Arc</code> が効くのは大きい不変データを read-heavy に共有するときである。</p>
+<h2>解決</h2>
+<h3>判断順</h3>
+<ol>
+<li>読むだけの関数引数 → <code>&amp;T</code>
+（<code>&amp;String</code> / <code>&amp;Vec&lt;T&gt;</code> / <code>&amp;PathBuf</code> ではなく <code>&amp;str</code> / <code>&amp;[T]</code> / <code>&amp;Path</code>）</li>
+<li>所有権が要る → 所有型を受け取り、コピーの要否は呼び出し側に決めさせる</li>
+<li>スレッド / async タスクをまたぐ、寿命が静的に決まらない共有 → <code>Arc</code></li>
+<li>シングルスレッドの共有 → <code>Rc</code></li>
+</ol>
+<p>2 は Rust API Guidelines の C-CALLER-CONTROL そのもの。所有権が必要なら所有権を受け取れ、借用してから内部で <code>clone()</code> するな。所有権が不要なら借用を受け取れ。「借りてから clone」はアロケーションコストを呼び出し側から隠すので最も避けたい。</p>
+<pre tabindex="0"><code class="language-rust">// 悪い: アロケーションがシグネチャから見えない
+fn set_name(&amp;mut self, name: &amp;str) {
+    self.name = name.to_string();
+}
+
+// 良い: 呼び出し側が String を持っていれば move で済む（コスト 0）
+fn set_name(&amp;mut self, name: String) {
+    self.name = name;
+}
+</code></pre>
+<h3>関数引数に <code>Arc&lt;T&gt;</code> を取らない</h3>
+<p><code>Arc&lt;T&gt;: Deref&lt;Target = T&gt;</code> なので、所有権を保持しない関数は <code>&amp;T</code> を受け取れば呼び出し側が <code>&amp;arc</code> を渡せる。<code>Arc</code> かどうかを API から隠せて再利用性が上がる。</p>
+<pre tabindex="0"><code class="language-rust">// 悪い: 呼び出し側が Arc を持っていることを強制する
+fn render(config: &amp;Arc&lt;Config&gt;) { /* ... */ }
+
+// 良い: Arc でも Box でも生の値でも渡せる
+fn render(config: &amp;Config) { /* ... */ }
+</code></pre>
+<h3>不変な共有データには <code>Arc&lt;str&gt;</code> / <code>Arc&lt;[T]&gt;</code></h3>
+<p>同じ不変文字列を多数の箇所が持ち回るなら、<code>String</code> の clone より <code>Arc&lt;str&gt;</code> が安い。<code>String</code> の capacity フィールド分のメタデータも減る。</p>
+<h3>変更が稀なら Arc::make_mut（CoW）</h3>
+<p>他に参照があるときだけ内部データを clone する clone-on-write。内部可変性なしに変更できる。</p>
+<pre tabindex="0"><code class="language-rust">let mut data = Arc::new(vec![1, 2, 3]);
+Arc::make_mut(&amp;mut data).push(4); // 共有されているときだけコピー
+</code></pre>
+<h3>Arc は外側に押し出す</h3>
+<p>rust-analyzer の作者 matklad の指摘。全フィールドが <code>Arc</code> の struct は code smell で、arc は外側に押し出し「struct of Arcs」ではなく「Arc of struct」にすべき。<code>Arc</code> や <code>Mutex</code> 自体が悪いのではなく、トップレベルにある少数の <code>Arc</code>/<code>Mutex</code> こそがアーキテクチャの要になる。至る所にばら撒くと、その中心的な状態管理が見えなくなる。</p>
+<h2>まとめ</h2>
+<p>置き換えの問題ではなく、先に「共有か独立か」を決める。共有なら <code>Arc</code>（シングルスレッドなら <code>Rc</code>）、独立なら <code>Clone</code>、寿命が呼び出し側に閉じるなら参照。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/sync/struct.Arc.html">std::sync::Arc - Rust</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/flexibility.html">Flexibility - Rust API Guidelines（C-CALLER-CONTROL）</a></li>
+<li><a href="https://lobste.rs/s/u6xokl/how_avoid_lifetime_annotations_rust">matklad のコメント（Lobsters: How to avoid lifetime annotations in Rust）</a></li>
+<li><a href="https://rust-lang.github.io/rust-by-example/std/arc.html">Arc - Rust By Example</a></li>
+</ul>
+</main>
+</body>
+</html>

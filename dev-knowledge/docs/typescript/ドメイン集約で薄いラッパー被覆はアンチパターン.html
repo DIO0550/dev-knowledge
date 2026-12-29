@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ドメイン集約で既存 API を薄く再ラップするだけはアンチパターン</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>ドメイン集約で既存 API を薄く再ラップするだけはアンチパターン</h1>
+  <figure>
+    <figcaption><code>Task</code> に関数を追加すると、変更する場所は本当に減るか？</figcaption>
+    <div class="map compare">
+      <div><b>リンク切れの判定</b><span>既に <code>BrokenLink.exists</code> が担当。別名で呼び直しても判定箇所は 1 か所のまま</span></div>
+      <div><b>表示名を決める処理</b><span>12 か所で個別に計算していた値を <code>Task.displayTitle</code> にまとめる</span></div>
+    </div>
+    <p>例えばタイトルが空なら「無題」と出す規則を変えるとき、表示名を集めておけば修正は 1 か所で済む。リンクの例でも、完了済みのタスクだけ扱いを変える要件が生まれれば、そこで初めてタスク固有の判断が加わる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>既に別ドメインが責務を持っている API を、別の companion（集約ドメイン）に <strong>薄くラップし直すだけの再ラッパー</strong>は価値がない。単に呼び先を一段増やすだけで、抽象も不変条件も追加しない。</li>
+<li>「集約」には <strong>価値のある集約</strong>（散らばった実装・判断を 1 か所に寄せる）と <strong>素通しラッパー</strong>（既存 API を名前だけ替えて呼び直す）が混在しやすい。この 2 つを仕分ける。</li>
+<li>判断基準：そのラッパーが <strong>新しい責務・不変条件・重複の解消</strong>を持つなら残す。持たないなら既存ドメインを直接使うほうが良い。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p><code>src/domains/task/</code> のような集約ドメインを新設した際、既存の <code>broken-link</code> / <code>parse-error</code> ドメインの API を、<code>Task</code> companion に薄くラップして集約した。</p>
+<pre tabindex="0"><code class="language-ts">// 新設した集約ドメイン（Task companion）
+export const Task = {
+  // 既存ドメインの API をそのまま呼び直しているだけ
+  hasBrokenLinks: (task: Task) =&gt; BrokenLink.exists(task.links),
+  hasParseIssues: (task: Task) =&gt; ParseError.exists(task.content),
+  // ...
+};
+</code></pre>
+<p><code>Task.hasBrokenLinks</code> / <code>Task.hasParseIssues</code> は、<code>broken-link</code> / <code>parse-error</code> ドメインが既に持っている判定を <strong>名前を替えて呼び直しているだけ</strong>だった。</p>
+<h2>原因</h2>
+<ul>
+<li>既存ドメイン（<code>broken-link</code> / <code>parse-error</code>）が <strong>既にその責務を持っている</strong>。それを別 companion（<code>Task</code>）に再ラップしても、抽象の階層が増えるだけで新しい価値は生まれない。</li>
+<li>一方で、同じ「集約」の中には <strong>価値のある変更</strong>も混ざっていた。例：<code>displayTitle</code> の算出ロジックが 12 箇所の呼び出し元に散っていたのを <code>Task</code> companion に集約する、というものは重複解消として意味がある。</li>
+<li>つまり「ドメインを集約する」という作業の中に、<strong>価値のある集約</strong>と <strong>素通しラッパー</strong>が同居しており、これを仕分けないまま一律に集約してしまっていた。</li>
+</ul>
+<h2>解決</h2>
+<ul>
+<li><strong>価値のある集約は維持</strong>する（例：<code>displayTitle</code> の 12 箇所の呼び出し元を集約）。散っていた実装・判断を 1 か所に寄せるものは、重複を減らし変更点を局所化するので残す。</li>
+<li><strong>素通しラッパーは撤去</strong>し、既存ドメイン（<code>broken-link</code> / <code>parse-error</code>）を <strong>直接利用</strong>する形に戻した。</li>
+</ul>
+<pre tabindex="0"><code class="language-ts">// Before: Task 経由で素通し
+if (Task.hasBrokenLinks(task)) { ... }
+
+// After: 責務を持つドメインを直接使う
+if (BrokenLink.exists(task.links)) { ... }
+</code></pre>
+<h2>教訓・判断基準</h2>
+<p>集約 companion に API を足すかどうかは、次で仕分ける。</p>
+<ul>
+<li><strong>残す（価値のある集約）</strong>：散らばったロジックを 1 か所に寄せる／重複を消す／新しい不変条件・判断を持たせる。</li>
+<li><strong>足さない（alias 的ラッパー）</strong>：既に別ドメインが責務を持つ API を、名前を替えて呼び直すだけ。抽象も不変条件も追加しない素通し。</li>
+</ul>
+<blockquote>
+<p>既に別ドメインが責務を持っている API を、別の companion に再ラップしても価値がない。集約の名の下に「素通しラッパー」を増やすと、階層だけが深くなり、どこに本当の責務があるのか分かりにくくなる。</p>
+</blockquote>
+</main>
+</body>
+</html>

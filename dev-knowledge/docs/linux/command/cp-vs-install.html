@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux の cp と install の使い分け（パーミッション・所有者の扱い）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>linux / command</header>
+  <h1>Linux の cp と install の使い分け（パーミッション・所有者の扱い）</h1>
+  <figure>
+    <figcaption>権限 0644 のスクリプトを新しい場所で実行できるか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>入力</b><span>所有者も読み書きのみ。umask は 022</span></div>
+      <div><b>cp で新規作成</b><span>0644 のままで実行ビットがない</span></div>
+      <div><b>install -m 0755</b><span>実行ビットを指定して配置する</span></div>
+    </div>
+    <p>通常のファイルで既定 ACL がない場合を考える。umask は元にない実行権限を足さないので、コピー後に直接起動するには別途設定が要る。反対に設定ファイルを置くときは、実行権限の要否も含めてモードを選ぶ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>素の <code>cp</code></strong> は「コピー元のモードに <strong>umask を適用</strong> して新規作成」する。さらに <strong>所有者・グループ・タイムスタンプは保持されず</strong>、実行ユーザー・現在グループ・現在時刻になる。＝「権限そのまま」ではない。</li>
+<li><strong><code>cp -p</code>（= <code>--preserve=mode,ownership,timestamps</code>）</strong> で初めて「モード・所有者・グループ・時刻をそのまま保持」になる。<code>cp -a</code> はさらに ACL/SELinux/拡張属性まで含めて保持。</li>
+<li><strong><code>install</code></strong> は <strong>コピー元の権限を無視</strong>し、<code>-m</code> 未指定なら常に <strong><code>rwxr-xr-x</code>（≒0755）</strong> を、<code>-m</code> 指定ならその値を「決め打ちで」設定する。<code>-o</code>/<code>-g</code> で所有者・グループも一発指定でき、<code>cp + chmod + chown + mkdir</code> を 1 コマンドに統合できる。</li>
+<li>だから Makefile の <code>install:</code> ターゲットで多用される。実行ファイルをそのまま実行可能な 0755 で、設定ファイルを <code>-m 0644</code> で配置、といった用途。</li>
+<li>よくある理解「<code>cp</code> は権限そのまま／<code>install</code> は変更できる」は<strong>おおむね近いが不正確</strong>。正確には「素の <code>cp</code> は環境（umask・実行ユーザー）依存／<code>install</code> は結果のモードを自分で決め打ち」。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「ファイルをコピーするとき <code>cp</code> と <code>install</code> のどちらを使うべきか」。特にパーミッション・所有者・グループ・タイムスタンプがコピー後にどうなるかを GNU coreutils の公式マニュアルベースで整理する。環境は GNU coreutils（man7.org の install(1) は coreutils 9.11 / 2026-04 版を参照）。</p>
+<h2>結論（早見表）</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>モード</th><th>所有者</th><th>グループ</th><th>タイムスタンプ</th></tr></thead><tbody><tr><td><code>cp</code>（素）</td><td>元モード − setuid/setgid/sticky に <strong>umask 適用</strong></td><td>実行ユーザー</td><td>プロセスの現在グループ</td><td>現在時刻</td></tr><tr><td><code>cp -p</code></td><td>元のまま保持</td><td>元のまま保持（所有者変更は root のみ）</td><td>元のまま保持</td><td>元のまま保持</td></tr><tr><td><code>install</code>（<code>-m</code> なし）</td><td><strong>強制 0755</strong>（<code>u=rwx,go=rx,a-s</code>、umask 無関係）</td><td>実行ユーザー（<code>-o</code> で指定可・root のみ）</td><td>現在グループ（<code>-g</code> で指定可）</td><td>現在時刻（<code>-p</code> で保持）</td></tr><tr><td><code>install -m MODE</code></td><td>指定した MODE を決め打ち</td><td>同上</td><td>同上</td><td>同上</td></tr></tbody></table></div>
+<h2>原因（なぜ「cp は権限そのまま」が不正確か）</h2>
+<p>GNU coreutils マニュアルの <code>cp</code> のデフォルト挙動の記述（要約）：</p>
+<blockquote>
+<p>新規ファイルは「コピー元のモードから setuid/setgid/sticky を除いた値」を作成モードとして要求し、OS がそこに <strong>umask（または既定 ACL）を適用</strong>する。結果として元より制限の強いモードになりうる。</p>
+</blockquote>
+<p>つまり素の <code>cp</code> は「元のモードをそのまま」ではなく「元のモードに umask を被せた値」になる。加えて所有者・グループ・タイムスタンプは引き継がれない。これらまで含めて本当に「そのまま」にしたいなら <code>-p</code> が必要。</p>
+<p>一方 <code>install</code> は OS の作成モード＋umask に任せず、<strong>自分で chmod 相当のモード設定を行う</strong>ため、コピー元の権限も umask も結果に影響しない（常に決め打ち）。</p>
+<h2>解決（具体例）</h2>
+<h3>cp: デフォルトと -p の違い</h3>
+<pre tabindex="0"><code class="language-bash">$ umask                       # 0022
+$ ls -l src.sh
+-rwxr-xr-x 1 alice alice 10 Jun 22 10:00 src.sh    # 元は 755・実行ビットあり
+
+# デフォルト cp: 所有者は実行ユーザー、時刻は現在に変わる
+$ cp src.sh dst.sh
+$ ls -l dst.sh
+-rwxr-xr-x 1 bob bob 10 Jun 22 12:34 dst.sh
+
+# -p で保持（所有者まで保持できるのは root 実行時のみ）
+$ cp -p src.sh dst2.sh
+$ ls -l dst2.sh
+-rwxr-xr-x 1 alice alice 10 Jun 22 10:00 dst2.sh
+</code></pre>
+<p>umask の影響が見えるのは、元のモードに「他者書き込み」など umask で落ちるビットが含まれるケース。例えば元が 666 でも <code>umask 022</code> 環境では <code>cp</code> 後は 644 になる。</p>
+<h3>install: コピー元の権限を無視する</h3>
+<pre tabindex="0"><code class="language-bash">$ ls -l src.sh
+-rw------- 1 alice alice 10 Jun 22 10:00 src.sh    # 元は 600
+
+# -m 指定なし → 元の 600 を無視して 0755 になる
+$ install src.sh /opt/bin/app
+$ ls -l /opt/bin/app
+-rwxr-xr-x 1 bob bob 10 Jun 22 12:34 app           # 0755・所有者は実行ユーザー・時刻は現在
+
+# モード・所有者・グループを一発指定（-o は root のみ）
+$ sudo install -D -m 0644 -o root -g staff config.conf /etc/myapp/config.conf
+$ ls -l /etc/myapp/config.conf
+-rw-r--r-- 1 root staff 20 Jun 22 12:35 config.conf
+</code></pre>
+<h3>install の主要オプション</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>オプション</th><th>内容</th></tr></thead><tbody><tr><td><code>-m, --mode</code></td><td>chmod と同じ書式でモード指定。省略時は <code>rwxr-xr-x</code></td></tr><tr><td><code>-o, --owner</code></td><td>所有者を設定（root のみ）</td></tr><tr><td><code>-g, --group</code></td><td>グループを設定。省略時はプロセスの現在グループ</td></tr><tr><td><code>-d, --directory</code></td><td>引数をすべてディレクトリ名として <code>mkdir -p</code> 相当で作成</td></tr><tr><td><code>-D</code></td><td>DEST の手前までの中間ディレクトリを作ってから SOURCE をコピー</td></tr><tr><td><code>-s, --strip</code></td><td>シンボルテーブルを除去（実行ファイルを軽量化）</td></tr><tr><td><code>-b, --backup</code></td><td>既存の宛先があればバックアップを作成</td></tr><tr><td><code>-t, --target-directory</code></td><td>複数 SOURCE を指定ディレクトリへコピー</td></tr><tr><td><code>-p, --preserve-timestamps</code></td><td>SOURCE のアクセス/更新時刻を保持（<strong>デフォルトは保持しない</strong>）</td></tr></tbody></table></div>
+<blockquote>
+<p>注: <code>-m</code> 未指定時のデフォルトは厳密には <code>u=rwx,go=rx,a-s</code>。見た目 0755 だが、<code>a-s</code>（setuid/setgid を無効化）なので数値 <code>0755</code> 指定とは微妙に異なる（ディレクトリの setuid/setgid を保存せず落とす）。</p>
+</blockquote>
+<h3>Makefile でよく使われる理由</h3>
+<p>実行ビット付きの 0755 を確実に、データファイルは <code>-m 0644</code> で、中間ディレクトリ作成（<code>-D</code>）や所有者設定（<code>-o</code>/<code>-g</code>）まで 1 コマンドで完結できるため。</p>
+<pre tabindex="0"><code class="language-makefile">install:
+	install -d $(DESTDIR)/usr/bin
+	install -m 0755 myprog $(DESTDIR)/usr/bin/myprog
+	install -m 0644 myprog.conf $(DESTDIR)/etc/myprog.conf
+</code></pre>
+<p><code>cp</code> だと「コピー → <code>chmod</code> → <code>chown</code> → <code>mkdir -p</code>」を別々に並べる必要があり、umask 依存で実行ビットが落ちる事故も起きうる。<code>install</code> はそれを避けて結果のモードを決め打ちできる。</p>
+<h2>まとめ</h2>
+<ul>
+<li>「コピー元の属性を引き継ぎたい」なら <code>cp -p</code>（素の <code>cp</code> は umask 適用＋所有者/時刻が変わる点に注意）。</li>
+<li>「配置先のパーミッション・所有者を決め打ちしたい／実行ファイルやデータを適切なモードで設置したい」なら <code>install</code>。</li>
+<li>整理すると <strong>「素の cp は環境依存でコピー、install は結果のモードを自分で確定させる」</strong> という対比になる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.gnu.org/software/coreutils/manual/html_node/install-invocation.html">install invocation (GNU Coreutils)</a></li>
+<li><a href="https://www.gnu.org/software/coreutils/manual/html_node/cp-invocation.html">cp invocation (GNU Coreutils)</a></li>
+<li><a href="https://man7.org/linux/man-pages/man1/install.1.html">install(1) — Linux manual page (man7.org, coreutils 9.11)</a></li>
+<li><a href="https://man7.org/linux/man-pages/man1/cp.1.html">cp(1) — Linux manual page (man7.org)</a></li>
+</ul>
+</main>
+</body>
+</html>

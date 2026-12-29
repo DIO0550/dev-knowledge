@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>静的テストで仕様やコードの矛盾を実行前に見つける</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>静的テストで仕様やコードの矛盾を実行前に見つける</h1>
+  <figure>
+    <figcaption>コードを動かす前に、どうやって仕様の矛盾を見つけるか？</figcaption>
+    <div class="map compare">
+      <div><b>要件の「5,000 円以上」</b><span>4,999 円は有料、5,000 円は無料</span></div>
+      <div><b>画面の「5,000 円を超える」</b><span>4,999 円も 5,000 円も有料</span></div>
+    </div>
+    <p>6,000 円の例だけを持ち寄ると全員が「無料」と答えてしまう。境界ちょうどの 1 件を両資料に当てはめれば、実装を待たずに判断が分かれる。合意した期待額を資料と実行用のテストに残す。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>静的テストは対象のソフトウェアを実行せず、要件、設計、コード、テストなどの成果物を調べる。</li>
+<li>人が読むレビューとツールによる静的解析には異なる得意分野がある。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>要件には「5,000 円以上で送料無料」、画面仕様には「5,000 円を超えたら無料」とある。どちらを採用するかはプログラムを実行する前に決められる。</p>
+<h2>仕組み・仕様</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>調べ方</th><th>この例で見る箇所</th><th>発見できること</th></tr></thead><tbody><tr><td>仕様レビュー</td><td>要件、画面文言、受け入れ条件</td><td>5,000 円ちょうどで矛盾</td></tr><tr><td>コードレビュー</td><td>仕様と <code>amount &gt; 5000</code> の対応</td><td>比較演算子のずれ</td></tr><tr><td>静的解析</td><td>数値型、未処理の null、到達不能な経路</td><td>解析規則が扱える欠陥</td></tr><tr><td>動的テスト</td><td>5,000 円を入力した結果</td><td>実際に送料が加算された</td></tr></tbody></table></div>
+<p>レビューでは仕様の作成者、実装者、テスト担当者がそれぞれ 4,999 円と 5,000 円の期待額を先に書く。答えが違えば例の前提を比較し、合意した額を両資料に反映する。</p>
+<h2>使いどころ・注意点</h2>
+<p>型が正しくても <code>&gt;</code> と <code>&gt;=</code> のどちらが業務上正しいかは決まらない。レビューで合意した境界は動的テストにも残す。逆に実行に現れない文書の矛盾や使われていないコードは、実行結果だけから発見しにくい。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/coverage">ブラックボックス・ホワイトボックスとカバレッジ</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/decision">デシジョンテーブルテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

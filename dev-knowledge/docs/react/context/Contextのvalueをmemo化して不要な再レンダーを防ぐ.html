@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context の value を memo 化して不要な再レンダーを防ぐ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / context</header>
+  <h1>Context の value を memo 化して不要な再レンダーを防ぐ</h1>
+  <figure>
+    <figcaption>件数が 3 のままでも、なぜ表示側に更新が伝わるのか？</figcaption>
+    <div class="map compare">
+      <div><b>毎回組み立てる</b><span><code>{ count: 3 }</code> を作り直す。前回と別のオブジェクトになる</span></div>
+      <div><b>前回の値を再利用する</b><span><code>count</code> が 3 の間は、<code>useMemo</code> で同じオブジェクトを渡せる</span></div>
+    </div>
+    <p>親の検索欄に文字を打ったとする。React が比べるのは、箱の中の 3 だけではなく、Provider に渡した箱そのものだ。箱を再利用すれば Context 経由の余計な更新を抑えられるが、親の描画や別の props が原因の再描画は起こり得る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Provider の <code>value</code> に<strong>インラインのオブジェクト/配列リテラル</strong>を渡すと、Provider が再レンダーするたびに<strong>毎回新しい参照</strong>になり、その Context を読む全コンシューマが再レンダーされる。</li>
+<li>値が実際には変わっていなくても「参照が変わった」だけで再レンダーが走るのが問題。</li>
+<li>解決は <strong><code>value</code> を <code>useMemo</code> でメモ化</strong>し、依存配列が変わったときだけ新しい参照にすること。</li>
+<li>Kent C. Dodds「How to use React Context effectively」が Provider 実装で <code>useMemo</code> を使う理由がこれ。</li>
+</ul><hr></aside>
+
+
+<h2>1. 何が起きるか（問題のある例）</h2>
+<pre tabindex="0"><code class="language-tsx">function CountProvider({ children }) {
+  const [count, setCount] = useState(0);
+
+  // ❌ 毎レンダーで { count, setCount } の新しいオブジェクトが生成される
+  return (
+    &lt;CountContext.Provider value={{ count, setCount }}&gt;
+      {children}
+    &lt;/CountContext.Provider&gt;
+  );
+}
+</code></pre>
+<p><code>CountProvider</code>（またはその親）が何らかの理由で再レンダーされるたびに、<code>value</code> のオブジェクトリテラルは<strong>新しい参照</strong>になる。React は Context の値の変化を <code>Object.is</code> による参照比較で判定するため、中身が同じでも参照が違えば「変わった」と見なし、<code>useContext(CountContext)</code> している<strong>すべてのコンシューマが再レンダー</strong>される。</p>
+<p><code>count</code> が変わっていない再レンダー（兄弟 state の更新、親の再レンダー等）でもコンシューマが巻き込まれる点が無駄。</p>
+<hr>
+<h2>2. 解決（改善例）</h2>
+<pre tabindex="0"><code class="language-tsx">function CountProvider({ children }) {
+  const [count, setCount] = useState(0);
+
+  // ✅ count が変わったときだけ新しい value になる
+  const value = useMemo(() =&gt; ({ count, setCount }), [count]);
+
+  return (
+    &lt;CountContext.Provider value={value}&gt;{children}&lt;/CountContext.Provider&gt;
+  );
+}
+</code></pre>
+<ul>
+<li><code>setCount</code>（useState の setter）は React が同一参照を保証するので依存に入れても入れなくても安定。<code>count</code> が変われば当然 value も変わるべきなので依存に入れる。</li>
+<li>これで「value の中身が実際に変わったときだけ」コンシューマが再レンダーされる。</li>
+</ul>
+<hr>
+<h2>3. 補足: primitive を直接渡すなら memo は不要</h2>
+<p><code>value</code> がオブジェクトや配列でなく<strong>プリミティブ単体</strong>（数値・文字列・boolean）なら、参照同一性の問題は起きないので <code>useMemo</code> は不要。</p>
+<pre tabindex="0"><code class="language-tsx">// theme が "light" 等の文字列なら memo 不要
+&lt;ThemeContext.Provider value={theme}&gt;{children}&lt;/ThemeContext.Provider&gt;
+</code></pre>
+<p>memo が要るのは「<strong>毎レンダー新しい参照が作られるオブジェクト/配列/関数</strong>を value に載せるとき」。</p>
+<hr>
+<h2>4. それでも全コンシューマが再レンダーされる点に注意</h2>
+<p><code>useMemo</code> は「<strong>値が変わっていないのに</strong>再レンダーされる」無駄を防ぐだけ。値が実際に変わったときは、その Context を読む<strong>全コンシューマ</strong>が再レンダーされる仕様自体は変わらない（React の Context は selector を持たない）。</p>
+<ul>
+<li>頻繁に変わる値と滅多に変わらない値が混在する場合は、<strong>Context を分割</strong>する（例: <a href="https://dio0550.github.io/dev-knowledge/docs/react/context/state%E3%81%A8dispatch%E3%82%92Context%E3%81%A7%E5%88%86%E5%89%B2%E3%81%99%E3%82%8B">state と dispatch を Context で分割する</a>）。</li>
+<li>巨大 state で部分購読したいなら、Context 単体では限界があり、<code>useSyncExternalStore</code> ベースの自前ストアや状態管理ライブラリの検討対象になる（依存を増やしたくない場合は、まず Context 分割や <code>useSyncExternalStore</code> で対処する）。</li>
+</ul>
+<hr>
+<h2>まとめ</h2>
+<ol>
+<li>Provider の <code>value</code> にオブジェクト/配列リテラルを直書きすると毎レンダー参照が変わり、全コンシューマが無駄に再レンダーされる。</li>
+<li><code>value = useMemo(() =&gt; ({...}), [deps])</code> で参照を安定させる。</li>
+<li>プリミティブ単体なら memo 不要。</li>
+<li>memo しても「値が実際に変わった時に全コンシューマが再レンダー」は残る → 必要なら Context 分割で対処。</li>
+</ol>
+<blockquote>
+<p>参考: Kent C. Dodds "How to use React Context effectively"</p>
+</blockquote>
+</main>
+</body>
+</html>

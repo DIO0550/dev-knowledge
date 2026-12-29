@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カスタムフックの戻り値を Object | null にする設計はReactコミュニティで確立されたパターンではない</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>カスタムフックの戻り値を Object | null にする設計はReactコミュニティで確立されたパターンではない</h1>
+  <figure>
+    <figcaption>プロフィールがまだないとき、画面には何を出せばよいか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>利用者 42 のプロフィール</b><span>名前を表示できない理由を区別する</span></div>
+      <div><b>取得中</b><span>待っていることを示す</span></div>
+      <div><b>取得完了・未登録</b><span>プロフィールの作成ボタンを出す</span></div>
+      <div><b>通信失敗</b><span>再試行ボタンを出す</span></div>
+    </div>
+    <p>3 通りすべてでフックが <code>null</code> だけを返すと、呼び出し側はどの表示を選ぶか判断できない。状態を区別する値と、そのときだけ使えるデータを組にすると、失敗時にはエラー、成功時にはプロフィールを安全に読める。何も描かないかどうかの決定は画面に残せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「特定のstateがundefinedの時にnullを返し、それ以外はオブジェクトを返す」というカスタムフックの戻り値設計は、Reactコミュニティで名前付きで確立されたパターンとしては見つからない。</li>
+<li>似た形のパターンは存在するが、いずれも対象が異なる(コンポーネントの話、throwの話、内部フィールドだけnullの話)。「カスタムフックの戻り値全体を <code>Object | null</code> にする」とは別物。</li>
+<li>主流は「常にオブジェクトを返し、内部のドメインフィールドだけ nullable」もしくは discriminated union。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>以下のような形のカスタムフックが「Reactコミュニティで採用されている確立されたパターン」なのかを整理する。</p>
+<pre tabindex="0"><code class="language-ts">const useUserProfile = (userId: string) =&gt; {
+  const [user, setUser] = useState&lt;User | undefined&gt;(undefined)
+  // ...
+  if (user == null) { return null }
+  return { /* null 以外のオブジェクト */ }
+}
+</code></pre>
+<p>呼び出し側は <code>const result = useUserProfile(userId); if (!result) return null;</code> のようなガードを書くことになる。</p>
+<h2>調査結果と各パターンとの差</h2>
+<h3>1. コンポーネントの Guard Clause Rendering / Early Return</h3>
+<p>Reactで確立されたパターンとして広く紹介されている。ただし<strong>これはコンポーネントの話で、カスタムフックの話ではない</strong>。</p>
+<p>コンポーネントで <code>return null</code> が成立するのは、戻り値が <code>ReactNode</code> で、<code>null</code> が「何も描画しない」というReact固有の意味を持つから。カスタムフックは普通の関数で、戻り値の <code>null</code> に特別な意味はない。コンポーネントの慣行をそのままフックに持ち込むのは、両者の性質を取り違えた類推になる。</p>
+<h3>2. useContext ラッパーの Strict Context パターン</h3>
+<p>形は最も近いが、<strong><code>throw</code>が定石で<code>return null</code>ではない</strong>。Kent C. Dodds由来、Chakra UI採用、JulianGaramendyのcreateStrictContextなどで紹介されている。</p>
+<pre tabindex="0"><code class="language-ts">function useBook() {
+  const value = useContext(BookContext)
+  if (!value) throw new Error('useBook used without BookContext.Provider')
+  return value  // ← null を return しない
+}
+</code></pre>
+<p><code>throw</code>が選ばれる理由は、<code>return null</code>にすると呼び出し側がガードを書き忘れたときにサイレントに失敗してしまうから。Provider未配置を「叫ばせる」ためのパターンであって、nullで返す設計とは目的が逆。</p>
+<h3>3. useAuth / useUser 系の主流形</h3>
+<p>認証・ユーザー系のフックはコミュニティで最も多く書かれているフックの一つだが、主流形は「<strong>常にオブジェクトを返し、内部の <code>user</code> だけ <code>User | null</code></strong>」。</p>
+<pre tabindex="0"><code class="language-ts">// 主流
+const useAuth = () =&gt; {
+  // ...
+  return { user, login, logout }  // user: User | null
+}
+
+// Object | null を返すパターン（主流ではない）
+const useAuth = () =&gt; {
+  // ...
+  if (!user) return null
+  return { user, login, logout }
+}
+</code></pre>
+<p>主流形なら <code>login</code> / <code>logout</code> などのアクションは <code>user</code> が <code>null</code> でも呼べる。戻り値全体を <code>Object | null</code> にするパターンだと、<code>null</code> の間は何のアクションも呼べなくなる。</p>
+<h3>4. 公式 <code>useFriendStatus</code></h3>
+<p>React公式ドキュメントの例では <code>boolean | null</code> を返している。ただしこれは<strong>戻り値がプリミティブ値1個</strong>のケース。「オブジェクトを丸ごとnullableにする」例ではない。</p>
+<h3>5. データ取得系ライブラリ(SWR / TanStack Query)</h3>
+<p><code>{ data, error, isLoading, status }</code> のように<strong>常に同じシェイプのオブジェクトを返し、内部の <code>data</code> だけ <code>T | undefined</code></strong> にするのがデファクト。フック全体を <code>Object | null</code> にする設計は採用されていない。</p>
+<h2>なぜ広まっていないのか</h2>
+<ol>
+<li><strong>コンポーネントの<code>return null</code>と混同を招く</strong> — フックの戻り値としてのnullには、Reactとしての特別な意味がない。</li>
+<li><strong>Provider未配置の表現はthrowが好まれている</strong> — サイレント失敗を避けるため。</li>
+<li><strong>action(setter / refetch等)を共存できなくなる</strong> — nullの間は何のアクションも呼べないという制約が生まれる。</li>
+<li><strong>状態の表現が貧弱</strong> — <code>ある / ない</code>の2状態しか表現できず、loading / error / empty などを区別したくなった時にbreaking changeになる。</li>
+</ol>
+<h2>推奨される代替案</h2>
+<h3>(A) 常にオブジェクト + 内部フィールドだけ optional (SWR / useAuth方式)</h3>
+<pre tabindex="0"><code class="language-ts">type UseUserProfileResult = {
+  user: User | undefined  // 取得前は undefined
+  refetch: () =&gt; void
+}
+
+const useUserProfile = (userId: string): UseUserProfileResult =&gt; {
+  const [user, setUser] = useState&lt;User | undefined&gt;(undefined)
+
+  const refetch = useCallback(async () =&gt; {
+    const result = await fetchUser(userId)
+    setUser(result)
+  }, [userId])
+
+  useEffect(() =&gt; { void refetch() }, [refetch])
+
+  return { user, refetch }
+}
+</code></pre>
+<p>呼び出し側は常に分割代入でき、<code>user</code> の有無だけで分岐すればよい。<code>user</code> が undefined の間でも <code>refetch</code> は呼べる、というのが元のパターンとの本質的な差。</p>
+<pre tabindex="0"><code class="language-tsx">const { user, refetch } = useUserProfile(userId)
+if (user === undefined) return &lt;Loading /&gt;
+return &lt;Profile user={user} onRefresh={refetch} /&gt;
+</code></pre>
+<h3>(B) discriminated union (状態を型で区別したい時)</h3>
+<p>state(状態)と action(操作)を分離する形が筋がいい。</p>
+<pre tabindex="0"><code class="language-ts">type UserProfileState =
+  | { status: 'pending' }
+  | { status: 'ready'; user: User }
+  | { status: 'error'; error: Error }
+
+const useUserProfile = (userId: string) =&gt; {
+  const [state, setState] = useState&lt;UserProfileState&gt;({ status: 'pending' })
+
+  const refetch = useCallback(async () =&gt; {
+    setState({ status: 'pending' })
+    try {
+      const user = await fetchUser(userId)
+      setState({ status: 'ready', user })
+    } catch (error) {
+      setState({ status: 'error', error: error as Error })
+    }
+  }, [userId])
+
+  useEffect(() =&gt; { void refetch() }, [refetch])
+
+  return { state, refetch } as const
+}
+</code></pre>
+<p>呼び出し側では <code>state.status</code> で switch すれば exhaustive にチェックでき、状態追加(例えば <code>empty</code>)に強い。action は state の分岐から独立しているので、どの状態でも常に呼べる。</p>
+<pre tabindex="0"><code class="language-tsx">const { state, refetch } = useUserProfile(userId)
+switch (state.status) {
+  case 'pending': return &lt;Loading /&gt;
+  case 'error':   return &lt;ErrorView error={state.error} onRetry={refetch} /&gt;
+  case 'ready':   return &lt;Profile user={state.user} onRefresh={refetch} /&gt;
+}
+</code></pre>
+<p>discriminated union に action を一緒に詰め込む書き方(各バリアントに <code>refetch</code> を持たせる)も成立するが、毎バリアントで同じフィールドが繰り返されるので、state と action を分離する形のほうが扱いやすい。</p>
+<h2>まとめ</h2>
+<p>「フックの戻り値全体を <code>Object | null</code> にする」はReactコミュニティで名前付きで確立されたパターンではない。似た形はコンポーネントや<code>useContext</code>ラッパーに存在するが、対象も意図も別物。普通は「常にオブジェクト + 内部nullable」か discriminated union を採る。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://legacy.reactjs.org/docs/hooks-custom.html">React公式ドキュメント(legacy) <code>useFriendStatus</code>の例</a></li>
+<li><a href="https://kentcdodds.com/blog/stop-using-isloading-booleans">Kent C. Dodds "Stop using isLoading booleans"</a></li>
+<li><a href="https://juliangaramendy.dev/blog/strict-react-context">JulianGaramendy "Why I never use React.useContext"(createStrictContext)</a></li>
+<li><a href="https://blog.codeminer42.com/you-are-using-react-context-wrong/">Codeminer42 "You are using React Context WRONG"</a></li>
+<li><a href="https://github.com/TanStack/query/discussions/1331">TkDodo on TanStack Query</a></li>
+<li><a href="https://stevekinney.com/courses/react-typescript/typescript-discriminated-unions">Steve Kinney "Discriminated Unions" in React with TypeScript</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同一 API リクエストの重複排除（in-flight dedup）は useRef ではなくモジュールスコープの Map で管理する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>同一 API リクエストの重複排除（in-flight dedup）は useRef ではなくモジュールスコープの Map で管理する</h1>
+  <figure>
+    <figcaption>ヘッダーと本文が同じユーザーを読むとき、通信を 1 本にできるか？</figcaption>
+    <div class="map timeline">
+      <div><b>ヘッダーが 42 を要求</b><span>共有の Map に 42 がないため通信し、Promise を登録</span></div>
+      <div><b>本文も 42 を要求</b><span>同じキーの進行中の Promise を受け取る</span></div>
+      <div><b>応答が到着</b><span>両方が結果を受け取り、進行中の記録を消す</span></div>
+    </div>
+    <p>各部品が別の ref を使うと、本文からはヘッダーが始めた通信が見えない。共有するのはここでは応答待ちの期間だけなので、完了後にもう一度 42 を要求した場合は新しい通信になる。失敗時にも記録を取り除かないと、再試行が同じ失敗を受け取り続ける。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「複数コンポーネントから同じ API を同時に叩いたら 1 本にまとめたい」という重複排除（dedup）要件で、コンポーネントの <code>useRef</code> に進行中 Promise（in-flight Promise）を持つのは設計上誤り。</li>
+<li>重複排除の所有者はアプリ全体なので、モジュールスコープの <code>Map</code> で持つのが正攻法。SWR / TanStack Query の内部実装も同じ設計。</li>
+<li>自前で書くより、実プロダクトでは TanStack Query や SWR を使う。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>複数のコンポーネントが同じ API を叩く構成で、ネットワークリクエストを 1 本にまとめたい。AI や既存コードがコンポーネントの <code>useRef</code> で進行中 Promise を保持する実装を提案してくる:</p>
+<pre tabindex="0"><code class="language-ts">function useUserProfile(userId: string) {
+  const [profile, setProfile] = useState&lt;UserProfile | null&gt;(null);
+  const inflightRef = useRef&lt;Promise&lt;UserProfile&gt; | null&gt;(null);
+
+  useEffect(() =&gt; {
+    if (inflightRef.current) {
+      inflightRef.current.then(setProfile);
+      return;
+    }
+    inflightRef.current = fetch(`/api/users/${userId}`)
+      .then((r) =&gt; r.json())
+      .finally(() =&gt; { inflightRef.current = null; });
+    inflightRef.current.then(setProfile);
+  }, [userId]);
+
+  return profile;
+}
+</code></pre>
+<p>これだと別コンポーネントが同じ <code>userId</code> で <code>useUserProfile</code> を呼んでも、それぞれのコンポーネントに <code>ref</code> があるため別リクエストが走る。重複排除が効かない。</p>
+<h2>原因</h2>
+<p>重複排除の所有者を取り違えている。「<strong>アプリ全体で同一キーに対する進行中 Promise は 1 本</strong>」が実現したい状態だから、所有者はモジュール / アプリレベルであるべき。コンポーネントの <code>ref</code> はコンポーネントインスタンスごとに別物なので、コンポーネントを跨いだ共有が原理的にできない。</p>
+<p>「React で再レンダーを起こさない可変値 = <code>useRef</code>」という連想が強すぎて、React の hook に閉じ込めること自体が間違いだと気付きにくい。素の JavaScript のモジュールトップレベルに置けばいいだけ。</p>
+<h2>解決</h2>
+<p>モジュールスコープの <code>Map</code> で進行中 Promise を管理する。SWR の公式実装でも応答キャッシュと進行中 Promise キャッシュの両方をモジュールスコープに持っており、TanStack Query も <code>QueryClient</code> というアプリレベルのシングルトンが <code>QueryCache</code> を持つ設計。これが主要ライブラリ共通の正攻法。</p>
+<pre tabindex="0"><code class="language-ts">// userProfileClient.ts ← 純粋な JavaScript モジュール、React と無関係
+const inflight = new Map&lt;string, Promise&lt;UserProfile&gt;&gt;();
+
+export function fetchUserProfile(userId: string): Promise&lt;UserProfile&gt; {
+  const existing = inflight.get(userId);
+  if (existing) return existing;
+
+  const promise = fetch(`/api/users/${userId}`)
+    .then((res) =&gt; {
+      if (!res.ok) throw new Error(`Failed to fetch user ${userId}`);
+      return res.json() as Promise&lt;UserProfile&gt;;
+    })
+    .finally(() =&gt; {
+      inflight.delete(userId);
+    });
+
+  inflight.set(userId, promise);
+  return promise;
+}
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// useUserProfile.ts ← 重複排除のことを知らない素直な hook
+export function useUserProfile(userId: string) {
+  const [profile, setProfile] = useState&lt;UserProfile | null&gt;(null);
+
+  useEffect(() =&gt; {
+    let ignore = false;
+    fetchUserProfile(userId).then((data) =&gt; {
+      if (!ignore) setProfile(data);
+    });
+    return () =&gt; { ignore = true; };
+  }, [userId]);
+
+  return profile;
+}
+</code></pre>
+<p>利点:</p>
+<ul>
+<li><code>fetchUserProfile</code> は純粋な JS 関数。React テストランナーに頼らず単体テストできる</li>
+<li>重複排除の責務が hook から分離されているので hook が薄い</li>
+<li>複数コンポーネントが同じ <code>userId</code> で呼んでもネットワークリクエストは 1 本</li>
+<li>完了後 <code>inflight.delete</code> で次のリクエストは正常に走る</li>
+</ul>
+<p>応答キャッシュ（新鮮なデータの再利用）や stale 管理まで足すと TanStack Query の再発明になるので、実プロダクトではライブラリを使う。</p>
+<h2>まとめ</h2>
+<p>「同じリクエストの共有」はアプリレベルの状態。所有者をモジュールに置けば、<code>useRef</code> を使う理由はそもそも消える。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://swr.vercel.app/">SWR — Vercel</a></li>
+<li><a href="https://www.npmjs.com/package/swrv">swrv (in-flight promise cacheの明文化)</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/overview">TanStack Query — Overview</a></li>
+<li><a href="https://juliangaramendy.dev/blog/how-swr-works">How SWR works behind the scenes — Julian Garamendy</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ライフタイム注釈 'a は寿命を決めていない — 制約の宣言と NLL</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / ownership</header>
+  <h1>ライフタイム注釈 'a は寿命を決めていない — 制約の宣言と NLL</h1>
+  <figure>
+    <figcaption><code>'a</code> を書けば関数から返した参照をずっと使える？</figcaption>
+    <div class="map timeline">
+      <div><b>内側で所有</b><span><code>String::from("abc")</code> を作る</span></div>
+      <div><b>先頭を借りる</b><span><code>first(&amp;s)</code> で「a」を指す</span></div>
+      <div><b>内側の終了</b><span>所有者 <code>s</code> が破棄される</span></div>
+    </div>
+    <p><code>first</code> の引数と戻り値に同じ <code>'a</code> が付いていれば、戻り値を使う間は入力の文字列も有効である必要がある。外側で表示しようとするとこの条件を満たせない。所有者を外で作るか、内側で表示を終えれば条件が成立する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>'a</code> は寿命を決めたり延ばしたりしない。複数の参照のライフタイム同士の<strong>関係を記述</strong>するだけ。</li>
+<li><code>'a</code> はジェネリックパラメータ。<code>T</code> と同じで、呼び出しごとにコンパイラが具体的な領域を当てはめる。</li>
+<li>因果の向きは「<code>'a</code> が寿命を決める」ではなく「<strong>実データの寿命が <code>'a</code> の上限を決める</strong>」。</li>
+<li>NLL により、借用はスコープの <code>}</code> ではなく<strong>最終使用地点</strong>で終わる。<code>'a</code> はブロックではなく領域。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p><code>&amp;'a str</code> の <code>'a</code> が何を表しているのか。「寿命に名前を付けている」という直感がどこまで正しく、どこからずれるかを整理する。</p>
+<h2>原因</h2>
+<p><code>'a</code> を「この参照はここまで生きる、という指定」と読むと、実際の借用チェッカの動きとずれる。</p>
+<p>The Book の表現はこうである。ライフタイム注釈は参照がどれだけ生きるかを変えるわけではなく、複数の参照のライフタイム同士の関係を、ライフタイム自体には影響を与えずに記述するものである。さらに、シグネチャにライフタイムパラメータを書くとき、渡された値や返される値のライフタイムを変えているのではなく、<strong>その制約を満たさない値は借用チェッカが拒否すべきだと指定している</strong>。</p>
+<p>つまり <code>'a</code> は「ここまで生きろ」という指示ではなく、「この参照とこの参照はこういう関係になっていなければコンパイルを通さない」という<strong>関係の宣言</strong>である。実際の寿命はスコープと制御フローが決めており、<code>'a</code> はそれを検査するための名前でしかない。</p>
+<h2>解決</h2>
+<h3><code>'a</code> はジェネリックパラメータ</h3>
+<p>The Book は、<code>longest</code> 関数は <code>x</code> と <code>y</code> が実際どれだけ生きるかを知る必要はなく、そのシグネチャを満たす何らかのスコープが <code>'a</code> に代入できることだけ分かればよい、と述べている。</p>
+<pre tabindex="0"><code class="language-rust">fn first&lt;'a&gt;(s: &amp;'a str) -&gt; &amp;'a str { &amp;s[..1] }
+
+let long = String::from("hello");
+{
+    let short = String::from("world");
+    let a = first(&amp;long);   // ここの 'a = long に収まる領域
+    let b = first(&amp;short);  // ここの 'a = short に収まる領域（別物）
+}
+</code></pre>
+<p>同じ <code>'a</code> という名前でも中身は呼び出しごとに違う。固定の寿命にラベルを貼っているのではなく、「<code>'a</code> という穴を開けておくのでコンパイラが呼び出しごとに埋める」に近い。</p>
+<h3>因果の向き</h3>
+<p>コンパイラがやっているのは「実データが生きている領域 ⊇ <code>'a</code> を満たす <code>'a</code> が存在するか」の探索で、存在しなければ <code>does not live long enough</code> になる。</p>
+<p>したがって「<code>'a</code> が終わったから参照が死ぬ」ではなく「<strong>参照が有効な範囲までしか <code>'a</code> を取れない</strong>」が正しい順序。結果として使える範囲が <code>'a</code> で頭打ちになるので、体感としては前者のように見える。</p>
+<h3><code>'a</code> はスコープではない（NLL）</h3>
+<p>Rust 2018 以降は NLL（Non-Lexical Lifetimes）により、借用はスコープの <code>}</code> ではなく最後に使われた地点で終わる。</p>
+<pre tabindex="0"><code class="language-rust">let mut v = vec![1, 2, 3];
+let r = &amp;v[0];
+println!("{r}");     // r の最終使用。ここで借用が終わる
+v.push(4);           // OK（NLL 以前はエラー）
+</code></pre>
+<p><code>'a</code> は「ブロック」ではなく、制御フローグラフ上で参照が実際に使われている<strong>領域</strong>である。「<code>'a</code> が終わったら終わり」の「終わり」は <code>}</code> ではなく最終使用地点。</p>
+<p>注意点として、NLL が切るのはコンパイル時のプロパティである借用であり、参照を保持している変数自体はレキシカルスコープの末尾でドロップされる。そのため借用を持つ型が <code>Drop</code> を実装していると、drop 時に借用が使われうるため NLL が効かなくなる。</p>
+<h3>構造体で制約が重くなる理由</h3>
+<p>関数なら呼び出しごとに新しい <code>'a</code> が入るので柔軟だが、構造体のインスタンスは構築時に <code>'a</code> が具体的な領域に固定され、それを背負ったまま動く。フィールドが生き続けるので NLL の「最終使用で終わる」も効きにくく、構造体が生きている間ずっと元データが借用されたままになる。</p>
+<p>なお関数シグネチャにはライフタイム省略規則があるが、構造体フィールドは省略できない。コンパイラは各関数の本体をシグネチャだけを頼りに独立して検査するため、制約が型に書かれている必要があるからである。</p>
+<h2>まとめ</h2>
+<p><code>'a</code> は寿命の指定ではなく関係の宣言であり、実データの寿命が <code>'a</code> の上限を決める。<code>'a</code> の実体はレキシカルスコープではなく、NLL によって最終使用地点までの領域である。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html">Validating References with Lifetimes - The Rust Programming Language</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2094-nll.html">RFC 2094: Non-lexical lifetimes</a></li>
+<li><a href="https://users.rust-lang.org/t/why-do-non-lexical-lifetimes-not-work-in-this-case/27579">Why do non-lexical lifetimes not work in this case? - users.rust-lang.org</a></li>
+</ul>
+</main>
+</body>
+</html>

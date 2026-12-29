@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@discardableResult とは何か</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>swift</header>
+  <h1>@discardableResult とは何か</h1>
+  <figure>
+    <figcaption>戻り値を捨てたら削除操作まで取り消される？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>最初の配列</b><span><code>["A", "B", "C"]</code> から <code>remove(at: 1)</code> を実行</span></div>
+      <div><b>戻り値を受け取る</b><span>取り出した「B」を取り消し用に保持できる</span></div>
+      <div><b>戻り値を使わない</b><span>「B」を保持せず、削除だけを済ませる</span></div>
+    </div>
+    <p>どちらの実行後も配列は <code>["A", "C"]</code> になる。<code>@discardableResult</code> が変えるのは結果を使わない呼び出しへの警告だ。処理に成功したかを戻り値でしか判断できない設計なら、警告を残す方が見落としを防げる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>@discardableResult</code> は、値を返す関数・メソッドに付ける属性。</li>
+<li>戻り値を使わずに呼び出しても「結果を使っていない」というコンパイラ警告を抑制する。</li>
+<li>「戻り値は用意するが、無視するのも正当なユースケース」という設計意図を明示するために使う。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>Swift で戻り値のある関数の結果を無視すると、コンパイラが警告を出す。</li>
+<li>この警告を意図的に抑制したいケース（メソッドチェーン、戻り値が必須でないAPI）で何を使えばよいかを整理する。</li>
+</ul>
+<h2>原因</h2>
+<ul>
+<li>Swift はデフォルトで、戻り値のある関数・メソッドの結果が使われないと警告を出す。</li>
+<li>これは「戻り値を使い忘れているのでは？」というバグ検出のための仕組み。</li>
+<li>しかし設計上、戻り値を無視することが正当なケースもあり、その場合に毎回警告が出るのは邪魔になる。</li>
+</ul>
+<h2>解決</h2>
+<ul>
+<li>関数・メソッドに <code>@discardableResult</code> を付けると、戻り値を無視しても警告が出なくなる。</li>
+<li>戻り値を使う呼び出しは今まで通り可能。</li>
+</ul>
+<pre tabindex="0"><code class="language-swift">@discardableResult
+func doSomething() -&gt; Int {
+    return 42
+}
+
+doSomething()             // 警告なし
+let value = doSomething() // 使ってもOK
+</code></pre>
+<h3>典型的な使いどころ</h3>
+<ul>
+<li><strong>メソッドチェーン（fluent API）</strong>: <code>self</code> を返して <code>.foo().bar()</code> とつなげる設計で、最終的な戻り値を使わないケース。</li>
+<li><strong>戻り値が「あると便利だが必須ではない」ケース</strong>: 標準ライブラリの <code>Array.remove(at:)</code> は削除した要素を返すが、多くの場合その値は不要。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li><code>@discardableResult</code> は「戻り値の無視を正当なユースケースとして許容する」という設計意図をコンパイラと読み手に伝える属性。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li>Swift 公式ドキュメント: Attributes（<code>discardableResult</code>）</li>
+</ul>
+</main>
+</body>
+</html>

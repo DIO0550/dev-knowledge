@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同値分割では同じ扱いになる値をまとめて代表を選ぶ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>同値分割では同じ扱いになる値をまとめて代表を選ぶ</h1>
+  <figure>
+    <figcaption>同じ 3 件を試すなら、どんな違いを残すか？</figcaption>
+    <div class="map compare">
+      <div><b>−2 個</b><span>最低数量に満たないと伝える</span></div>
+      <div><b>4 個</b><span>注文を受理し、履歴にも 4 個と残す</span></div>
+      <div><b>30 個</b><span>上限を超えたと伝える</span></div>
+    </div>
+    <p>−2 と 30 をどちらも「エラー」とだけ確認すると、上限超過なのに「もっと増やしてください」と出す誤りを見逃す。次に取るべき行動が逆になるので、拒否の理由ごとに代表を置く。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>同値分割（equivalence partitioning）は、同じように扱われると期待する入力をグループに分け、各グループから代表値を選ぶ。</li>
+<li>期待するエラーや処理が異なる場合は、同じ「無効」に見えても別に扱う。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>数量を 1〜10 の整数で受け付ける。まず整数として読み取れた後の業務規則に対象を絞る。</p>
+<h2>仕組み・仕様</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>同値パーティション</th><th>代表値</th><th>判定</th></tr></thead><tbody><tr><td>0 以下</td><td>−2</td><td>最低数量エラー</td></tr><tr><td>1〜10</td><td>4</td><td>4 個で受理</td></tr><tr><td>11 以上</td><td>30</td><td>上限超過エラー</td></tr></tbody></table></div>
+<p>整数全体で重なりも抜けもないことを確かめる。この設計なら 3 件で 3 区分を通る。4、5、6 の 3 件を試しても、通った区分は 1 つだ。</p>
+<p>HTTP の受付まで広げるなら、項目欠落、null、小数、文字列がそれぞれどう扱われるかを仕様で確認する。変換前の形式エラーと変換後の範囲エラーを切り分ける。</p>
+<h2>使いどころ・注意点</h2>
+<p>代表値の 4 が通っても 10 だけ拒否されるバグは残る。順序に意味がある場合は境界値分析で補う。</p>
+<p>数量と会員種別を別々に網羅しても、「会員だけ上限 20」の相互作用は保証されない。条件で扱いが変わるなら組み合わせを明示する。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/boundary">境界値分析</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/decision">デシジョンテーブルテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Featureフォルダ構成でコンポーネント専用hookはどこに置くか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>Featureフォルダ構成でコンポーネント専用hookはどこに置くか</h1>
+  <figure>
+    <figcaption>列名の編集フックは、どの時点で共有フォルダへ移すか？</figcaption>
+    <div class="map timeline">
+      <div><b>列名の入力欄だけが使う</b><span>入力欄のファイルの隣に置く</span></div>
+      <div><b>同じボードの見出しも使う</b><span>ボード機能内の <code>hooks/</code> に移す</span></div>
+      <div><b>別機能も同じ操作を使う</b><span>ボード固有の処理を除けるなら <code>src/hooks/</code> を検討</span></div>
+    </div>
+    <p>最初から全体に公開すると、列名の重複チェックに依存した処理まで別機能が使い始めるかもしれない。例えば別機能で共通なのが Enter による確定だけなら、共有するのはその操作に絞る。似た見た目だけで共有範囲を広げない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>コンポーネント専用の hook は feature の <code>hooks/</code> フォルダではなく、<strong>そのコンポーネントのフォルダ内にコロケーション</strong>するのが主流の推奨。</li>
+<li>feature の <code>hooks/</code> フォルダは「feature 内の複数コンポーネントで共有される hook」の置き場として使う。</li>
+<li>置き場所は使用スコープで決める: コンポーネント専用 → コンポーネントフォルダ内 / feature 内共有 → <code>features/&lt;feature&gt;/hooks/</code> / feature 横断 → <code>src/hooks/</code>。共有範囲が広がった時点で昇格させる。</li>
+<li>反対側の視点: FSD はそもそも「hooks」という essence ベースのフォルダ名自体を否定しており、<code>components/</code> + <code>hooks/</code> 型を維持するかどうかが先行する設計判断になる。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>Feature フォルダ形式（feature 配下に <code>components/</code>・<code>hooks/</code> などの技術別フォルダを持つ構成）で、<strong>特定のコンポーネントだけが使う hook</strong> をどこに配置すべきかを扱う。</p>
+<pre tabindex="0"><code class="language-text">features/todo/
+├── components/
+│   └── TodoList/...
+└── hooks/
+    └── ???   ← TodoList 専用の hook もここに入れるべきか？
+</code></pre>
+<h2>選択肢と各ソースの立場</h2>
+<h3>1. コンポーネントフォルダ内にコロケーション（主流の推奨）</h3>
+<p>Josh Comeau（Delightful React File/Directory Structure）がこの問いに最も直接的に答えている:</p>
+<blockquote>
+<p>If a hook is specific to a component, I'll keep it alongside that component.（hook が特定コンポーネント専用なら、そのコンポーネントの隣に置く）</p>
+</blockquote>
+<p>汎用的で複数コンポーネントから使われる hook だけが <code>src/hooks/</code> に集められる。複雑なコンポーネントは専用フォルダを持ち、サブコンポーネント・helper・型定義などの関連ファイルをすべてフォルダ内に隠蔽する。「そのコンポーネントの作業中にだけ見えればよい」という思想。</p>
+<p>profy.dev（Screaming Architecture）も、グローバルな <code>hooks/</code>・<code>contexts/</code> フォルダが肥大化しコンポーネントのコードが複数フォルダに散らばる問題への解決策として、hook と context を可能な限りコンポーネントの隣へ移すコロケーションを結論としている。</p>
+<p>背景にあるのは Kent C. Dodds のコロケーション原則「Place code as close to where it's relevant as possible」と、Dan Abramov に帰される「Things that change together should be located as close as reasonable」。コンポーネントとその専用 hook は典型的な「一緒に変更されるもの」に該当する。</p>
+<h3>2. feature の hooks/ にまとめる（bulletproof-react 型）</h3>
+<p>bulletproof-react は <code>features/&lt;feature&gt;/hooks/</code> を「その feature にスコープされた hook の置き場」と定義するのみで、コンポーネント単位のさらなるコロケーションには踏み込んでいない。この構成のまま専用 hook も <code>hooks/</code> に入れる運用は可能だが、Sandro Roth が弱点を指摘している: feature 内を型別（components / hooks）に分ける構造は大抵うまくいくものの、<strong>コンポーネントと hook が密結合している場合、2 フォルダに分割するかガイドライン違反かの二択</strong>になり、どちらも良い解決策ではない。</p>
+<h3>3. FSD: そもそも hooks フォルダを作らない</h3>
+<p>Feature-Sliced Design はセグメント名について「purpose（なぜ）を表すべきで、essence（何であるか）を表す <code>components</code> / <code>hooks</code> / <code>types</code> は悪いセグメント名」と明言する。FSD では hook は目的に応じて <code>model</code>（状態・ビジネスロジック）や <code>lib</code> に配置され、「hooks フォルダ」という概念自体が存在しない。<code>components/</code> + <code>hooks/</code> 型の feature 構成を前提とする限り FSD の直接の答えはないが、「技術種別で分けること自体が密結合コードを引き裂く」という問題意識は選択肢 1 と共通している。</p>
+<h2>解決</h2>
+<p><code>components/</code> + <code>hooks/</code> 型を維持する場合、<strong>使用スコープの 3 段階</strong>で置き場所を決める:</p>
+<pre tabindex="0"><code class="language-text">src/
+├── hooks/                          # ③ feature横断で共有される汎用hook
+│   └── useDebounce.ts
+└── features/
+    └── todo/
+        ├── components/
+        │   ├── TodoList/
+        │   │   ├── TodoList.tsx
+        │   │   ├── useTodoListScroll.ts   # ① TodoList専用hook（コロケーション）
+        │   │   ├── TodoList.test.tsx
+        │   │   └── index.ts               # TodoList のみ re-export（hookは非公開）
+        │   └── TodoFilter/
+        │       └── ...
+        ├── hooks/
+        │   └── useTodos.ts                # ② feature内の複数コンポーネントが使うhook
+        └── index.ts
+</code></pre>
+<ul>
+<li><strong>① コンポーネント専用</strong>: コンポーネントフォルダ内。<code>index.ts</code> からは export せず、専用であることを構造で保証する。</li>
+<li><strong>② feature 内共有</strong>: <code>features/todo/hooks/</code>。</li>
+<li><strong>③ feature 横断</strong>: <code>src/hooks/</code>。</li>
+</ul>
+<h3>昇格ルール</h3>
+<p>共有範囲が広がった時点で上の階層へ移す。Robin Wieruch: 「project フィーチャーだけが使う hook は <code>features/project/hooks/</code> に置き、customer フィーチャーも使うようになった日にトップレベルの <code>hooks/</code> に移す。トップレベルの技術フォルダは、本当にフィーチャー境界をまたぐものの置き場」。</p>
+<p>freeCodeCamp の記事の具体例が判断タイミングとして分かりやすい: Menu コンポーネント専用だった <code>useClickOutside</code> を Dialog でも使いたくなった時点で「もはやコンポーネント専用ではない」ので Menu のフォルダから取り出して上位へ移す。</p>
+<p>判断基準の目安: <strong>コンポーネントの <code>index.ts</code> が export していないものを外から import したくなったら、それは置き場所を上げるシグナル</strong>（freeCodeCamp の rule of thumb）。</p>
+<h2>まとめ</h2>
+<ul>
+<li>コンポーネント専用 hook はコンポーネントフォルダにコロケーションし、feature の <code>hooks/</code> は feature 内共有専用にする。置き場所 ＝ 使用スコープ、共有範囲が広がったら昇格。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.joshwcomeau.com/react/file-structure/">Josh W. Comeau - Delightful React File/Directory Structure</a></li>
+<li><a href="https://profy.dev/article/react-folder-structure">profy.dev - Popular React Folder Structures and Screaming Architecture</a></li>
+<li><a href="https://www.robinwieruch.de/react-folder-structure/">Robin Wieruch - React Folder Structure Best Practices</a></li>
+<li><a href="https://www.freecodecamp.org/news/best-file-structure-for-react-components/">freeCodeCamp - The Best File Structure for Your React Components</a></li>
+<li><a href="https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md">bulletproof-react - Project Structure</a></li>
+<li><a href="https://sandroroth.com/blog/project-structure/">Sandro Roth - How to structure your React projects</a></li>
+<li><a href="https://feature-sliced.design/docs/get-started/tutorial">Feature-Sliced Design - Tutorial（セグメント名の原則）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring の Transactional の定石チェックリスト</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / transaction</header>
+  <h1>Spring の Transactional の定石チェックリスト</h1>
+  <figure>
+    <figcaption>更新の一部だけが残ったら、どこから確認するか？</figcaption>
+    <div class="map flow">
+      <div><b>入口</b><span>外部からプロキシを通ったか</span></div>
+      <div><b>処理中</b><span>二つの更新が同じ取引に参加したか</span></div>
+      <div><b>出口</b><span>失敗がロールバック対象として伝わったか</span></div>
+    </div>
+    <p>例えば後半の例外を捕まえて通常の戻り値に変えた場合、呼び出し側には失敗と表示できても、取引の境界からは正常終了に見えることがある。入口が正しくても、出口の扱いによって結果が変わる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>付ける場所: サービス層の具象クラスの、外から呼ばれるメソッド。読み取りは <code>readOnly = true</code>、JPA の Web アプリは <code>spring.jpa.open-in-view=false</code>。</li>
+<li>効かないケース: 同じクラス内からの呼び出し、<code>private</code> / <code>final</code> メソッド、<code>@PostConstruct</code>、別スレッド。エラーにならず黙って素通りされる。</li>
+<li>ロールバック: 既定ではチェック例外でコミットされる。Spring 6.2 以降は <code>rollbackOn = ALL_EXCEPTIONS</code> に切り替えるのが公式のおすすめ。</li>
+<li>境界の中に入れないもの: 外部 API・メール・メッセージ送信。コミット後のイベントか outbox に出す。</li>
+<li>テスト: テストの <code>@Transactional</code> は本番の境界を再現しない。<code>flush()</code> 忘れや遅延ロードの見逃しに注意し、E2E ではロールバックに頼らない。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Framework 7.1.0 / Spring Boot 4.2.0（2026-12-08 時点の最新）。宣言的トランザクション（<code>@Transactional</code>）を、JPA または JDBC と組み合わせて使う一般的な Spring Boot アプリ。</li>
+<li>根拠は 3 種類ある。Spring Framework・Spring Boot・Spring Data JPA・Spring Modulith の公式リファレンスとソースコード、OSS 8 件の実装（spring-petclinic・jhipster-sample-app・spring-modulith・thingsboard・halo・apache/dolphinscheduler・spring-boot-realworld-example-app・ddd-by-examples/library の main を grep）、補助として Vlad Mihalcea の解説である。</li>
+<li>各項目の詳細は論点ごとの記事に分けた。この記事はその索引を兼ねる。</li>
+<li>リアクティブ（WebFlux ＋ R2DBC）では <code>TransactionalOperator</code> を使うのが一般的で、この記事の対象外とする。halo はこの形である。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>定石の一覧</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>#</th><th>定石</th><th>根拠の強さ</th><th>詳細</th></tr></thead><tbody><tr><td>1</td><td>サービス層のメソッドに付け、コントローラー・ドメインには付けない</td><td>公式の伝播の説明が前提にしている。OSS でも主流</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-service-layer-and-readonly">サービス層と readOnly</a></td></tr><tr><td>2</td><td>インターフェースではなく具象クラスに付ける</td><td>公式が明示的に推奨</td><td>同上</td></tr><tr><td>3</td><td>読み取り専用のユースケースは <code>readOnly = true</code></td><td>公式と Spring Data JPA の実装。フラッシュ抑止・read-only 接続の効果はソースで確認</td><td>同上</td></tr><tr><td>4</td><td><code>spring.jpa.open-in-view=false</code> を明示する</td><td>Spring Boot が未設定時に警告を出す。調査した JPA の OSS 3 件すべてが false</td><td>同上</td></tr><tr><td>5</td><td>同じクラス内から呼ばない。呼ぶなら別 Bean に分ける</td><td>公式が明記</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-self-invocation-proxy-pitfalls">自己呼び出しとプロキシ</a></td></tr><tr><td>6</td><td>Spring の <code>@Transactional</code> を使い、jakarta 版と混ぜない</td><td>jakarta 版には readOnly などがない</td><td>同上</td></tr><tr><td>7</td><td>チェック例外でもロールバックさせる（<code>rollbackOn = ALL_EXCEPTIONS</code>）</td><td>6.2 以降の公式のおすすめ</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-checked-exception-no-rollback">チェック例外とロールバック</a></td></tr><tr><td>8</td><td>内側の例外を catch して握りつぶさない</td><td>公式が <code>UnexpectedRollbackException</code> を説明</td><td>同上</td></tr><tr><td>9</td><td>伝播は <code>REQUIRED</code> のまま。<code>REQUIRES_NEW</code> はプールサイズを確認してから</td><td>公式がデッドロックを警告。OSS でも用途は限定的</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-propagation-requires-new-nested">伝播と分離レベル</a></td></tr><tr><td>10</td><td><code>isolation</code>・<code>timeout</code> は境界のメソッドにだけ書く。並行更新はまず楽観ロック</td><td>公式（参加側では無視される）。OSS ではアノテーション指定はほぼ 0 件</td><td>同上</td></tr><tr><td>11</td><td>トランザクションの中で外部 API を呼ばない</td><td>接続保持の計測（Vlad Mihalcea）、Spring Modulith の設計</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transaction-no-external-api-call-inside">外部 API とトランザクション</a></td></tr><tr><td>12</td><td>コミット後の処理は <code>@TransactionalEventListener</code>、書き込むなら <code>REQUIRES_NEW</code></td><td>Javadoc の警告。6.1 から誤った指定は起動時に例外</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-event-listener-after-commit-pitfalls">TransactionalEventListener</a></td></tr><tr><td>13</td><td>確実に届けたい連携は outbox</td><td>Spring Modulith のイベント公開レジストリ</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transaction-no-external-api-call-inside">外部 API とトランザクション</a></td></tr><tr><td>14</td><td>テストの <code>@Transactional</code> に頼りすぎない。JPA は <code>flush()</code> してから検証</td><td>公式が「false positive」と警告</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-test-rollback-false-positive">テストのロールバック</a></td></tr><tr><td>15</td><td><code>RANDOM_PORT</code> の E2E はロールバックされない前提で組む</td><td>Spring Boot 公式が明記</td><td><a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-api-e2e-random-port-testcontainers">API E2E</a></td></tr></tbody></table></div>
+<h3>よく言われるが、主流とは言えないもの</h3>
+<p>調査した OSS では次のように、よく紹介される定石でも実際の採用は分かれていた。</p>
+<ul>
+<li>「<code>rollbackFor = Exception.class</code> を常に付ける」: JHipster と apache/dolphinscheduler の習慣で、thingsboard・spring-modulith・spring-petclinic は 0 件だった。今から始めるなら、6.2 以降の <code>rollbackOn</code> で全体の既定を変える方が付け忘れがない。</li>
+<li>「クラスに <code>@Transactional(readOnly = true)</code>、書き込みで上書き」: 公式例と Spring Data JPA の <code>SimpleJpaRepository</code> の形だが、アプリのサービスで使っている例は見つからなかった。JHipster は逆向き（クラスに <code>@Transactional</code>、読み取りに <code>readOnly</code>）で、thingsboard と dolphinscheduler は readOnly を使っていない。</li>
+<li>「監査ログは <code>REQUIRES_NEW</code>」: 解説ではよく見るが、調査した OSS では見つからなかった。<code>REQUIRES_NEW</code> はイベント処理や outbox の記録に使われていた。</li>
+<li>「<code>NESTED</code> で部分ロールバック」: 調査した OSS では 0 件だった。JPA では永続化コンテキストが巻き戻らないので使いにくい。</li>
+</ul>
+<h3>Spring 6.x〜7.x で変わった点</h3>
+<p>古い解説を読むときに食い違いやすいのは次の 4 点である。</p>
+<ul>
+<li>6.0: クラスベースプロキシ（Spring Boot の既定）では、<code>protected</code> とパッケージプライベートのメソッドにも <code>@Transactional</code> が効くようになった。<code>private</code> は今も不可。</li>
+<li>6.1: AFTER_COMMIT などの <code>@TransactionalEventListener</code> に <code>REQUIRES_NEW</code> / <code>NOT_SUPPORTED</code> 以外の <code>@Transactional</code> を付けると、起動時に例外になる。</li>
+<li>6.2: <code>@EnableTransactionManagement(rollbackOn = ...)</code> で既定のロールバック規則を変えられるようになった。</li>
+<li>7.0: コアに入った <code>@Retryable</code> と <code>@Transactional</code> を併用すると、リトライが外側になり、試行ごとに新しいトランザクションで実行される（公式リファレンスの Resilience の章）。</li>
+</ul>
+<h2>指針</h2>
+<ol>
+<li>新しく書くコードでは、まず 1〜4（付ける場所と readOnly、open-in-view）と 7（<code>rollbackOn</code>）をプロジェクトの初期設定として決める。</li>
+<li>コードレビューでは 5（自己呼び出し）と 11（外部 API）を重点的に見る。どちらもエラーにならず、本番の負荷や障害時に初めて表に出る。</li>
+<li>伝播・分離レベル・イベントは、既定から外す理由を説明できるときだけ変える。</li>
+<li>テストはロールバック付きの速いテストと、コミットまで通すテスト（E2E を含む）を分けて持つ。</li>
+</ol>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction.html">Transaction Management（Spring Framework Reference）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html">Using @Transactional（Spring Framework Reference）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/resilience.html">Resilience Features（Spring Framework Reference）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/tx.html">Transaction Management（Spring Framework Reference: Testing）</a></li>
+<li><a href="https://docs.spring.io/spring-modulith/reference/events.html">Working with Application Events（Spring Modulith Reference）</a></li>
+<li><a href="https://vladmihalcea.com/spring-transaction-best-practices">Spring Transaction Best Practices（Vlad Mihalcea）</a></li>
+</ul>
+</main>
+</body>
+</html>

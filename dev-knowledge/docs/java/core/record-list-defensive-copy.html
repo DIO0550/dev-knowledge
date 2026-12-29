@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>確定時の明細を record に残すなら List.copyOf で固定する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / core</header>
+  <h1>確定時の明細を record に残すなら List.copyOf で固定する</h1>
+  <figure>
+    <figcaption>確定後にカートを空にしたら注文も空になるか？</figcaption>
+    <div class="map timeline">
+      <div><b>確定前</b><span>カートに商品 A、B がある</span></div>
+      <div><b>確定時</b><span>リストを共有するか、要素を別のリストに写す</span></div>
+      <div><b>カート消去後</b><span>共有なら 0 件、コピーなら 2 件</span></div>
+    </div>
+    <p>元のリストから要素を消す操作は、読み取り専用のビューにも反映される。確定時の一覧を保つにはリストを切り離す。要素自体が変更可能なら、商品名を書き換えたときにも確定内容が守られるかを別に試したい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>record のフィールドが <code>final</code> でも、呼び出し元は渡した <code>ArrayList</code> の中身を変更できる。</li>
+<li>注文確定時の明細を残すなら、コンパクトコンストラクタで <code>lines = List.copyOf(lines)</code> とし、保存するリストを検証する。</li>
+<li>元のリストに追従する読み取り専用ビューが必要なら <code>Collections.unmodifiableList</code> を使う。</li>
+<li>コピーで固定できるのは要素の並びまでだ。数量を書き換えられる明細を入れると、その変更は注文にも見える。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>カートに商品が 1 件以上あることを確認して注文を確定した。次の買い物のためにカートを空にすると、確定した注文の明細まで消えた。</p>
+<p>JDK 21 で次を <code>OrderCopy.java</code> に保存し、<code>java OrderCopy.java</code> で実行する。カートを空にする操作は最後の <code>clear()</code> の 1 回だけだ。</p>
+<pre tabindex="0"><code class="language-java">import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+class OrderCopy {
+    record Line(String sku, int quantity) {}
+    record SharedOrder(List&lt;Line&gt; lines) {}
+
+    record Order(List&lt;Line&gt; lines) {
+        Order {
+            lines = List.copyOf(lines);
+            if (lines.isEmpty()) {
+                throw new IllegalArgumentException("注文には明細が必要");
+            }
+        }
+    }
+
+    public static void main(String[] args) {
+        var cart = new ArrayList&lt;&gt;(List.of(new Line("A", 2)));
+        var shared = new SharedOrder(cart);
+        var view = new SharedOrder(Collections.unmodifiableList(cart));
+        var order = new Order(cart);
+
+        cart.clear();
+        System.out.println(shared.lines());
+        System.out.println(view.lines());
+        System.out.println(order.lines());
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-text">[]
+[]
+[Line[sku=A, quantity=2]]
+</code></pre>
+<h2>原因</h2>
+<p><code>SharedOrder</code> が保持するのはリストへの参照だ。<code>final</code> が禁止するのはフィールドへの再代入で、<code>cart.clear()</code> はそのフィールドに触れずにリスト自体を変更する。</p>
+<p>2 行目の <code>unmodifiableList</code> は、元のリストを読み取るビューを作る。注文を受け取った側からの変更は防げるが、カート側での変更はそのまま反映される。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>コンストラクタに渡す値</th><th>注文側で <code>lines().clear()</code></th><th>カート側で <code>cart.clear()</code></th></tr></thead><tbody><tr><td><code>cart</code></td><td>カートも空になる</td><td>注文も空になる</td></tr><tr><td><code>Collections.unmodifiableList(cart)</code></td><td><code>UnsupportedOperationException</code></td><td>注文も空になる</td></tr><tr><td><code>List.copyOf(cart)</code></td><td><code>UnsupportedOperationException</code></td><td>注文に明細が残る</td></tr></tbody></table></div>
+<h2>解決</h2>
+<p><code>Order</code> のコンパクトコンストラクタ内の <code>lines</code> は引数だ。コンストラクタの本体が正常に終わると、Java がその時点の引数をフィールドに代入する。先にコピーしてから空かどうかを調べれば、検証したリストがそのまま注文に残る。<code>List.copyOf</code> はリスト自体や要素が <code>null</code> の場合も受け付けない。</p>
+<p>この例で数量まで固定できるのは、要素の <code>Line</code> が <code>String</code> と <code>int</code> だけを持つ record だからだ。カートの明細に <code>setQuantity</code> がある場合は、注文確定時に商品コードと数量を読み出して新しい <code>Line</code> を作る。リストだけをコピーしても、要素は共有される。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/java/design/domain-types-carry-invariants-and-behavior">ドメイン型で不変条件を守る</a>には、生成時の検証に加えて、生成後に外から値を変えられる経路も確認する。</p>
+<h3>実務ではどこまでコピーするか</h3>
+<p>Java SE 25 の Record API は、コンストラクタを明示する理由の一つに、可変なコンポーネントの防御的コピーを挙げている。Oracle のコレクションガイドも、ある時点の内容を残す用途に <code>copyOf</code> を勧めている。</p>
+<p><a href="https://github.com/apache/kafka/blob/e5f1a3c4df985d4fce1c1ded4f96fab28b45a4e9/metadata/src/main/java/org/apache/kafka/metadata/placement/TopicAssignment.java#L23-L31">Kafka の TopicAssignment</a> は割り当ての一覧を <code>List.copyOf</code> で固定する。<a href="https://github.com/trinodb/trino/blob/26489e2b563818a35ad974ce83a0d7288f23349a/core/trino-main/src/main/java/io/trino/execution/ExecutionFailureInfo.java#L32-L50">Trino の ExecutionFailureInfo</a> は例外の一覧とスタック情報を Guava の <code>ImmutableList.copyOf</code> で固定する。どちらも、値を受け取った型自身が生成時の内容を守る設計だ。</p>
+<p>一方、調べた 5 プロジェクトで <code>List</code> を持つ record は 275 型あり、コンパクトコンストラクタで <code>List.copyOf</code> を呼ぶものは 18 型だった。Trino では 119 型が <code>ImmutableList.copyOf</code> を使う。特定のメソッドの件数だけでは、ほかの型で可変リストが漏れているかは判断できない。</p>
+<details>
+<summary>5 プロジェクトの内訳と集計方法（2026 年 12 月 12 日）</summary>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>対象コミット</th><th align="right">List を持つ型</th><th align="right">List.copyOf</th><th align="right">ImmutableList.copyOf</th></tr></thead><tbody><tr><td><a href="https://github.com/spring-projects/spring-boot/tree/1e2393bdd5d150bbc9b8defdcc8385f798785c3c">Spring Boot</a></td><td align="right">20</td><td align="right">1</td><td align="right">0</td></tr><tr><td><a href="https://github.com/keycloak/keycloak/tree/8e7f0ca5fe7ff65e724d0ac5ce2cd1a0d2ecefdc">Keycloak</a></td><td align="right">28</td><td align="right">1</td><td align="right">0</td></tr><tr><td><a href="https://github.com/apache/fineract/tree/7b90ff0d09034946e5427ff4f3156261138edf37">Apache Fineract</a></td><td align="right">17</td><td align="right">0</td><td align="right">0</td></tr><tr><td><a href="https://github.com/apache/kafka/tree/e5f1a3c4df985d4fce1c1ded4f96fab28b45a4e9">Apache Kafka</a></td><td align="right">29</td><td align="right">6</td><td align="right">0</td></tr><tr><td><a href="https://github.com/trinodb/trino/tree/26489e2b563818a35ad974ce83a0d7288f23349a">Trino</a></td><td align="right">181</td><td align="right">10</td><td align="right">119</td></tr><tr><td>合計</td><td align="right">275</td><td align="right">18</td><td align="right">119</td></tr></tbody></table></div>
+<p>各リンク先の <code>src/main/java</code> 以下にある Java ファイル 28,883 件のうち、tree-sitter-java 0.23.5 で構文解析できた 28,791 件を集計した。解析エラーの 92 件は対象外。ビルド用やテスト支援用のモジュールも含む。結果はこの 5 件のコードに限られる。</p>
+<p>型引数のある <code>List</code> または <code>java.util.List</code> を直接のコンポーネントに持つ record が対象。各メソッドをコンパクトコンストラクタ内で呼ぶ型を一度ずつ数えた。Trino の 1 型は両方に含む。通常のコンストラクタや呼び出し元でのコピーは数えていない。</p>
+</details>
+<h2>まとめ</h2>
+<p>注文のように履歴を残す値は、生成時にリストを固定する。変更を反映したい画面用のビューとは分け、要素の中に書き換え可能な状態がないかも確認する。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html">Java SE 21 API — Record</a></li>
+<li><a href="https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10.4.2">Java 言語仕様 21 §8.10.4.2 — Compact Canonical Constructors</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#copyOf(java.util.Collection)">Java SE 21 API — List.copyOf</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html#unmodifiableList(java.util.List)">Java SE 21 API — Collections.unmodifiableList</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html">Java SE 25 API — Record のコンストラクタと防御的コピー</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/core/creating-immutable-lists-sets-and-maps.html">Oracle Java 25 — コレクションのスナップショットを作る</a></li>
+</ul>
+</main>
+</body>
+</html>

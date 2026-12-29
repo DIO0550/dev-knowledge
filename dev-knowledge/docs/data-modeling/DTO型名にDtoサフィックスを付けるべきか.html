@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DTO の型名に Dto サフィックスを付けるべきか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>DTO の型名に Dto サフィックスを付けるべきか</h1>
+  <figure>
+    <figcaption>登録と検索の型がどちらも UserDto だったらどう読むか？</figcaption>
+    <div class="map compare">
+      <div><b>登録の入力</b><span>CreateUserRequest は利用者が送る項目を持つ</span></div>
+      <div><b>検索の出力</b><span>UserSummary は一覧で公開する項目を持つ</span></div>
+    </div>
+    <p>例えば登録に必要なパスワードを一覧に含める理由はない。二つを別の役割として命名すると、追加項目をどちらに置くかが判断しやすい。規約で Dto が必要でも、CreateUserDto と UserSummaryDto のように役割を残せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「<code>Dto</code> を付ける」習慣は <strong>エコシステム依存</strong> で、一律に「一般的」とは言えない。</li>
+<li><strong>付けるのが標準</strong>：NestJS、Spring/Java、OSGi Core 仕様、Prisma NestJS DTO ジェネレータのような <strong>フレームワーク／規約が命名を前提にしている領域</strong>。</li>
+<li><strong>付けないのが推奨</strong>：Ben Abt (.NET)、Ted M. Young (Java/Hexagonal)、Kevlin Henney らの <strong>設計論寄りの識者</strong>。彼らは <code>Dto</code> を「パターン名を型名に貼るのは冗長」と見る（Ardalis は実務寄りの中間派）。</li>
+<li>反サフィックス派の代替案は収束していて、<strong>役割ベース命名</strong>（<code>CreateUserRequest</code> / <code>UserView</code> / <code>TransferMoneyCommand</code> / <code>MoneyWasSent</code>）に置き換える。</li>
+<li>判断軸は 3 つ：(1) エコシステムの慣例に従うか (2) 転送の役割が名前で明確化できるか (3) プロジェクト規模での視覚的ノイズ。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>TypeScript/Java/.NET を中心に「DTO の型名に <code>Dto</code>（または <code>DTO</code>）サフィックスを付ける慣行がどの程度一般的か」を、英語・日本語両コミュニティを横断して調査した結果をまとめる。フレームワーク固有の事情と、設計論的な原理原則が分かれる典型例なので、<strong>どちらが正しいか</strong> ではなく <strong>どのレイヤーの議論か</strong> を切り分けることを目的とする。</p>
+<h2>「付ける」派が支配的な領域</h2>
+<h3>NestJS エコシステム</h3>
+<p>事実上のデファクト。公式ドキュメント・チュートリアル・記事のほぼ全てが <code>CreateUserDto</code>, <code>UpdateUserDto</code>, <code>ResponseUserDto</code> の形式を採用している。ランタイムリフレクションのため DTO はクラスで表現される必要があり、フレームワーク自体が <code>Dto</code> 命名を前提にしている面もある。</p>
+<p>コード生成の世界でも固定化していて、Prisma NestJS DTO ジェネレータのデフォルト設定は以下：</p>
+<pre tabindex="0"><code class="language-ts">// prisma-generator-nestjs-dto のデフォルト設定
+generator nestjsDto {
+  createDtoPrefix = "Create"
+  updateDtoPrefix = "Update"
+  dtoSuffix       = "Dto"
+  // → CreateUserDto, UpdateUserDto, UserDto が自動生成される
+}
+</code></pre>
+<h3>Java / Spring 系</h3>
+<p>日本の実務教材でも「DTO の命名規則：ファイル名は Dto または Bean で終える。例：<code>UserDto</code>, <code>UserBean</code>」と明記される慣行。JPA Buddy（IntelliJ プラグイン）は <code>(?&lt;name&gt;.*)Dto</code> の正規表現で <code>MyEntityDto</code> と <code>MyEntity</code> を自動関連付けする機能を持つほど、命名規則としてツールに組み込まれている。</p>
+<h3>OSGi Core 仕様</h3>
+<p>最も形式化されていて、<code>org.osgi.service.foo.Widget</code> に対する DTO は完全修飾名で <code>org.osgi.service.foo.dto.WidgetDTO</code> と規定されている。パッケージ名末尾に <code>.dto</code>、型名末尾に <code>DTO</code>。</p>
+<h2>「付けない」派の主張</h2>
+<h3>Ben Abt (.NET, Medialesson)</h3>
+<blockquote>
+<p>DTO はアンブレラ・タームであり設計パターンだが、ソフトウェア設計の名前として "DTO" が現れることはない。</p>
+</blockquote>
+<pre tabindex="0"><code class="language-csharp">// Don't do this!
+public class MySettingsDTO { ... }
+
+// Do this!
+public class ApplicationSettings { ... }
+</code></pre>
+<h3>Ted M. Young（Java, Hexagonal Architecture）</h3>
+<p>もう <code>Dto</code> サフィックスは付けない、他に良い名前が思いつかない時だけ使う、という方針転換。用途に応じて型名を分ける：</p>
+<pre tabindex="0"><code class="language-java">// ブラウザ表示用（Query 側の結果）
+public record MemberView(String id, String firstName, ...) { }
+
+// HTTP リクエスト用（Command 側の入力）
+public record CreateMemberRequest(...) { }
+
+// DB 永続化オブジェクト（別軸のサフィックス Dbo を導入）
+public record MemberDbo(...) { }
+</code></pre>
+<h3>Ardalis (Steve Smith)</h3>
+<p>中間的。「単に <code>Dto</code> を付けるのが分かりやすい。これで問題ないし最も基本的な表現には十分だが、より記述的な名前を使うべきケースも多い」。</p>
+<h3>Kevlin Henney / Bertil Muth</h3>
+<p>パターン名をクラス名に付ける慣行そのものを疑う立場。<code>FooFactory</code>, <code>BarController</code>, <code>UserRepository</code> を、より語る名前 (<code>Users</code>, <code>ManageUsers</code>, <code>CreateProfile</code>) に置き換える実験。</p>
+<h2>反サフィックス派の代替解：役割ベース命名</h2>
+<p>面白いのは、反サフィックス派の代替案がほぼ収束していること。<strong>転送の役割そのものを型名に埋め込む</strong>：</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>DTO の役割</th><th>型名の例</th></tr></thead><tbody><tr><td>HTTP リクエスト</td><td><code>CreateUserRequest</code>, <code>UpdateUserRequest</code></td></tr><tr><td>HTTP レスポンス</td><td><code>UserResponse</code>, <code>UserView</code></td></tr><tr><td>CQRS コマンド</td><td><code>TransferMoney</code>, <code>RegisterUser</code></td></tr><tr><td>CQRS クエリ</td><td><code>FindUserById</code>, <code>ListActiveUsers</code></td></tr><tr><td>ドメインイベント</td><td><code>MoneyWasSent</code>, <code>UserRegistered</code>（過去形）</td></tr><tr><td>DB 永続化</td><td><code>UserDbo</code>, <code>MemberDbo</code>（Ted Young 方式）</td></tr></tbody></table></div>
+<p>Andrew Cairns は CQRS の視点から、<code>TransferMoney</code> や <code>MoneyWasSent</code> を「役割で名前が語られている DTO」と整理していて、この視点だと <code>Dto</code> は意味的に冗長になる。</p>
+<p>避けるべきサフィックスの共通見解：<code>Data</code>, <code>Info</code>, <code>Vo</code>（Value Object と混同、曖昧）。</p>
+<h2>判断軸</h2>
+<p><strong>(1) エコシステム順応</strong>
+NestJS / Spring / OSGi の中で書いているなら、周囲との一貫性 &gt; 設計論。<code>Dto</code> を付けるのが正解。フレームワークがそれを前提にしていることもある。</p>
+<p><strong>(2) 転送の役割が名前で明確化できるか</strong>
+役割が明確なら（HTTP リクエスト、コマンド、ビュー、イベント）役割名の方が優れる。「単にレイヤーを跨ぐデータ」以上の情報がない場合は <code>Dto</code> を付ける方が正直。</p>
+<p><strong>(3) プロジェクト規模と視覚的ノイズ</strong>
+規模が大きくなるほど「全クラス名が Dto で終わる」ことが可読性を下げる。役割ベース命名の方がスケールする傾向。</p>
+<h2>DDD / 関数型ドメインモデリング視点の補足</h2>
+<p>Hexagonal Architecture の文脈では <strong>境界に置くもの</strong> として DTO を明示する意義はあるが、その識別は「型名のサフィックス」より <strong>モジュール境界と変換関数</strong>（<code>toDomain</code> / <code>fromDomain</code>, <code>parse</code> / <code>serialize</code>）で表現する方が構造的。</p>
+<p>Scott Wlaschin 的な関数型ドメインモデリングの世界だと、境界での DTO は基本的にプリミティブに近い形の record 型、ドメイン側は smart constructor 経由の branded type、という <strong>型そのものの差</strong> で区別する。この場合、名前で区別する必要性はさらに下がる：</p>
+<pre tabindex="0"><code class="language-ts">// 境界（DTO 相当）
+type UserApiPayload = {
+  readonly id: string
+  readonly email: string
+}
+
+// ドメイン
+type User = {
+  readonly id: UserId          // branded
+  readonly email: EmailAddress // branded, smart constructor 経由
+}
+
+// 境界での変換関数がレイヤー分離を担う
+const parseUser: (payload: UserApiPayload) =&gt; Result&lt;User, ParseError&gt;
+const serializeUser: (user: User) =&gt; UserApiPayload
+</code></pre>
+<h2>まとめ</h2>
+<ul>
+<li><code>Dto</code> サフィックスは <strong>一般的</strong>というより <strong>文化圏依存</strong>。フレームワーク文化圏では標準、設計論文化圏では非推奨。</li>
+<li>反サフィックス派が推すのは <strong>役割ベース命名</strong>（Request/Response/Command/Query/View/Event）。これは DTO を否定するのではなく「DTO の何であるか」を型名に埋め込む方針。</li>
+<li>型システムでレイヤー分離できるなら、名前の区別への依存はさらに下がる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://medium.com/medialesson/net-naming-best-practises-dtos-f6b7961d823c">Ben Abt, ".NET Naming Best Practises: DTOs"</a></li>
+<li><a href="https://ted.dev/articles/2021/10/30/naming-conventions-for-dtos/">Ted M. Young, "Naming Conventions for DTOs"</a></li>
+<li><a href="https://ardalis.com/5-rules-dtos/">Ardalis (Steve Smith), "5 Rules for DTOs"</a></li>
+<li><a href="https://dev.to/bertilmuth/time-to-abandon-pattern-name-suffixes-56f9">Bertil Muth, "Time to abandon pattern name suffixes?"</a></li>
+<li><a href="https://docs.osgi.org/specification/osgi.core/7.0.0/framework.dto.html">OSGi Core 7 Specification, "57 Data Transfer Objects Specification"</a></li>
+<li><a href="https://www.javathinking.com/blog/java-data-transfer-object-naming-convention/">Java DTO Naming Conventions</a></li>
+<li><a href="https://acairns.substack.com/p/recognising-value-objects-and-dtos">Andrew Cairns, "Recognising Value Objects and DTOs"</a></li>
+<li><a href="https://www.javagists.com/understanding-the-use-of-dto-suffix-in-java-classes">Understanding the Use of DTO Suffix in Java Classes</a></li>
+<li><a href="https://dev.to/cendekia/mastering-dtos-in-nestjs-24e4">NestJS DTOs guide</a></li>
+<li><a href="https://github.com/chenxinhu/prisma-generator-nestjs-dto">prisma-generator-nestjs-dto</a></li>
+<li><a href="https://github.com/synergy-software/net-api-best-practices">synergy-software, ".NET API best practices"</a></li>
+</ul>
+</main>
+</body>
+</html>

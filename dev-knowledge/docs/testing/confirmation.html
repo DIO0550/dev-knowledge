@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>確認テストでは修正前に失敗した条件を再現する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>確認テストでは修正前に失敗した条件を再現する</h1>
+  <figure>
+    <figcaption>いつ通信を切ると、修正前の二重注文を再現できるか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>キー K で注文</b><span>応答を受け取れず K で再送</span></div>
+      <div><b>初回の保存が取り消された場合</b><span>再送分の 1 件しか残らず、旧版でも通る</span></div>
+      <div><b>初回の保存完了後に応答を破棄した場合</b><span>旧版は 2 件、修正版は 1 件になるはず</span></div>
+    </div>
+    <p>利用者には同じタイムアウトに見えても、サーバー側に初回の注文があるかで再現性が変わる。旧版で保存完了の記録と 2 件の履歴を揃え、その順序を修正版でも再生する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>確認テスト（confirmation testing）は、報告された欠陥の修正が効いたかを確かめる。</li>
+<li>再現条件と期待結果を固定し、修正前に意図した理由で失敗した証拠を残す。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>「注文を再送すると二重に作成される」という障害が起きた。通常の注文を 2 回作るだけでは、利用者が別々に注文した場合との区別がつかない。</p>
+<h2>仕組み・仕様</h2>
+<p>再送を識別するキーが同じなら、同一利用者の同じ内容の注文は 1 件だけ成立するという仕様を使う。</p>
+<ol>
+<li>履歴が空の利用者 A を準備する。初回をキー K で送信し、保存の完了後に応答をテスト側で破棄する。</li>
+<li>同じ A、K、商品、数量で再送する。修正前の版では履歴が 2 件になることを確かめる。</li>
+<li>初期状態を作り直し、修正版で同じ順序を再生する。再送が成功し、履歴は 1 件、在庫の減少は 1 個と照合する。</li>
+</ol>
+<p>初回を保存前に中断した場合、修正前の版でも 1 件になる。保存完了を示すイベントやテスト用の同期点が再現条件の一部だ。</p>
+<h2>使いどころ・注意点</h2>
+<p>不具合票には入力のほかに版、時刻、事前データ、操作順、期待値と観測値を残す。偶然に依存する再現では、1 回の成功だけで修正を断定できない。</p>
+<p>別キーなら別注文を作れるかは、修正が元の機能を壊していないかという回帰の問いになる。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/regression">回帰テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/sanity">サニティテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

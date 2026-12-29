@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>境界値分析では判定が切り替わる両側の値を試す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>境界値分析では判定が切り替わる両側の値を試す</h1>
+  <figure>
+    <figcaption>数量の上限を 1 個ずらした誤りはどこに現れるか？</figcaption>
+    <div class="map compare">
+      <div><b>9 個</b><span><code>&lt; 10</code> でも <code>&lt;= 10</code> でも受理</span></div>
+      <div><b>10 個</b><span><code>&lt; 10</code> なら拒否。仕様では受理</span></div>
+      <div><b>11 個</b><span>どちらも拒否</span></div>
+    </div>
+    <p>9 と 11 の間で結果が変わることは分かっても、切り替わる位置は決まらない。10 も送ると、最後の有効値が 9 になっている実装を見つけられる。逆に 10 だけでは 11 まで受理する誤りが残る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>境界値分析（BVA）は、順序のある区分の端と隣の値に着目して入力を選ぶ。</li>
+<li>「隣」を決めるには単位が必要だ。整数 1 個、最小通貨単位 1 円、保存時刻の精度などを確認する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>整数の数量 1〜10 が有効とする。実装が <code>qty &lt; 10</code> になっていると、中央の 5 は通っても最後の有効値 10 だけが失敗する。</p>
+<h2>仕組み・仕様</h2>
+<h3>2 値と 3 値で何が変わるか</h3>
+<p>JSTQB v4.0.J02 の定義に従い、無効側も含めて区分の端を考える。整数の下側の境界値は 0 と 1、上側は 10 と 11 だ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>着目点</th><th>2 値で試す集合</th><th>各境界値の両隣も含む 3 値の集合</th></tr></thead><tbody><tr><td>下側</td><td>0、1</td><td>−1、0、1、2</td></tr><tr><td>上側</td><td>10、11</td><td>9、10、11、12</td></tr></tbody></table></div>
+<p>例えば 0 の両隣は −1 と 1、1 の両隣は 0 と 2。重複をまとめると下側は 4 個になる。有効側の 1 を中心に 0、1、2 だけを選ぶ設計とはカバーする境界が異なる。</p>
+<h2>使いどころ・注意点</h2>
+<p>実装が <code>qty === 1 || qty === 10</code> という極端な誤りでも、上の 2 値の集合は全件通る。内側の 2 や 9 を試せば検出できる。通常量を代表する 5 も残すと意図を示せる。</p>
+<p>日時なら「当日 23:59:59」の直後にも小数秒がある。翌日の開始を境界にし、直前に保存できる値と開始ちょうどを指定する。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/equivalence">同値分割</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/mutation">ミューテーションテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rustで重複コードを消す手段の比較と使い分け（関数/ジェネリクス/トレイト/マクロ/const fn/build.rs）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rustで重複コードを消す手段の比較と使い分け（関数/ジェネリクス/トレイト/マクロ/const fn/build.rs）</h1>
+  <figure>
+    <figcaption>似たコードが三つ並んだらどこを共通にする？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>画像処理の例</b><span>幅と高さから画素数を求める</span></div>
+      <div><b>計算を再利用</b><span>実行時に <code>fn pixels(w, h)</code> を呼ぶ</span></div>
+      <div><b>固定長配列に使う</b><span><code>const fn</code> にして長さを求める</span></div>
+      <div><b>名前の違う関数を生成</b><span><code>macro_rules!</code> に関数名と寸法を渡す</span></div>
+    </div>
+    <p>16 × 16 の画素数 256 が欲しいだけなら、関数名を増やす必要はない。外部仕様でサイズごとに別の関数名を公開する必要が出たとき、初めて定義そのものの繰り返しを減らす意義が生じる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>重複を消す/コンパイル時に何かする手段は Rust に複数ある。<strong>役割が違う</strong>ので「どれが最強」ではなく「どれが今の問題に合うか」で選ぶ</li>
+<li>基本順序: <strong>関数 → ジェネリクス/トレイト → <code>const fn</code> → 宣言マクロ → 手続き型マクロ → build.rs</strong>。下に行くほど強力だが、複雑さ・ビルド時間・読みにくさのコストも上がる</li>
+<li>「値が欲しい」なら <code>const fn</code>、「コードが欲しい」ならマクロ、と分けると迷わない</li>
+<li><strong>困ったら上から順に試して、足りなくなったら一段降りる</strong>のが基本戦略</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「同じようなコードが並ぶ」「コンパイル時に何かしておきたい」という場面で取れる Rust の手段を、メリデメと使い分けの観点で並べて比較する。詳細な書き方は各手段の専用記事に譲り、ここでは「どれを選ぶか」の地図に絞る。</p>
+<h2>並べる手段の一覧</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>手段</th><th>何をするもの</th><th>強さ</th><th>コスト</th></tr></thead><tbody><tr><td><strong>通常の関数 (<code>fn</code>)</strong></td><td>ロジックを切り出して再利用</td><td>弱</td><td>最小</td></tr><tr><td><strong>ジェネリクス + トレイト境界</strong></td><td>型をパラメータにして共通化</td><td>中</td><td>小</td></tr><tr><td><strong>トレイトのデフォルト実装</strong></td><td>trait 側に共通実装、impl 側で差分だけ</td><td>中</td><td>小</td></tr><tr><td><strong><code>const fn</code></strong></td><td>コンパイル時にも呼べる関数。<strong>値</strong>を生成</td><td>中</td><td>小</td></tr><tr><td><strong>宣言マクロ (<code>macro_rules!</code>)</strong></td><td>パターンマッチでコードを生成。<strong>コード</strong>を生成</td><td>強</td><td>中（読みにくさ）</td></tr><tr><td><strong>手続き型マクロ (proc macro)</strong></td><td>任意のコードでコードを生成。<code>#[derive]</code> など</td><td>最強</td><td>大（別クレート・ビルド時間）</td></tr><tr><td><strong>build script (<code>build.rs</code>)</strong></td><td>ビルド時に Rust 外でコード/データ生成</td><td>最強</td><td>大（ビルドが複雑化）</td></tr></tbody></table></div>
+<h2>各手段のメリット・デメリット</h2>
+<h3>通常の関数 (<code>fn</code>)</h3>
+<ul>
+<li>メリット: シンプル、デバッグ容易、IDE 補完が完全に効く、テストしやすい</li>
+<li>デメリット: 「型そのもの」「関数名」「フィールド名」を引数にできない。重複の根本原因が型違いだと吸収できない</li>
+<li>使う場面: 中身のロジックが共通なとき。<strong>まずはこれで考える</strong></li>
+</ul>
+<h3>ジェネリクス + トレイト境界</h3>
+<ul>
+<li>メリット: 型安全。モノモルフィゼーションで実行時オーバーヘッドなし。型違いの共通処理を1つの関数にまとめられる</li>
+<li>デメリット: バイナリサイズ増、コンパイル時間増、トレイト境界が複雑化しがち、フィールド名は依然として固定</li>
+<li>使う場面: 「型は違うが API（メソッド・トレイト）が同じ」処理を共通化したいとき</li>
+</ul>
+<pre tabindex="0"><code class="language-rust">fn process&lt;T: SomeTrait&gt;(item: T) { /* ... */ }
+</code></pre>
+<h3>トレイトのデフォルト実装</h3>
+<ul>
+<li>メリット: 共通実装を trait 側に書き、impl 側は差分だけ。継承的に書ける割に Rust の所有権モデルとも相性が良い</li>
+<li>デメリット: trait を変更すると全 impl に波及。複数 trait の合成が複雑になりやすい</li>
+<li>使う場面: 「振る舞いの基本形があり、一部だけオーバーライドさせたい」とき</li>
+</ul>
+<pre tabindex="0"><code class="language-rust">trait Greeter {
+    fn name(&amp;self) -&gt; &amp;str;
+    fn greet(&amp;self) {  // デフォルト実装
+        println!("Hello, {}!", self.name());
+    }
+}
+</code></pre>
+<h3><code>const fn</code></h3>
+<ul>
+<li>メリット: コンパイル時にも呼べる関数。後方互換に追加可能（既存の呼び出しは壊れない）。型安全でデバッグも普通の関数と同じ</li>
+<li>デメリット: 書ける処理に制限あり（トレイトメソッド呼び出し、ヒープ確保、<code>?</code> などが不可）。バージョンで制約が変わる</li>
+<li>使う場面: 純粋計算をコンパイル時に済ませたい、配列長や <code>const</code> 値の初期化に使いたい、ライブラリのコンストラクタ</li>
+<li><strong>「値が欲しい」ときの第一候補</strong></li>
+</ul>
+<pre tabindex="0"><code class="language-rust">const fn square(x: i32) -&gt; i32 { x * x }
+const TABLE: [i32; 4] = [square(0), square(1), square(2), square(3)];
+</code></pre>
+<h3>宣言マクロ (<code>macro_rules!</code>)</h3>
+<ul>
+<li>メリット: 型・識別子・可変長引数を受け取れる。関数定義や impl ブロックそのものを生成できる。同じファイルに書けて proc macro より軽量</li>
+<li>デメリット: IDE の go-to-definition が効きにくい、エラーが分かりにくい、複雑なパターンは書きづらい、マクロ衛生（hygiene）の理解が要る</li>
+<li>使う場面: 「似た形の関数・impl を量産したい」「型やフィールド名まで引数にしたい」とき</li>
+<li><strong>「コードが欲しい」ときの第一候補</strong></li>
+</ul>
+<pre tabindex="0"><code class="language-rust">macro_rules! impl_getter {
+    ($name:ident, $field:ident, $ty:ty) =&gt; {
+        pub fn $name(&amp;self) -&gt; $ty { self.$field }
+    };
+}
+</code></pre>
+<h3>手続き型マクロ (proc macro)</h3>
+<ul>
+<li>メリット: 構造体や enum を AST レベルで解析できる。<code>#[derive(Serialize)]</code> のような強力な自動実装が可能。DSL も作れる</li>
+<li>デメリット: <strong>別クレート必須</strong>、<code>syn</code> / <code>quote</code> への依存、ビルド時間が大幅に増える、書く・デバッグするのが難しい</li>
+<li>使う場面: <code>#[derive(MyTrait)]</code> のような自動実装、フィールド属性を読んで処理を変える、構造体定義から派生コードを生成する、宣言マクロでは届かないとき</li>
+</ul>
+<h3>build script (<code>build.rs</code>)</h3>
+<ul>
+<li>メリット: 任意の Rust コードや外部ファイルからコードを生成できる。コンパイル時に環境を見て分岐可能。マクロや <code>const fn</code> では届かない領域に手が出る</li>
+<li>デメリット: ビルドが複雑化、生成ファイルの管理が必要、IDE 連携が落ちる、CI で問題が起きやすい</li>
+<li>使う場面: 大量の定数テーブル生成、FFI バインディング生成、ビルド時の環境情報埋め込み、外部スキーマ（OpenAPI など）からコード生成</li>
+</ul>
+<h2>使い分けの判断基準</h2>
+<p>迷ったら<strong>上から順</strong>に検討する。下に行くほど強力だが、コストも上がる。</p>
+<ol>
+<li><strong>関数で済むか？</strong> → 済むなら関数</li>
+<li><strong>型違いだけが問題か？</strong> → ジェネリクス + トレイト境界</li>
+<li><strong>共通の振る舞いがあって差分だけ書きたい？</strong> → トレイトのデフォルト実装</li>
+<li><strong>コンパイル時に値が欲しい？</strong> → <code>const fn</code></li>
+<li><strong>関数定義・impl ブロックの形まで生成したい？</strong> → 宣言マクロ</li>
+<li><strong>構造体定義を解析して自動実装したい？</strong> → 手続き型マクロ</li>
+<li><strong>外部データやファイルからコードを生成したい？</strong> → build.rs</li>
+</ol>
+<p>逆向きの判断軸（<strong>生成したいものは何か</strong>）で整理すると:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>生成したいもの</th><th>第一候補</th></tr></thead><tbody><tr><td>計算した<strong>値</strong></td><td><code>const fn</code></td></tr><tr><td>似た形の<strong>関数定義/impl</strong></td><td>宣言マクロ</td></tr><tr><td><strong>トレイト実装</strong>を構造体から自動派生</td><td>手続き型マクロ (<code>#[derive]</code>)</td></tr><tr><td>外部スキーマ/大量データからの<strong>型・定数</strong></td><td>build.rs</td></tr><tr><td>共通の<strong>振る舞い</strong></td><td>トレイトのデフォルト実装</td></tr><tr><td>型違いだけの<strong>共通処理</strong></td><td>ジェネリクス</td></tr></tbody></table></div>
+<h2>よくある混同</h2>
+<h3>「マクロと <code>const fn</code> どっちを使えばいい？」</h3>
+<ul>
+<li><strong>値が欲しい → <code>const fn</code></strong>: 計算結果を <code>const</code> や <code>static</code> に入れたい、配列長に使いたい</li>
+<li><strong>コードが欲しい → マクロ</strong>: 関数や impl ブロックそのものを量産したい</li>
+<li>両方使うことも多い: マクロで <code>const fn</code> を生成する、など</li>
+</ul>
+<h3>「ジェネリクスとマクロどっちを使えばいい？」</h3>
+<ul>
+<li>共通化したいのが<strong>型だけ</strong>ならジェネリクス（型安全、IDE フレンドリー）</li>
+<li><strong>型 + 関数名 + フィールド名</strong>まで違うならマクロしかない</li>
+<li>関数定義自体の重複を消したいならマクロ</li>
+</ul>
+<h3>「宣言マクロと手続き型マクロどっちを使えばいい？」</h3>
+<ul>
+<li>パターンマッチで足りる → 宣言マクロ</li>
+<li>構造体のフィールドを読みたい、属性を解析したい → 手続き型マクロ</li>
+<li>1プロジェクト内の補助 → 宣言マクロ、ライブラリとして公開 → どちらも有力</li>
+</ul>
+<h2>まとめ</h2>
+<p>「重複を消す/コンパイル時に何かする」手段は複数あり、それぞれ役割が違う。<strong>関数 → ジェネリクス/トレイト → <code>const fn</code> → 宣言マクロ → 手続き型マクロ → build.rs</strong> の順に検討し、足りなくなったら一段降りる。「値が欲しいか、コードが欲しいか」で大きく分かれることだけ覚えておくと迷いにくい。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/book/ch20-05-macros.html">The Rust Programming Language - Macros</a></li>
+<li><a href="https://leapcell.medium.com/macros-vs-functions-in-rust-when-to-use-which-923f90f8d570">Macros vs. Functions in Rust: When to Use Which?</a></li>
+<li><a href="https://medium.com/better-programming/rust-generic-trait-declarative-and-procedural-macros-6ff9cd8016de">Rust: Generic, Trait, Declarative, and Procedural Macros</a></li>
+<li><a href="https://env.dev/guides/rust-constants">Constants in Rust: const, static, const fn &amp; LazyLock</a></li>
+<li>関連: <a href="https://dio0550.github.io/dev-knowledge/docs/rust/macro/declarative-macro-generate-function-definitions">宣言マクロで似た関数定義そのものを共通化する</a>、<a href="https://dio0550.github.io/dev-knowledge/docs/rust/compile-time/const-fn-compile-time-evaluation">Rust の const fn とコンパイル時評価</a></li>
+</ul>
+</main>
+</body>
+</html>

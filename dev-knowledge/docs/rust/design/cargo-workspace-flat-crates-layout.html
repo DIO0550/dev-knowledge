@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cargo workspace は crates 配下にフラットに並べ、ルートを virtual manifest にする</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Cargo workspace は crates 配下にフラットに並べ、ルートを virtual manifest にする</h1>
+  <figure>
+    <figcaption>ルートで依存を宣言したら全員が使える？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>ルートの <code>Cargo.toml</code></b><span><code>[workspace.dependencies]</code> に <code>serde</code> のバージョンを書く</span></div>
+      <div><b><code>crates/api</code></b><span><code>serde.workspace = true</code> で直接依存に加える</span></div>
+      <div><b><code>crates/domain</code></b><span>宣言しないので直接は使えない</span></div>
+    </div>
+    <p>二つの箱は同じ階層にあり、どちらもワークスペースのメンバーだ。それでも <code>domain</code> に自動で <code>serde</code> が入ることはない。共通のバージョンを決める場所と、実際に使う側を分けて確認できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>workspace の典型構成は、ルートの <code>Cargo.toml</code> を <code>[workspace]</code> だけの virtual manifest にし、全 crate を <code>crates/</code> 直下に 1 階層で並べる形（matklad の推奨、rust-analyzer が採用）。</li>
+<li>crate 名とフォルダ名を一致させ、入れ子にしない。Cargo の crate 名前空間がフラットなので、ディレクトリも合わせたほうが迷わない。</li>
+<li>依存のバージョンやメタデータは <code>[workspace.dependencies]</code> / <code>[workspace.package]</code> にまとめ、各 crate では <code>workspace = true</code> で継承する（Cargo 1.64 以降）。</li>
+<li>virtual manifest には edition がないので <code>resolver</code> を明示する。edition 2024 相当なら <code>"3"</code>（Rust 1.84 で安定化）。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>Cargo workspace で複数 crate を持つときの、ディレクトリと manifest の組み方。対象は Cargo 1.64 以降（workspace 継承）、<code>[workspace.lints]</code> は 1.74 以降、<code>resolver = "3"</code> は 1.84 以降。</p>
+<h2>仕組み・仕様</h2>
+<h3>ディレクトリ構成</h3>
+<pre tabindex="0"><code class="language-text">.
+├── Cargo.toml        # virtual manifest（[package] を持たない）
+├── Cargo.lock        # workspace 全体で 1 つ
+├── crates/
+│   ├── myapp/        # バイナリ（main.rs）。ルートには置かない
+│   │   ├── Cargo.toml
+│   │   └── src/main.rs
+│   ├── myapp-domain/
+│   │   ├── Cargo.toml
+│   │   └── src/lib.rs
+│   └── myapp-infra/
+│       ├── Cargo.toml
+│       └── src/lib.rs
+└── xtask/            # ビルド補助タスク（任意）
+</code></pre>
+<p>matklad の「Large Rust Workspaces」の推奨は次のとおり。</p>
+<ul>
+<li><code>crates/</code> の直下に全 crate を並べ、木構造にしない。木にすると「どこに置くか」の判断と雑多なフォルダが増える。<code>ls crates</code> で全体が見渡せる状態を保つ。</li>
+<li>ルートは virtual manifest にし、主バイナリもルートに置かない。ルートに <code>[package]</code> があると、ルートの <code>src/</code> だけが特別扱いになる。</li>
+<li>crate 名とフォルダ名を一致させる。共通 prefix（<code>myapp-</code>）も削らない。</li>
+<li>公開しない内部 crate は <code>version = "0.0.0"</code> にする。crates.io に公開して semver を守る crate は <code>libs/</code> など別の場所に分ける。</li>
+<li>1 ファイルしかない crate でも <code>src/lib.rs</code> にする。</li>
+<li>シェルスクリプトや Makefile の代わりに <code>cargo xtask</code>（Rust で書いたタスク用バイナリ）を使う。</li>
+</ul>
+<h3>ルートの Cargo.toml</h3>
+<pre tabindex="0"><code class="language-toml">[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+myapp-domain = { path = "crates/myapp-domain" }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+</code></pre>
+<h3>各 crate の Cargo.toml</h3>
+<pre tabindex="0"><code class="language-toml">[package]
+name = "myapp-infra"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+tokio = { workspace = true, features = ["fs"] }  # features は workspace 側に加算される
+myapp-domain.workspace = true
+
+[lints]
+workspace = true
+</code></pre>
+<h3>共有されるもの・ルートだけが読むもの</h3>
+<ul>
+<li><code>Cargo.lock</code> と <code>target/</code> は workspace 全体で 1 つ。</li>
+<li><code>[profile.*]</code> と <code>[patch]</code> はルートの manifest からしか読まれない。member に書いても無視される。</li>
+<li><code>[workspace.dependencies]</code> の依存は <code>optional</code> にできない。<code>optional = true</code> は member 側で付ける。</li>
+<li><code>resolver</code> は virtual manifest では edition から決まらないので明示する。<code>"2"</code> は edition 2021、<code>"3"</code>（MSRV を考慮した解決）は edition 2024 の既定。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>実例として rust-analyzer は <code>crates/</code> をフラットに並べ、公開ライブラリは <code>lib/</code>、タスクは <code>xtask/</code> に分けている。ripgrep もルートの <code>ripgrep</code> パッケージに加えて <code>crates/</code> 配下に <code>grep</code>・<code>ignore</code>・<code>globset</code> などを置く。</li>
+<li>ripgrep のようにルートにも <code>[package]</code> を置く構成（root package + members）もある。主バイナリを <code>cargo install</code> しやすい反面、ルートの <code>src/</code> だけ別扱いになる。アプリ内部の層分割なら virtual manifest のほうが揃う。</li>
+<li>crate を鎖状に並べるだけではビルドの並列化は効かない。層を crate に分けるかどうか自体の判断は「<a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/layer-split-module-vs-workspace-crate">層の分割は mod で始め、境界の強制やビルド時間が必要になったら workspace の crate に切り出す</a>」を参照。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://matklad.github.io/2021/08/22/large-rust-workspaces.html">Large Rust Workspaces（matklad, 2021-08-22）</a></li>
+<li><a href="https://doc.rust-lang.org/cargo/reference/workspaces.html">Cargo Book - Workspaces</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2906-cargo-workspace-deduplicate.html">RFC 2906 Cargo workspace deduplicate（workspace 継承）</a></li>
+<li><a href="https://blog.rust-lang.org/2025/01/09/Rust-1.84.0/">Announcing Rust 1.84.0（resolver = "3" の安定化）</a></li>
+<li><a href="https://doc.rust-lang.org/edition-guide/rust-2024/cargo-resolver.html">Edition Guide - Rust-version aware resolver</a></li>
+<li><a href="https://fuchsia.googlesource.com/third_party/github.com/rust-lang/rust-analyzer/+/HEAD/docs/dev/architecture.md">rust-analyzer architecture.md</a></li>
+<li><a href="https://docs.rs/crate/ripgrep/14.1.1/source/Cargo.toml.orig">ripgrep 14.1.1 Cargo.toml</a></li>
+</ul>
+</main>
+</body>
+</html>

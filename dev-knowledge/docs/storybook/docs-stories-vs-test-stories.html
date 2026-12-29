@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大きいデザインシステムはドキュメント用 Story と VRT・テスト用 Story を分けている</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>storybook</header>
+  <h1>大きいデザインシステムはドキュメント用 Story と VRT・テスト用 Story を分けている</h1>
+  <figure>
+    <figcaption>ボタンの 24 通りをすべて使い方一覧に載せる？</figcaption>
+    <div class="map compare">
+      <div><b>利用者向け</b><span>「保存中は再送を防ぐ」など目的が分かる例を選ぶ</span></div>
+      <div><b>画像比較向け</b><span>3 サイズ × 4 色 × 有効・無効の 2 状態を並べる</span></div>
+    </div>
+    <p>小さい赤いボタンの無効時だけ文字が欠ける不具合は、代表例に現れないかもしれない。全組み合わせはテスト対象に残す。同一ファイルで管理する場合、サイドバーから隠す指定とテスト対象から外す指定を区別する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>全組み合わせのグリッドや再現用の Story は、読み手（人・AI）にとってはノイズだが、VRT やテストには必要になる。</li>
+<li>Primer React・Grafana・Adobe Spectrum S2・Fluent UI・Khan Wonder Blocks の 5 つは、ドキュメント用とテスト用の Story を別ファイル・別ディレクトリに分けていた。</li>
+<li>分け方は「ファイル名規約＋本番ビルドから除外」「専用ディレクトリ」「別アプリ」の 3 通り。</li>
+<li>同じファイル内で分けたいなら tags を使う。<code>['!dev', '!autodocs']</code> でサイドバーとドキュメントから隠し、<code>['!test']</code> でテストから外し、<code>['!manifest']</code> で AI 向け manifest から外す。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/storybook/story-split-by-state-with-playground">状態ごとの Story と Playground を併用する</a> と、さらに VRT のために props の総当たりや RTL・ダークモード版も欲しくなる。これらを同じサイドバーに並べると、ドキュメントとしての見通しが悪くなる。公式の AI 向けガイドも、複数コンセプトを 1 Story に詰めたものは参照例として不適切としている。OSS がこの衝突をどう解いているかを整理する。</p>
+<h2>判断軸・比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>分け方</th><th>例</th><th>仕組み</th></tr></thead><tbody><tr><td>ファイル名規約＋本番ビルドから除外</td><td>Primer React <code>*.dev.stories.tsx</code>、Grafana <code>*.story.internal.tsx</code></td><td>Primer は <code>.storybook/main.ts</code> で <code>DEPLOY_ENV</code> が development 以外のとき <code>'!(*.dev).stories'</code> を指定して除外する</td></tr><tr><td>専用ディレクトリ</td><td>Adobe Spectrum S2 <code>chromatic/</code></td><td><code>generatePowerset([{ isQuiet: true }, { isDisabled: true }, { size: [...] }, { variant: [...] }])</code> で全組み合わせを生成する</td></tr><tr><td>別アプリ</td><td>Fluent UI <code>apps/vr-tests-react-components</code></td><td><code>getStoryVariant(Default, RTL / DARK_MODE / HIGH_CONTRAST)</code> で派生 Story を作る</td></tr><tr><td>同じ Storybook 内で階層を分ける</td><td>Khan Wonder Blocks <code>Testing / Snapshots</code></td><td>状態×疑似状態の <code>StateSheet</code> と、長いラベル・RTL の <code>Scenarios</code> を置き、<code>!autodocs</code> でドキュメントから外す。<code>chromatic.disableSnapshot</code> には理由のコメントを必須にしている</td></tr><tr><td>tags で分ける（公式レシピ）</td><td>Storybook docs の Tags ページ</td><td>組み合わせ用の Story を <code>['!dev', '!autodocs']</code> で隠し、まとめた combo Story を <code>['!test']</code> でテストから外す</td></tr></tbody></table></div>
+<p>確認した 13 リポジトリのうち分離していたのは 5 つで、いずれもコンポーネント数の多い大規模デザインシステムである。小規模な構成（Mantine、Chakra UI など）は分けずに、グリッド Story をそのまま置いている。</p>
+<h3>組み込みタグ（Storybook 11）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>タグ</th><th>既定</th><th>意味</th></tr></thead><tbody><tr><td><code>dev</code></td><td>付く</td><td>サイドバーに表示</td></tr><tr><td><code>test</code></td><td>付く</td><td>テスト（addon-vitest）の対象</td></tr><tr><td><code>manifest</code></td><td>付く</td><td>AI 向け components manifest に含める</td></tr><tr><td><code>autodocs</code></td><td>付かない</td><td>docs ページを生成し、その Story を載せる</td></tr><tr><td><code>play-fn</code> / <code>test-fn</code></td><td>付かない</td><td>play 関数・<code>.test</code> を持つ Story に自動で付く</td></tr></tbody></table></div>
+<p><code>!</code> を前に付けると外せる。Storybook 11 でタグ設定のキーが <code>excludeFromSidebar</code> → <code>hideFromSidebar</code>、<code>excludeFromDocsStories</code> → <code>hideFromAutodocs</code> に改名された。</p>
+<h2>指針</h2>
+<pre tabindex="0"><code class="language-tsx">/** VRT 専用：全 size × variant。ドキュメント・AI 参照には出さない */
+export const AllVariantsMatrix: Story = {
+  tags: ['!dev', '!autodocs', '!manifest'],
+  render: () =&gt; &lt;VariantMatrix /&gt;,
+  parameters: { controls: { disable: true } },
+};
+</code></pre>
+<ul>
+<li>小〜中規模なら、まずは同じファイル内でタグを使って隠す。サイドバーやドキュメントの見通しを保ったまま、テストと VRT には含められる。</li>
+<li>テスト用 Story が増えて同じファイルが読みにくくなったら、<code>*.test.stories.tsx</code> のような命名規約を決めて別ファイルに分ける。本番公開する Storybook から外したいなら <code>main.ts</code> の <code>stories</code> グロブで環境ごとに切り替える（Primer 方式）。</li>
+<li>例外を作るとき（VRT から外すなど）は理由をコメントで残す（Khan 方式）。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://storybook.js.org/docs/writing-stories/tags">Tags（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/ai/best-practices">Best practices for AI（Storybook docs）</a></li>
+<li><a href="https://github.com/primer/react/blob/main/packages/react/.storybook/main.ts">Primer React .storybook/main.ts</a></li>
+<li><a href="https://github.com/grafana/grafana/blob/main/contribute/style-guides/storybook.md">Grafana Storybook style guide</a></li>
+<li><a href="https://github.com/adobe/react-spectrum/blob/main/packages/@react-spectrum/s2/chromatic/Button.stories.tsx">Adobe Spectrum S2 chromatic/Button.stories.tsx</a></li>
+<li><a href="https://github.com/microsoft/fluentui/blob/master/apps/vr-tests-react-components/src/stories/Button/Button.stories.tsx">Fluent UI vr-tests Button.stories.tsx</a></li>
+<li><a href="https://github.com/Khan/wonder-blocks/blob/main/.agents/skills/storybook/SKILL.md">Khan Wonder Blocks storybook skill</a></li>
+</ul>
+</main>
+</body>
+</html>

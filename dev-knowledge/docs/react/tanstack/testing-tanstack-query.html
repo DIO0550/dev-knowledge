@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TanStack Query を使うコードのテストはテストごとに QueryClient を作り retry を切る</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>TanStack Query を使うコードのテストはテストごとに QueryClient を作り retry を切る</h1>
+  <figure>
+    <figcaption>失敗応答を設定したテストで、なぜ前の利用者名が見えるのか？</figcaption>
+    <div class="map timeline">
+      <div><b>テスト A</b><span>ユーザー 42 の取得に成功し、名前をキャッシュに保存</span></div>
+      <div><b>テスト間</b><span>MSW の応答を 500 に変更。キャッシュは残ったまま</span></div>
+      <div><b>テスト B</b><span>同じクライアントとキーから前の名前を読めてしまう</span></div>
+    </div>
+    <p>MSW で差し替えられるのは、次に通信したときの応答だ。例えばデータがまだ新しければ、そもそも通信が起きず 500 に到達しない。テストごとに QueryClient を新しくして応答設定も戻し、失敗をすぐ観察したい場合は再試行を切る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>QueryClient</code> はキャッシュそのものなので、テストごとに <code>new QueryClient()</code> して wrapper で渡す。使い回すとキャッシュが前のテストから漏れ、MSW のハンドラを差し替えても古い結果が返る。</li>
+<li><code>defaultOptions.queries.retry: false</code> を入れる。既定はクライアント環境で 3 回リトライ（指数バックオフ）なので、エラー系テストがタイムアウトする。</li>
+<li><code>gcTime</code> は既定 5 分のタイマーを残す。Jest で終了しない警告が出る場合は <code>gcTime: Infinity</code> にする。</li>
+<li>MSW はハンドラを <code>server.use()</code> でテスト単位に上書きし、<code>afterEach</code> で <code>resetHandlers()</code> する。キャッシュの分離と組み合わせて初めてテストが独立する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>対象は TanStack Query v5（<code>@tanstack/react-query</code> 5.108.4、確認日 2026-11）、React Testing Library の <code>renderHook</code> / <code>render</code>、MSW v2、Vitest または Jest。</p>
+<p>既存記事「古典学派での React API 呼び出し hooks テスト戦略（モック境界とテストケース数）」では、何をモックするか（HTTP 境界だけを MSW で差し替える）とテストケース数の決め方を扱った。本記事は TanStack Query 固有のセットアップ、つまりキャッシュ・リトライ・GC タイマーがテストにどう影響するかに絞る。</p>
+<h2>仕組み・仕様</h2>
+<h3>テストごとに QueryClient を作る</h3>
+<pre tabindex="0"><code class="language-tsx">export function createWrapper() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  return ({ children }: { children: React.ReactNode }) =&gt; (
+    &lt;QueryClientProvider client={queryClient}&gt;{children}&lt;/QueryClientProvider&gt;
+  )
+}
+
+test('ユーザー一覧を返す', async () =&gt; {
+  const { result } = renderHook(() =&gt; useUsers(), { wrapper: createWrapper() })
+  await waitFor(() =&gt; expect(result.current.isSuccess).toBe(true))
+  expect(result.current.data).toHaveLength(2)
+})
+</code></pre>
+<p><code>QueryClient</code> を 1 つだけ作ってファイル全体で共有すると、前のテストで成功した <code>['users']</code> のデータがキャッシュに残る。次のテストで <code>server.use()</code> によりエラーを返すように変えても、マウント直後はキャッシュの成功データが返る。<code>isSuccess</code> を待つテストは実際の取得を待たずに通り、<code>staleTime</code> を設定していればネットワークにすら行かない。共有する場合は <code>afterEach</code> で <code>queryClient.clear()</code> し、テストを並列実行しないことが前提になる（公式ドキュメントの注意書き）。</p>
+<h3>retry: false</h3>
+<p>リトライ回数は <code>retryer</code> で <code>config.retry ?? (isServer ? 0 : 3)</code> と決まる。jsdom / happy-dom ではクライアント扱いなので 3 回リトライし、遅延は 1 秒から倍々で伸びる。<code>waitFor</code> の既定タイムアウト（1 秒）ではまず終わらない。</p>
+<p>注意点として <code>defaultOptions</code> はフォールバックなので、<code>useQuery</code> 側で <code>retry: 5</code> のように明示しているクエリには効かない。そうしたクエリはリトライ設定を hook に直書きせず、<code>queryClient.setQueryDefaults</code> などクライアント側の設定に寄せておくとテストで差し替えやすい。</p>
+<h3>gcTime</h3>
+<p>使われなくなったクエリは <code>gcTime</code>（クライアント既定 5 分、サーバ扱いでは <code>Infinity</code>）後に削除されるタイマーが張られる。テスト終了後もこのタイマーが残るため、Jest では「Jest did not exit one second after the test run completed」が出ることがある。<code>gcTime: Infinity</code> にするとタイマー自体が張られない（<code>Infinity</code> は有効なタイムアウトとして扱われない）。Vitest で問題が出ていなければ必須ではない。</p>
+<h3>MSW との組み合わせ</h3>
+<pre tabindex="0"><code class="language-ts">const server = setupServer(http.get('/api/users', () =&gt; HttpResponse.json(users)))
+
+beforeAll(() =&gt; server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() =&gt; server.resetHandlers())
+afterAll(() =&gt; server.close())
+
+test('エラー時に isError になる', async () =&gt; {
+  server.use(http.get('/api/users', () =&gt; new HttpResponse(null, { status: 500 })))
+  const { result } = renderHook(() =&gt; useUsers(), { wrapper: createWrapper() })
+  await waitFor(() =&gt; expect(result.current.isError).toBe(true))
+})
+</code></pre>
+<ul>
+<li><code>fetch</code> は 4xx / 5xx で reject しないので、<code>queryFn</code> 側で <code>if (!res.ok) throw ...</code> していないとエラー系テストは <code>isSuccess</code> になる。これはテストの不備ではなく実装のバグを見つけた状態である。</li>
+<li><code>onUnhandledRequest: 'error'</code> にしておくと、<code>queryKey</code> の組み立てミスで想定外の URL を叩いたときにすぐ気付ける。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>前提データが欲しいだけなら、MSW を経由せず <code>queryClient.setQueryData(key, data)</code> でキャッシュに直接入れてから描画してもよい。その場合は wrapper を作る関数が <code>queryClient</code> も返すようにする。</li>
+<li>コンポーネントテストでも同じ wrapper を <code>render(ui, { wrapper })</code> で使う。Suspense を使うコンポーネントは wrapper に <code>Suspense</code> を足す。</li>
+<li>v5 ではカスタム logger が削除されたので、v4 時代の「テスト用に logger を黙らせる」設定は不要（そもそも渡せない）。エラー時のコンソール出力が気になる場合は MSW やテストランナー側で抑制する。</li>
+<li><code>waitFor</code> の中には <code>isSuccess</code> などの状態を待つ assertion だけを書き、データの検証はその外で行うと失敗時のメッセージが読みやすい。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/testing">Testing — TanStack Query</a></li>
+<li><a href="https://tkdodo.eu/blog/testing-react-query">Testing React Query — TkDodo</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/migrating-to-v5">Migrating to TanStack Query v5</a></li>
+<li><a href="https://mswjs.io/">Mock Service Worker</a></li>
+<li><a href="https://github.com/TanStack/query/blob/main/packages/query-core/src/retryer.ts">TanStack/query packages/query-core/src/retryer.ts</a></li>
+</ul>
+</main>
+</body>
+</html>

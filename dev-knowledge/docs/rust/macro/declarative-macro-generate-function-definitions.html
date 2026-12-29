@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宣言マクロで似た関数定義そのものを共通化する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / macro</header>
+  <h1>宣言マクロで似た関数定義そのものを共通化する</h1>
+  <figure>
+    <figcaption><code>field_a1</code> を文字列で渡せば同じ関数が作れる？</figcaption>
+    <div class="map flow">
+      <div><b>呼び出しに記述</b><span><code>update_a</code>、<code>ContainerA</code>、<code>field_a1</code>、<code>field_a2</code></span></div>
+      <div><b>コンパイル時に展開</b><span>関数名、引数の型、読み書きする場所を埋める</span></div>
+      <div><b>生成された関数</b><span><code>x.value.field_a1</code> を読んで <code>field_a2</code> に代入</span></div>
+    </div>
+    <p>文字列として渡した「field_a1」は、実行時のデータになる。マクロでは識別子として受け取るので、展開後のコードをコンパイラが通常のフィールドアクセスとして検査できる。つづりを誤って存在しない名前を渡せば、この段階で分かる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>関数を切り出すと「関数の中身」の重複は消せるが、「関数の宣言（シグネチャ含む）」の重複は残る</li>
+<li>ジェネリクスでも吸収できないケース（型・関数名・フィールド名そのものが違う）がある</li>
+<li>宣言マクロ（<code>macro_rules!</code>）は<strong>コンパイル時にコードを生成する</strong>ので、関数定義ごと生成して重複を消せる</li>
+<li>関数では渡せない「型」「識別子」を引数に取れるのがマクロの本質</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「触る型やフィールド名だけが違う、ほぼ同じ形の関数」が複数並んでしまう状況で、宣言マクロを使って関数定義そのものを生成する手段を整理する。</p>
+<p>環境: Rust（edition 2021 以降）</p>
+<h2>問題の構造</h2>
+<p>ロジックは同一だが、扱う型やフィールド名が違うだけの関数が複数並ぶ。</p>
+<pre tabindex="0"><code class="language-rust">pub fn update_a(mut x: ContainerA) {
+    let v = x.value.field_a1;
+    x.value.field_a2 = v;
+}
+
+pub fn update_b(mut x: ContainerB) {
+    let v = x.value.field_b1;
+    x.value.field_b2 = v;
+}
+
+pub fn update_c(mut x: ContainerC) {
+    let v = x.value.field_c1;
+    x.value.field_c2 = v;
+}
+</code></pre>
+<p>「共通関数に切り出せばいい」と考えがちだが、それで消えるのは中身だけで、<code>update_a</code> / <code>update_b</code> / <code>update_c</code> という<strong>関数の宣言自体</strong>は3つ書く必要がある。呼び出し側がそれぞれの関数名で参照しているなら特に。</p>
+<h2>原因</h2>
+<p>関数では以下を引数として受け取れない。</p>
+<ul>
+<li>型（<code>ContainerA</code> という型そのもの）</li>
+<li>識別子（<code>update_a</code> という関数名、<code>field_a1</code> というフィールド名）</li>
+</ul>
+<p>これらは<strong>コンパイル時に決まっていなければならない情報</strong>なので、実行時に動く関数では渡せない。ジェネリクス（<code>fn update&lt;T&gt;(...)</code>）で吸収できるのは「型」だけで、関数名やフィールド名は依然として固定。</p>
+<p>そして「関数名・フィールド名まで含めて変えたい」と思った瞬間、関数では届かない領域に入る。</p>
+<h2>解決</h2>
+<p>宣言マクロで関数定義そのものを生成する。マクロは<strong>コンパイル時にコードを展開する</strong>ので、型や識別子を引数として扱える。</p>
+<pre tabindex="0"><code class="language-rust">macro_rules! define_update_fn {
+    (
+        $fn_name:ident,       // 関数名
+        $container:ty,        // 型
+        $src_field:ident,     // 読むフィールド名
+        $dst_field:ident      // 書くフィールド名
+    ) =&gt; {
+        pub fn $fn_name(mut x: $container) {
+            let v = x.value.$src_field;
+            x.value.$dst_field = v;
+        }
+    };
+}
+
+define_update_fn!(update_a, ContainerA, field_a1, field_a2);
+define_update_fn!(update_b, ContainerB, field_b1, field_b2);
+define_update_fn!(update_c, ContainerC, field_c1, field_c2);
+</code></pre>
+<p>展開後はこうなる（手で書いたのと同じ）。</p>
+<pre tabindex="0"><code class="language-rust">pub fn update_a(mut x: ContainerA) { let v = x.value.field_a1; x.value.field_a2 = v; }
+pub fn update_b(mut x: ContainerB) { let v = x.value.field_b1; x.value.field_b2 = v; }
+pub fn update_c(mut x: ContainerC) { let v = x.value.field_c1; x.value.field_c2 = v; }
+</code></pre>
+<h3>宣言マクロと関数の違い</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>関数</th><th>宣言マクロ</th></tr></thead><tbody><tr><td>実行タイミング</td><td>実行時</td><td>コンパイル時</td></tr><tr><td>型を引数に取れる</td><td>✗</td><td>✓ (<code>$x:ty</code>)</td></tr><tr><td>識別子を引数に取れる</td><td>✗</td><td>✓ (<code>$x:ident</code>)</td></tr><tr><td>可変長引数</td><td>制限あり</td><td>自由 (<code>$($x:expr),*</code>)</td></tr><tr><td>生成されるもの</td><td>1つの実体</td><td>任意のコード片</td></tr></tbody></table></div>
+<h3>主な指定子</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>指定子</th><th>受け取れるもの</th><th>用途</th></tr></thead><tbody><tr><td><code>ident</code></td><td>識別子</td><td>関数名・変数名・フィールド名</td></tr><tr><td><code>ty</code></td><td>型</td><td><code>i32</code> / <code>MyStruct</code> / <code>Vec&lt;T&gt;</code> など</td></tr><tr><td><code>expr</code></td><td>式</td><td><code>1 + 2</code> / <code>foo()</code> など</td></tr><tr><td><code>pat</code></td><td>パターン</td><td>match のパターン部分</td></tr><tr><td><code>tt</code></td><td>トークン木</td><td>何でも（最後の手段）</td></tr><tr><td><code>$($x:expr),*</code></td><td>繰り返し</td><td>可変長引数</td></tr></tbody></table></div>
+<h3>トレードオフ</h3>
+<p>メリット:</p>
+<ul>
+<li>同じ形の関数を増やすコストがほぼゼロ</li>
+<li>「うっかり1箇所だけ修正し忘れる」事故が起きない（全部マクロから生成されるので）</li>
+</ul>
+<p>デメリット:</p>
+<ul>
+<li>IDE の補完・go-to-definition が効きにくい</li>
+<li>ビルドエラーが起きると行情報がマクロ呼び出し側に出るので原因特定がやや手間</li>
+<li>マクロを知らない人にとっては読むコストが上がる</li>
+</ul>
+<p>目安としては、<strong>2つ程度ならコピペで十分</strong>、3つ以上で「またこれ書くのか」と感じたらマクロ化を検討するくらいがちょうどよい。</p>
+<h2>まとめ</h2>
+<p>ジェネリクスで吸収できない（型だけでなく関数名・フィールド名まで変わる）似た関数定義の繰り返しは、宣言マクロで関数ごと生成して消す。マクロの本質は「コンパイル時に、関数では渡せない型や識別子を引数として受け取れる」こと。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/reference/macros-by-example.html">The Rust Reference - Macros By Example</a></li>
+<li><a href="https://veykril.github.io/tlborm/">The Little Book of Rust Macros</a></li>
+<li><a href="https://doc.rust-lang.org/rust-by-example/macros.html">Rust by Example - macro_rules!</a></li>
+</ul>
+</main>
+</body>
+</html>

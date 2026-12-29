@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust でユニットテストを実装ファイルから別ファイルに分離する（#[path] 属性）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / testing</header>
+  <h1>Rust でユニットテストを実装ファイルから別ファイルに分離する（#[path] 属性）</h1>
+  <figure>
+    <figcaption>テストを別ファイルに移すと <code>secret_bonus</code> が見えない？</figcaption>
+    <div class="map compare">
+      <div><b><code>src/calc_tests.rs</code></b><span><code>calc.rs</code> から子モジュールとして読み込み <code>super::secret_bonus()</code> を呼ぶ</span></div>
+      <div><b><code>tests/calc.rs</code></b><span>独立したテスト用クレートから公開関数を呼ぶ</span></div>
+    </div>
+    <p>本文の非公開関数が 10 を返すことを直接確かめたいなら、前者を選ぶ。親の宣言に <code>#[path = "calc_tests.rs"]</code> と <code>#[cfg(test)]</code> を付ければ、ファイルを分けてもテスト時の親子関係は保たれる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>ユニットテストは<strong>クレート内に置く必要がある</strong>。<code>tests/</code> ディレクトリは別クレート扱いになり、公開 API しか触れないため、プライベート関数のテストには使えない。</li>
+<li>ファイルの肥大化を避けたいなら、<code>#[cfg(test)] #[path = "..."] mod tests;</code> を使い、テストを別ファイルに切り出してサブモジュールとして読み込む。</li>
+<li>これなら「クレート内に置く（プライベートアクセス可）」「<code>cargo test</code> 時のみコンパイル」という公式の利点を維持したまま、物理ファイルだけ分離できる。</li>
+<li>最大の罠: <code>#[path]</code> をインラインモジュールブロックの<strong>中にネストさせない</strong>こと。トップレベルに直接書けば「実装ファイルのあるディレクトリ」基準で素直に解決されるが、non-mod-rs ファイル内でネストすると起点にモジュール名ディレクトリが付いて解決を外しやすい。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>公式（The Book）の慣習に従い、実装と同じファイルに <code>#[cfg(test)] mod tests { ... }</code> でユニットテストを書いていた。</p>
+<pre tabindex="0"><code class="language-rust">// src/calc.rs
+pub fn add(a: i32, b: i32) -&gt; i32 { /* ... */ }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // テストが増え続け、ファイルが実装の2〜3倍の行数に膨らむ
+}
+</code></pre>
+<p>トリビアルなコードでは問題ないが、現実のコードでは1ファイルの行数が2〜3倍に膨らみ、実装とテストを行き来するナビゲーションが辛くなる。「テストを別ファイルに出したい」が、単純に <code>tests/</code> へ移すとプライベート関数を呼べなくなる。</p>
+<ul>
+<li>環境: Rust 2021 edition 想定（<code>#[path]</code> 自体は古くから利用可能）</li>
+</ul>
+<h2>原因</h2>
+<p>Rust のテストは「ユニットテスト」と「統合テスト」で<strong>置き場所と見える範囲が違う</strong>。</p>
+<ul>
+<li><strong>ユニットテスト</strong>: <code>src/</code> 内のコードと同じファイル（同じクレート）に置く。だからプライベートな実装詳細をテストできる。慣習として <code>tests</code> という名前のモジュールを作り <code>#[cfg(test)]</code> を付ける。<code>#[cfg(test)]</code> は <code>cargo test</code>（テストハーネスのコンパイル）時のみ有効化され、<code>cargo build</code> の成果物には含まれないため、コンパイル時間とバイナリサイズを節約できる。</li>
+<li><strong>統合テスト</strong>: プロジェクト直下の <code>tests/</code> ディレクトリに置く。<strong>各ファイルが個別のクレートとしてコンパイルされる</strong>ため、ライブラリの公開 API しか呼べない。<code>#[cfg(test)]</code> 注釈も不要。</li>
+</ul>
+<p>つまり「テストを <code>tests/</code> に出す＝別クレート化＝プライベートにアクセスできなくなる」。プライベート関数をテストしたいユニットテストは、物理的に別ファイルにしても<strong>論理的には同じモジュールの内部</strong>である必要がある。</p>
+<h2>解決</h2>
+<p><code>#[path]</code> 属性で、テスト専用ファイルを「実装モジュールのサブモジュール」として読み込む。論理的には内部モジュールのままなので <code>use super::*;</code> でプライベート項目に届き、物理ファイルだけ分離できる。</p>
+<h3>ファイル構造</h3>
+<pre tabindex="0"><code class="language-text">src/
+├── lib.rs
+├── calc.rs           ← 実装本体だけ
+├── calc_tests.rs     ← calc のテストだけ
+├── parser.rs         ← 実装本体だけ
+└── parser_tests.rs   ← parser のテストだけ
+</code></pre>
+<h3>実装側（末尾にこれだけ足す）</h3>
+<pre tabindex="0"><code class="language-rust">// src/calc.rs
+pub fn add(a: i32, b: i32) -&gt; i32 {
+    a + b + secret_bonus()
+}
+
+fn secret_bonus() -&gt; i32 { 10 } // プライベート関数
+
+// テストを別ファイルのサブモジュールとして読み込む
+#[cfg(test)]
+#[path = "calc_tests.rs"]
+mod tests;
+</code></pre>
+<h3>テスト側（別ファイル）</h3>
+<pre tabindex="0"><code class="language-rust">// src/calc_tests.rs
+use super::*; // 親モジュール = calc の中身（プライベート含む）を取り込む
+
+#[test]
+fn test_add() {
+    assert_eq!(add(1, 2), 13); // 1 + 2 + secret_bonus(10)
+}
+
+#[test]
+fn test_secret_bonus() {
+    assert_eq!(secret_bonus(), 10); // プライベート関数にアクセス可能
+}
+</code></pre>
+<h3>テストをディレクトリにまとめたい場合</h3>
+<pre tabindex="0"><code class="language-text">src/
+├── lib.rs
+├── calc.rs
+└── tests/
+    └── calc.rs
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// src/calc.rs の末尾
+#[cfg(test)]
+#[path = "tests/calc.rs"]
+mod tests;
+</code></pre>
+<h3>注意すべき罠: #[path] の相対パス起点</h3>
+<p><code>#[path]</code> を<strong>インラインモジュールブロックの外</strong>（ファイルのトップレベル）に書いた場合、相対パスは「その属性が書かれたソースファイルがあるディレクトリ」基準で解決される。だから <code>src/calc.rs</code> のトップレベルに書けば <code>src/calc_tests.rs</code> を素直に指す。</p>
+<p>問題は<strong>インラインモジュールブロックの中</strong>に <code>#[path]</code> を書いたとき。Rust Reference の定義では:</p>
+<ul>
+<li><strong>mod-rs ファイル</strong> = ルートモジュール（<code>lib.rs</code> / <code>main.rs</code>）や <code>mod.rs</code> という名前のファイル</li>
+<li><strong>non-mod-rs ファイル</strong> = それ以外のすべてのモジュールファイル（例: <code>calc.rs</code>）</li>
+</ul>
+<p>non-mod-rs ファイル（例: <code>calc.rs</code>）の中でインラインモジュールをネストし、その内側で <code>#[path]</code> を使うと、起点パスの<strong>先頭にそのモジュール名のディレクトリが付く</strong>。つまり起点が存在しない <code>src/calc/</code> 扱いになり、隣のファイルを指したいときに解決を外しやすい。</p>
+<pre tabindex="0"><code class="language-rust">// アンチパターン: ネストするとパス起点が src/calc/ になり混乱する
+#[cfg(test)]
+mod tests {
+    #[path = "calc_tests.rs"] // → src/calc/calc_tests.rs を探しに行ってしまう
+    mod inner;
+}
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// 推奨: ファイルのトップレベル（実装本体の直下）に直接書く
+#[cfg(test)]
+#[path = "calc_tests.rs"] // → src/calc_tests.rs と素直に解決される
+mod tests;
+</code></pre>
+<p>ポイントは「ファイルの場所を基準にするか・モジュール名ディレクトリが先頭に付くか」が、<strong><code>#[path]</code> をインラインブロックの外に置くか中に置くかで切り替わる</strong>こと。<code>mod</code> でネストせずトップレベルに書けば、起点が混乱しない。</p>
+<h2>まとめ</h2>
+<p><code>#[cfg(test)] #[path = "xxx_tests.rs"] mod tests;</code> を実装ファイルの直下（トップレベル）に置けば、「ユニットテストはクレート内に置く」という原則とプライベートアクセス・<code>cargo test</code> 限定コンパイルを保ったまま、ファイルの肥大化だけを解消できる。<code>#[path]</code> をインラインモジュールブロックの中にネストすると起点にモジュール名ディレクトリが付いて崩れるので、トップレベルに直接書くこと。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/book/ch11-03-test-organization.html">Test Organization - The Rust Programming Language</a></li>
+<li><a href="https://doc.rust-lang.org/reference/conditional-compilation.html">Conditional compilation（<code>test</code> cfg の定義）- The Rust Reference</a></li>
+<li><a href="https://doc.rust-lang.org/reference/items/modules.html">Modules（<code>#[path]</code> 属性 / mod-rs・non-mod-rs の定義）- The Rust Reference</a></li>
+<li><a href="https://medium.com/better-programming/how-to-structure-unit-tests-in-rust-cc4945536a32">How To Structure Unit Tests in Rust（<code>#[path]</code> でテスト分離する手法）</a></li>
+<li><a href="http://xion.io/post/code/rust-unit-test-placement.html">Better location for unit tests in Rust（<code>#[path]</code> の解説）</a></li>
+<li><a href="https://github.com/rust-lang/rust/issues/139602">rust-lang/rust #139602（<code>#[path]</code> がモジュールディレクトリ相対である挙動の議論）</a></li>
+</ul>
+</main>
+</body>
+</html>

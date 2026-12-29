@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スナップショットテストはレビューできる範囲だけを基準として保存する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>スナップショットテストはレビューできる範囲だけを基準として保存する</h1>
+  <figure>
+    <figcaption>「送料」を「配送料」に直したら、何を承認するか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>変更後の請求書</b><span>表記と金額を別々に読む</span></div>
+      <div><b>保存した見本と比較</b><span>商品、配送料、合計の順。文言の差だけを確認</span></div>
+      <div><b>金額を直接照合</b><span>5,500 円のはずが 5,000 円なら失敗</span></div>
+    </div>
+    <p>表示変更と同時に送料の加算まで消えても、請求書全体を一括で新しい見本にすると両方を承認してしまう。金額の期待値を独立させれば、文言の更新後も 500 円の差を見つけられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>スナップショットテストは、値を比較可能な形にして保存し、以降の実行結果と照合する。</li>
+<li>保存範囲を意味のある単位に絞る。初回の保存と差分更新には期待値のレビューが必要だ。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>請求書の見出し、明細の順序、通貨表記をまとめて確認したい。発行時刻や採番 ID まで保存すると、関係のない差分が毎回発生する。</p>
+<h2>仕組み・仕様</h2>
+<p>Jest では比較対象を選び、期待する小さな構造をテスト内に記録できる。<code>invoice</code> は生成した請求書とする。</p>
+<pre tabindex="0"><code class="language-ts">expect({
+  heading: invoice.heading,
+  rows: invoice.rows.map(row =&gt; row.label),
+}).toMatchInlineSnapshot(`
+{
+  "heading": "請求明細",
+  "rows": [
+    "商品",
+    "送料",
+    "合計",
+  ],
+}
+`)
+expect(invoice.total).toBe(5500)
+</code></pre>
+<p>行の削除や入れ替えは差分で分かる。金額は別の明示的な検査を置き、書式変更と同時に誤って承認しにくくする。</p>
+<h2>使いどころ・注意点</h2>
+<p>初回に記録した出力が正しい保証はない。仕様変更時は意図した行だけ変わったか確認し、失敗を消すための一括更新は避ける。時刻が仕様なら除去せず時計を固定する。</p>
+<p>この例では同じ文字列のまま起きる折り返しや重なりは拾えない。描画結果の差は画像比較で調べる。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/visual">ビジュアルリグレッションテスト（VRT）</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/characterization">特性テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jestjs.io/docs/snapshot-testing">Jest — Snapshot Testing</a></li>
+<li><a href="https://michaelfeathers.silvrback.com/characterization-testing">Michael Feathers — Characterization Testing</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ジェネリクスとenumの使い分け — 判断軸は「型が似ている」ではなく「誰が型を決めるか」</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>ジェネリクスとenumの使い分け — 判断軸は「型が似ている」ではなく「誰が型を決めるか」</h1>
+  <figure>
+    <figcaption>封筒の中身を誰が決めるか？</figcaption>
+    <div class="map compare">
+      <div><b>呼び出し側</b><span>封筒は任意の T を包んでそのまま渡す</span></div>
+      <div><b>受け取り側</b><span>請求書なら支払い処理、領収書なら記録処理に進む</span></div>
+    </div>
+    <p>封筒に発送日を付けるだけなら、見積書が増えても処理は変わらない。中身ごとに処理を選ぶ側には、見積書を受け取ったときの判断が新たに要る。そこで扱う種類を列挙すれば、判断の追加漏れを見つけやすい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「型が似ているからジェネリクスでまとめる」は誤用。ジェネリクスが抽象化するのは<strong>型の形</strong>ではなく<strong>振る舞い</strong>（Rustではトレイト境界）。</li>
+<li>判断軸は「<strong>誰が型を決めるか</strong>」。自分が選択肢を列挙できるなら enum（TSなら判別可能ユニオン）、呼び出し側が型を差し込むならジェネリクス。</li>
+<li>ジェネリクスが軽く済む条件は2つ：<strong>固定構造の中に穴が1つ</strong>（<code>body: T</code>）、かつ <strong><code>T</code> の中身を見ない</strong>。中を見て分岐したくなった時点で列挙の仕事。</li>
+<li>アプリケーションコードでは「今すぐ差し替える必要がある」ときだけジェネリック化する。後からジェネリックにするのは易しく、剥がすのは難しい。</li>
+<li>Rust / TypeScript で結論は同じ。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>「共通部分＋固有部分」を持つ型が数種類ある（例：3種類）とき、ジェネリクス／enum／判別可能ユニオンのどれで表現するかの判断基準。</li>
+<li>Rust の <code>enum</code> と TypeScript の判別可能ユニオン（<code>type X = A | B | C</code> with <code>kind</code> タグ）を同じものとして扱う。</li>
+<li>対象外：<code>dyn Trait</code> の性能特性、GAT、TSの条件型の詳細。</li>
+</ul>
+<h2>原因</h2>
+<p><strong>ジェネリクスの <code>T</code> は「似た型」ではなく「ある振る舞いを持つ、それ以外は何でもいい型」を表す。</strong></p>
+<p>Rust公式Bookの定義では、ジェネリクスは型を抽象化し、トレイト境界でその型が提供すべきものを制約する「有界パラメトリック多相」である。したがって、フィールド構成が似ている型を「関数定義を減らすため」に <code>T</code> で括るのは、データの選択肢を型パラメータで表そうとする誤用になる。</p>
+<p>このとき起きること：</p>
+<ul>
+<li><strong>型パラメータが伝播する</strong>。<code>Entity&lt;T&gt;</code> を受け取る関数は共通部分しか触らなくても <code>fn f&lt;T&gt;(e: &amp;Entity&lt;T&gt;)</code> になる。</li>
+<li><strong>型推論が弱くなる</strong>。ターボフィッシュ <code>::&lt;&gt;</code> が呼び出しごとに必要になったら抽象化が過剰なサイン。</li>
+<li><strong>単相化のコスト</strong>。<code>T</code> ごと・クレートごとに再コンパイルされ、バイナリと compile time が増える。</li>
+<li><strong>認知コスト</strong>。具体的なコードのほうが理解しやすい（matklad）。TSでは型レベルに論理を詰めすぎると tsc が遅くなり保守性も落ちる。</li>
+</ul>
+<p>一方、選択肢を列挙する問題は enum の領分：</p>
+<ul>
+<li>閉じた集合（自分が全バリアントを管理する）なら enum が高速・明示的・網羅性チェック付き。</li>
+<li>開いた集合（ライブラリ利用者が型を足す）なら trait／ジェネリクス。</li>
+</ul>
+<h2>解決</h2>
+<h3>判断フロー</h3>
+<pre tabindex="0"><code class="language-text">固有部分の種類を自分で列挙できる？
+  ├─ Yes → enum（Rust）/ 判別可能ユニオン（TS）
+  │        共通部分は struct のフィールド / `Base &amp;` で一度だけ書く
+  └─ No（呼び出し側が型を渡す）
+       └─ 固有部分を1つのスロット（body: T）に寄せられる？
+            ├─ Yes、かつ関数は T を素通し → ジェネリクス
+            └─ No（複数プロパティに散る / T の中身で分岐したい）→ 列挙に戻す
+</code></pre>
+<h3>Rust</h3>
+<pre tabindex="0"><code class="language-rust">// ❌ 「似ているから」で T にまとめる → 型パラメータが全関数に伝播する
+struct Entity&lt;T&gt; { id: Id, at: Timestamp, body: T }
+fn touch&lt;T&gt;(e: &amp;mut Entity&lt;T&gt;) { /* id と at しか使わないのに T が必要 */ }
+
+// ✅ 列挙できるなら enum。共通部分は struct に一度だけ書く
+struct Event {
+    id: Id,
+    at: Timestamp,
+    payload: Payload,
+}
+enum Payload {
+    Text(String),
+    Count(u64),
+    Coords { x: f64, y: f64 },
+}
+impl Event {
+    // 振る舞いは impl に置く → 呼び出し側はバリアント追加の影響を受けない
+    fn describe(&amp;self) -&gt; String {
+        match &amp;self.payload {
+            Payload::Text(s) =&gt; s.clone(),
+            Payload::Count(n) =&gt; n.to_string(),
+            Payload::Coords { x, y } =&gt; format!("({x}, {y})"),
+        }
+    }
+}
+
+// ✅ ジェネリクスが正しい形：穴が1つ、中を見ない
+fn unwrap_body&lt;T&gt;(e: Entity&lt;T&gt;) -&gt; T { e.body }   // Option&lt;T&gt; / Result&lt;T, E&gt; と同じ構造
+</code></pre>
+<h3>TypeScript</h3>
+<pre tabindex="0"><code class="language-ts">// ✅ 列挙できるなら Base &amp; 判別可能ユニオン（&amp; はユニオンに分配される）
+type Base = { id: string; at: Date };
+type Event = Base &amp; (
+  | { kind: 'text';   body: string }
+  | { kind: 'count';  n: number }
+  | { kind: 'coords'; x: number; y: number }
+);
+function handle(e: Event) {
+  e.id;                     // Base 側は narrowing なしで触れる
+  switch (e.kind) {         // 固有部分だけ絞り込む（_ / default は書かない）
+    case 'text':   return e.body;
+    case 'count':  return String(e.n);
+    case 'coords': return `${e.x},${e.y}`;
+  }
+}
+
+// ✅ ジェネリクスが正しい形：穴が1つ、中を見ない
+type ApiResponse&lt;T&gt; =
+  | { status: 'success'; data: T }
+  | { status: 'error'; error: string };
+
+// ❌ T の中身を見て分岐したい → ジェネリック文脈では narrowing が効きにくい。列挙に戻す
+function bad&lt;T extends { kind: string }&gt;(r: { body: T }) {
+  if (r.body.kind === 'text') { /* 絞り込めない */ }
+}
+</code></pre>
+<h3>enum を選んだときの代償（受け入れる前提）</h3>
+<ul>
+<li>バリアント追加時、<code>impl</code>（<code>switch</code>）内の全メソッドを直す。呼び出し側に <code>match</code> を散らさず <code>impl</code> に閉じ込めれば影響範囲は局所化できるが、消えはしない（式の問題）。</li>
+<li>呼び出し側で <code>match</code> するなら <code>_ =&gt;</code> を書かない。網羅性チェックがバリアント追加時の修正箇所を全部教えてくれる（Clippy <code>wildcard_enum_match_arm</code>）。</li>
+<li>公開APIの enum へのバリアント追加は破壊的変更。ライブラリ境界では <code>#[non_exhaustive]</code>。</li>
+<li>サイズは最大バリアントに引きずられる（Clippy <code>large_enum_variant</code>）。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>「型が似ている」は判断材料にならない。「自分が列挙するか、呼び出し側が差し込むか」で決める。</li>
+<li>ジェネリクスは「穴が1つ・中を見ない」ときだけ軽い。それ以外は enum / 判別可能ユニオン。</li>
+<li>Rust も TypeScript も同じ結論。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li>The Rust Programming Language, ch10 Generic Types / ch18-01 Characteristics of OO Languages（bounded parametric polymorphism）</li>
+<li>Rust API Guidelines, Flexibility（C-GENERIC, C-OBJECT）</li>
+<li>Effective Rust, Item 12: Understand the trade-offs between generics and trait objects</li>
+<li><a href="https://matklad.github.io/2020/08/15/concrete-abstraction.html">matklad, "Code Smell: Concrete Abstraction" (2020)</a></li>
+<li><a href="https://corrode.dev/blog/simple/">Matthias Endler (corrode), "Be Simple" (2025)</a></li>
+<li><a href="https://purplesyringa.moe/blog/the-expression-problem-and-rust/">purplesyringa, "The expression problem and Rust" (2025)</a></li>
+<li><a href="https://www.brandons.me/blog/polymorphism-in-rust">Brandon's Website, "Three Kinds of Polymorphism in Rust"</a></li>
+<li><a href="https://www.totaltypescript.com/workshops/advanced-react-with-typescript/using-generics-with-components/generics-arent-always-the-answer">Total TypeScript, "Generics aren't always the answer"</a></li>
+<li><a href="https://github.com/microsoft/TypeScript/wiki/Performance">microsoft/TypeScript Wiki, Performance — Preferring Interfaces Over Intersections</a></li>
+<li><a href="https://mkosir.github.io/typescript-style-guide">mkosir/typescript-style-guide, Discriminated Union</a></li>
+</ul>
+</main>
+</body>
+</html>

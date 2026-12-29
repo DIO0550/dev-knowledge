@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>有効期限の判定は業務のタイムゾーンを指定し Clock.fixed で日付の境界を試す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / core</header>
+  <h1>有効期限の判定は業務のタイムゾーンを指定し Clock.fixed で日付の境界を試す</h1>
+  <figure>
+    <figcaption>東京で年が変わる瞬間、UTC の日付はどう見えるか？</figcaption>
+    <div class="map timeline">
+      <div><b>UTC 12 月 31 日 14 時 59 分</b><span>東京は 12 月 31 日 23 時 59 分。有効</span></div>
+      <div><b>UTC 12 月 31 日 15 時 00 分</b><span>東京は 1 月 1 日 0 時 00 分。期限切れ</span></div>
+    </div>
+    <p>この 1 分で UTC の日付は変わらない。東京の店舗で年末まで使える券を UTC の日付だけで調べると、期限を過ぎても有効と判定してしまう。時計をこの 2 時点に固定すると、実行日の影響を受けずに境界を確かめられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「12 月 31 日まで有効」の判定には、どの地域の 12 月 31 日かも必要だ。<code>LocalDate.now()</code> は実行環境のデフォルトタイムゾーンに依存する。</li>
+<li>時計が必要な処理に <code>Clock</code> を渡し、店舗のタイムゾーンで日付に変換する。日付だけで判定できるドメイン型には <code>LocalDate</code> を渡す。</li>
+<li><code>Clock.fixed</code> で現地の午前 0 時の直前とちょうどを再現し、日付が変わった瞬間の判定を確かめる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>注文で使えるクーポンは日本時間の 12 月 31 日いっぱいまで有効だ。ところが UTC で動くサーバーで <code>LocalDate.now()</code> を使うと、元日の朝にもクーポンを使えてしまう。</p>
+<h2>原因</h2>
+<p>現在の瞬間が同じでも、日付はタイムゾーンによって変わる。日本で年が明けた瞬間、UTC ではまだ 12 月 31 日の午後だ。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>現在時刻（UTC）</th><th>東京の時刻</th><th>UTC の日付で判定</th><th>東京の日付で判定</th></tr></thead><tbody><tr><td>2026-12-31 14:59:59</td><td>12 月 31 日 23:59:59</td><td>有効</td><td>有効</td></tr><tr><td>2026-12-31 15:00:00</td><td>1 月 1 日 00:00:00</td><td>有効</td><td>失効</td></tr></tbody></table></div>
+<p><code>LocalDate</code> 自体はタイムゾーンを保持しない。UTC で一度 <code>12 月 31 日</code> に変換すると、元の時刻が表のどちらの行だったかを日付からは復元できない。</p>
+<h2>解決</h2>
+<p>JDK 21 で次を <code>CouponCheck.java</code> に保存し、<code>java CouponCheck.java</code> で実行する。時計を UTC に固定したまま、注文処理が日本の日付を取り出してクーポンに渡す。</p>
+<pre tabindex="0"><code class="language-java">import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
+class CouponCheck {
+    static final ZoneId SHOP_ZONE = ZoneId.of("Asia/Tokyo");
+
+    record Coupon(LocalDate validThrough) {
+        boolean isValidOn(LocalDate today) {
+            return !today.isAfter(validThrough);
+        }
+    }
+
+    static boolean canApply(Coupon coupon, Clock clock) {
+        var today = LocalDate.now(clock.withZone(SHOP_ZONE));
+        return coupon.isValidOn(today);
+    }
+
+    public static void main(String[] args) {
+        var coupon = new Coupon(LocalDate.of(2026, 12, 31));
+        var midnight = Instant.parse("2026-12-31T15:00:00Z");
+        var before = Clock.fixed(midnight.minusSeconds(1), ZoneOffset.UTC);
+        var at = Clock.fixed(midnight, ZoneOffset.UTC);
+
+        System.out.println(coupon.isValidOn(LocalDate.now(at)));
+        System.out.println(canApply(coupon, before));
+        System.out.println(canApply(coupon, at));
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-text">true
+true
+false
+</code></pre>
+<p>1 行目と 3 行目は同じ <code>at</code> を使っている。1 行目では時計の UTC をそのまま使い、3 行目では <code>withZone</code> で東京の日付に変換した。2 行目と 3 行目を比べると、期限当日の最後の 1 秒は有効で、翌日の午前 0 時には失効している。</p>
+<p>本番では <code>canApply</code> に <code>Clock.systemUTC()</code> を渡せる。処理中に日付を何度も取得すると、途中で日付が変わる可能性がある。複数のクーポンを同じ注文に適用するなら、注文ごとに一度だけ <code>today</code> を求めて各クーポンに渡す。</p>
+<h3>時計をどこまで渡すか</h3>
+<p>Java SE 25 の API は、現在の瞬間とタイムゾーンを必要とする処理には <code>Clock</code> を、瞬間だけを必要とする処理には <code>InstantSource</code> を渡すことを推奨している。<code>Clock</code> は <code>InstantSource</code> も実装している。テストで用意した <code>Clock.fixed</code> はどちらにも渡せる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>仕様</th><th>判定に渡すもの</th><th>境界で確認すること</th></tr></thead><tbody><tr><td>店舗の 12 月 31 日まで有効</td><td>店舗のタイムゾーンで求めた <code>LocalDate</code></td><td>現地の 1 月 1 日に失効するか</td></tr><tr><td>発行から 24 時間で失効</td><td><code>InstantSource</code> から得た <code>Instant</code></td><td>発行時刻に 24 時間を足した瞬間に失効するか</td></tr><tr><td>締め処理が終わるまで前日分として扱う</td><td>締め処理が管理する業務日付</td><td>午前 0 時を過ぎても締め前なら前日扱いか</td></tr></tbody></table></div>
+<h3>OSS での使い分け（2026 年 12 月 12 日確認）</h3>
+<ul>
+<li><a href="https://github.com/spring-projects/spring-framework/blob/c4ba29fd168efee91a5640c32604ee53363c071f/spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java#L93-L106">Spring Framework のセッションストア</a> は時計を差し替えられる。<a href="https://github.com/spring-projects/spring-framework/blob/c4ba29fd168efee91a5640c32604ee53363c071f/spring-web/src/test/java/org/springframework/web/server/session/InMemoryWebSessionStoreTests.java#L59-L75">セッション失効のテスト</a>では <code>Clock.offset</code> で 31 分進め、実際に待たずに失効を確かめる。時刻を 1 点に固定したい場合は <code>fixed</code>、動く時計を基準に一定時間ずらす場合は <code>offset</code> を使う。</li>
+<li>Apache Fineract は<a href="https://github.com/apache/fineract/blob/7b90ff0d09034946e5427ff4f3156261138edf37/fineract-core/src/main/java/org/apache/fineract/infrastructure/core/service/DateUtils.java#L67-L74">テナントの現地日付</a>と、処理のコンテキストから取得する<a href="https://github.com/apache/fineract/blob/7b90ff0d09034946e5427ff4f3156261138edf37/fineract-core/src/main/java/org/apache/fineract/infrastructure/core/service/DateUtils.java#L238-L242">業務日付</a>を別々に扱う。例えば、深夜に前日分の取引を処理するときは、タイムゾーンを合わせても業務日付は決まらない。</li>
+</ul>
+<p>Spring のテスト全体で同じ時刻を使う方法は <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-test-bean-override">固定の Clock を Bean として差し替える例</a>を参照。</p>
+<h2>まとめ</h2>
+<p>期限が現地の日付、経過時間、締め処理のどれで決まるかを先に確かめる。クーポンの例では注文処理で日付を一度決め、クーポンは渡された日付と期限だけを比較する。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Clock.html">Java SE 21 API — Clock.fixed と withZone</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html">Java SE 21 API — LocalDate.now と isAfter</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/Clock.html">Java SE 25 API — Clock を渡す設計と offset</a></li>
+<li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/InstantSource.html">Java SE 25 API — InstantSource の用途</a></li>
+</ul>
+</main>
+</body>
+</html>

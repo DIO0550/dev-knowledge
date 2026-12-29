@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Functional Vertical Slice Architecture は機能で置き層で依存させ副作用を Shell に寄せる構成</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>Functional Vertical Slice Architecture は機能で置き層で依存させ副作用を Shell に寄せる構成</h1>
+  <figure>
+    <figcaption>送料無料の下限を変えるとき、どこを書き換えるか？</figcaption>
+    <div class="map flow">
+      <div><b>データ取得</b><span>応答を検証し、注文金額 4,800 円を取り出す</span></div>
+      <div><b>注文機能の計算</b><span>下限 5,000 円と比べて、あと 200 円と求める</span></div>
+      <div><b>画面とフック</b><span>「あと 200 円で送料無料」と表示する</span></div>
+    </div>
+    <p>下限を 4,500 円に変えたら、同じ注文は送料無料になる。金額と下限を渡すだけで計算を試せるようにすれば、通信や画面操作を再現せずにこの境界を検証できる。注文に関わる処理をまとめて置いても、その中で計算と外部とのやり取りは分けられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Functional Vertical Slice Architecture（FVSA）は、Colocation（変更単位で機能ごとに置く）、Layering（横断関心事は水平層に置き依存の向きを制御）、Functional Core / Imperative Shell（純粋な計算と副作用を分ける）の 3 原則を組み合わせた構成である。</li>
+<li>新規性は「FSD や bulletproof-react の機能分割」に「各スライスの内側を Core と Shell に分ける」軸を足した点にある。FSD のような固定 segment（<code>ui/</code> <code>model/</code> <code>api/</code>）は最初から切らない。</li>
+<li>hooks とコンポーネントは Shell 側に寄せ、業務ルール・状態遷移は純粋関数に出す。外部レスポンスの検証と変換は Data Access 層の境界で行う。</li>
+<li>2026-12 時点で公開直後の 1 記事＋作者のテンプレートが実装例で、コミュニティで定着した名称ではない。考え方の部品（FCIS、FSD、bulletproof-react）はそれぞれ実績がある。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象：imaimai17468 氏の Zenn 記事「Functional Vertical Slice Architecture というフロントエンドアーキテクチャのすすめ」（2026-12-05 公開）と、作者のテンプレートリポジトリ <code>imaimai-front-templete</code> の guidance 文書。</li>
+<li>記事の本文は約 12 万文字で、末尾の「既存設計との関係」節の後半（Bulletproof React のツリー以降）は今回読めていない。</li>
+<li>React（RSC を含む）を想定しているが、原則自体はフレームワーク非依存である。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>3 つの原則</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>原則</th><th>決めるもの</th><th>出典</th></tr></thead><tbody><tr><td>Colocation</td><td>コードの置き場所。基準は「何が一緒に変更されるか」</td><td>Kent C. Dodds の Colocation など</td></tr><tr><td>Layering</td><td>機能をまたぐ関心事の置き場所と依存の向き</td><td>Layered / Clean Architecture</td></tr><tr><td>Functional Core, Imperative Shell</td><td>コードの振る舞い（純粋か副作用か）</td><td>Gary Bernhardt「Boundaries」</td></tr></tbody></table></div>
+<p>記事は「FCIS はコードの配置を決めるものではなく、振る舞いを規定するもの」と位置づけている。つまり置き場所は Colocation と Layering が決め、FCIS は各ファイルの中身の性質を縛る。</p>
+<h3>層とディレクトリ</h3>
+<pre tabindex="0"><code class="language-text">src/
+├── app/          # Application: ルーティング、Feature の合成、初期化
+├── features/     # Features: 縦スライス
+│   ├── checkout/
+│   │   ├── CheckoutForm.tsx   # Core（純粋な View）
+│   │   ├── calculate.ts       # Core（価格計算）
+│   │   ├── calculate.test.ts
+│   │   ├── schema.ts          # Core（入力検証）
+│   │   ├── action.ts          # Shell（ユースケース実行）
+│   │   └── index.ts
+│   └── search/
+│       ├── SearchForm.tsx
+│       ├── filter.ts          # Core
+│       ├── query.ts           # Shell（取得・キャッシュ制御）
+│       └── index.ts
+├── domain/       # Domain: モデル、不変条件、共通ルール
+├── data/         # Data Access: 取得、永続化、外部データの変換
+└── shared/       # Shared: ui/ lib/（Core）、infrastructure/（Shell）
+</code></pre>
+<h3>依存ルール</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>許可</th><th>禁止</th></tr></thead><tbody><tr><td>App → Feature</td><td>Feature → Feature（合成は App で行う）</td></tr><tr><td>Feature → Domain / Shared</td><td>Domain → Data</td></tr><tr><td>Feature → Data（Shell からだけ）</td><td>Domain → React</td></tr><tr><td>Data → Domain / Infrastructure</td><td>Core → Shell</td></tr><tr><td>Feature 内の Shell → Core</td><td></td></tr></tbody></table></div>
+<p>作者のテンプレートでは、これを独自の oxlint ルール（feature 境界、層境界など）で機械的に強制している。</p>
+<h3>React での FCIS</h3>
+<p>記事が示す React 側の具体策は 2 つである。</p>
+<ol>
+<li><strong>派生値は state にしない</strong>：<code>useState</code> と <code>useEffect</code> で絞り込み結果を持つ代わりに、レンダー中に <code>products.filter(...)</code> で計算する（react.dev の「You Might Not Need an Effect」と同じ線）。</li>
+<li><strong>状態遷移は純粋関数にし、更新要求だけ Shell に残す</strong>：</li>
+</ol>
+<pre tabindex="0"><code class="language-ts">// Core: 新しい状態を返すだけ
+export function addToCart(cart: Cart, product: Product): Cart {
+  return { ...cart, items: [...cart.items, { productId: product.id, qty: 1 }] };
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// Shell: React に接着するだけ
+const handleAdd = (product: Product) =&gt; setCart((cart) =&gt; addToCart(cart, product));
+</code></pre>
+<p>記事は <code>useReducer</code> も「この分離を自然に表現する仕組みの一つ」としている。テンプレートの guidance はさらに踏み込み、「1 フック 1 関心事」「<code>useMount</code> のようなライフサイクルラッパー禁止」「状態遷移は export した純粋関数にし、テストはその関数を直接呼ぶ」「親に残すのは <code>useState</code>・ハンドラ・JSX だけ」と定めている。</p>
+<h3>データ取得と変換</h3>
+<p>記事は「データ取得方法は Data Access に閉じ込め、外部レスポンスの実行時検証やドメインモデルへの変換もこの境界で行う」としている。ただし手書きの mapper を必須とはしておらず、テンプレートでは「手書きのマッピングではなく Schema でデコードする」（Effect の Schema）方針である。API 型から表示用型への ViewModel 変換は扱っていない。</p>
+<h3>テスト戦略</h3>
+<ul>
+<li>Core：モックなしの単体テスト（例：プレミアム会員 10% 割引の計算）。</li>
+<li>Shell：外部システムとの結合テスト。</li>
+<li>重要なユーザー操作：E2E かコンポーネントテスト。</li>
+</ul>
+<p>記事自身が「純粋関数の単体テストだけで正しさを保証できるわけではない」と断ったうえで、Core を厚く Shell を薄くするほど外部なしでテストできる範囲が増える、と述べている。テンプレートはファイルごとのブランチカバレッジ 100% とミューテーションテストを課している。Storybook は記事にもテンプレートにも出てこない。</p>
+<h2>使いどころ・注意点</h2>
+<h3>既存手法との位置関係</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>手法</th><th>FVSA との差</th></tr></thead><tbody><tr><td>Vertical Slice Architecture（Jimmy Bogard）</td><td>水平層をほぼ捨てる。FVSA は Domain / Data / Shared の水平層を残す</td></tr><tr><td>Feature-Sliced Design</td><td>層 × slice × segment の 3 軸。FVSA は segment を固定せず、代わりに Core / Shell の軸を持つ。Data Access 層を持つ点で記事自身が「FSD そのものではなく FSD を参考にした構成」としている</td></tr><tr><td>bulletproof-react</td><td>構成は「非常に近い」と記事が評価。bulletproof-react は feature 内を <code>api/</code> <code>components/</code> <code>hooks/</code> <code>stores/</code> <code>utils/</code> で分けるが、純粋性の規律は持たない</td></tr><tr><td>Clean Architecture</td><td>依存性逆転と純粋性は別物。抽象に依存しても I/O するリポジトリを呼ぶユースケースは純粋ではないので、FCIS では取得済みの値を Core に渡す</td></tr><tr><td>PASTA Architecture（.NET）</td><td>VSA ＋ FCIS の先行例で思想は最も近い。ただし水平層を否定する点が異なる</td></tr></tbody></table></div>
+<h3>採用判断</h3>
+<ul>
+<li><strong>向いている</strong>：業務ルール（価格計算、権限判定、状態遷移）がフロントに一定量あり、それを React なしでテストしたいプロダクト。</li>
+<li><strong>過剰になりやすい</strong>：CRUD が中心で、ロジックの大半がサーバー側にある画面。Core に置く計算がほとんど残らず、層分けのコストだけが増える。</li>
+<li><strong>名称について</strong>：公開から日が浅く、はてなブックマーク数件・言及ほぼなしの段階である。「FVSA を採用している」と言っても通じないので、チーム内では「feature 分割 ＋ FCIS ＋ 依存ルールの lint」と中身で説明したほうがよい。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://zenn.dev/imaimai17468/articles/c786a7991bc272">Functional Vertical Slice Architecture というフロントエンドアーキテクチャのすすめ（Zenn）</a></li>
+<li><a href="https://github.com/imaimai17468/imaimai-front-templete">imaimai-front-templete（作者のテンプレート）</a></li>
+<li><a href="https://www.destroyallsoftware.com/talks/boundaries">Boundaries（Gary Bernhardt）</a></li>
+<li><a href="https://www.jimmybogard.com/vertical-slice-architecture/">Vertical Slice Architecture（Jimmy Bogard）</a></li>
+<li><a href="https://feature-sliced.design/">Feature-Sliced Design</a></li>
+<li><a href="https://github.com/alan2207/bulletproof-react">bulletproof-react</a></li>
+<li><a href="https://github.com/dnovhorodov/pasta-arch">PASTA Architecture</a></li>
+<li><a href="https://ricofritzsche.me/applying-functional-core-and-imperative-shell-in-practice/">Applying Functional Core and Imperative Shell in Practice（Rico Fritzsche）</a></li>
+<li><a href="https://react.dev/learn/you-might-not-need-an-effect">You Might Not Need an Effect（react.dev）</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust で trait を定義すべきか — ポリモーフィズム 4 分類と open/closed set による判断</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust で trait を定義すべきか — ポリモーフィズム 4 分類と open/closed set による判断</h1>
+  <figure>
+    <figcaption>出力形式が二つになったらトレイトを作るべきか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>要望</b><span>CSV と JSON の両方で帳票を出したい</span></div>
+      <div><b>自分たちで全形式を管理</b><span><code>enum Format</code> で列挙し <code>match</code> で処理</span></div>
+      <div><b>利用者が独自形式を追加</b><span>公開トレイトを利用者の型に実装してもらう</span></div>
+    </div>
+    <p>形式の数が同じでも、三つ目を誰が追加するかで判断が変わる。列挙型に XML を加える場合、網羅的な分岐はコンパイラが修正箇所を教えてくれる。利用者が本体を変更できないなら、自分の型に出力手順を実装できる設計が役立つ。</p>
+  </figure>
+  <figure>
+    <figcaption>公開トレイトを選ぶと必ず <code>dyn</code> が要る？</figcaption>
+    <div class="map compare">
+      <div><b>一度に一つ</b><span><code>export&lt;W: Writer&gt;</code> に具体的な書き手を渡す</span></div>
+      <div><b>種類の違う書き手を並べる</b><span><code>Vec&lt;Box&lt;dyn Writer&gt;&gt;</code> にまとめる</span></div>
+    </div>
+    <p>CSV 用と JSON 用に関数を一回ずつ呼べばよい場合、呼び出しごとに型を選べる。起動時に選んだ複数の書き手を同じ配列に入れて巡回したい場合は、共通の型が要る。後者では <code>Writer</code> をトレイトオブジェクトとして使える形に設計する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「Rust は trait をあまり使わない」は誤り。<strong>trait は Rust における唯一のインターフェース機構</strong>で、演算子・<code>?</code>・<code>for</code>・<code>async</code> など言語機能の裏側はすべて trait。</li>
+<li>正しくは「<strong>継承の代用として反射的に trait を切らない</strong>」。他言語で <code>interface</code> を書く場面の多くは、Rust では <code>enum</code> か素の <code>impl</code> で足りる。</li>
+<li>ポリモーフィズムは 4 種類に分解できる。<strong>うち 3 つは trait が中核</strong>、trait 不要なのは直和型多態（enum）だけ。</li>
+<li>判断は 1 問に集約できる: <strong>「この型の集合に、自クレートの外から新しいメンバーが追加されうるか？」</strong>
+<ul>
+<li>YES（open set）→ trait。異種コレクションに入れるなら <code>dyn Trait</code>、入れないならジェネリクス + trait 境界。</li>
+<li>NO（closed set）→ enum + <code>match</code>（網羅性チェックが効く、ヒープ確保・vtable なし）。</li>
+</ul>
+</li>
+<li>実装が 1 つしかないなら trait を作らない。public trait は<strong>シグネチャに現れる型を全部 public に引きずり出す</strong>ため、カプセル化が壊れる。</li>
+<li><code>Deref</code> で継承を模倣するのは公式に認定されたアンチパターン。</li>
+</ul><hr></aside>
+
+
+<h2>このドキュメントの射程</h2>
+<p>「Rust は Java や Go のように interface（trait）を多用しないのか？」という疑問に対して、一次情報（The Rust Programming Language / Rust API Guidelines / Rust Design Patterns / Rust Blog / Microsoft RustTraining）を根拠に、<strong>trait を切るべき場面と切るべきでない場面</strong>を判断できる状態にすることを目的とする。</p>
+<p>対象読者は、OOP 言語（Java / C# / TypeScript など）から Rust に来て「とりあえず interface を切る」癖がある人。</p>
+<p>対象 Rust バージョン: 1.86 時点（trait upcasting 安定化済み、"object safety" は "dyn compatibility" に改称済み、RPITIT は 1.75+）。</p>
+<hr>
+<h2>原因 — なぜ「trait をあまり使わない」という印象が生まれるのか</h2>
+<h3>1. Rust に継承がないため、interface の使い道の半分が消えている</h3>
+<p>公式本（The Rust Programming Language, ch18-01）は、Rust が継承を提供しないというトレードオフを選んだと明言している。継承はサブクラスが必要以上にコードを共有してしまうリスクがあり、設計を硬直させ、サブクラスに意味をなさないメソッドが生えうる。そのため Rust は、</p>
+<ul>
+<li>コード再利用 → <strong>コンポジション + trait のデフォルト実装</strong></li>
+<li>型の置き換え可能性（多態） → <strong>ジェネリクス + trait 境界</strong>（bounded parametric polymorphism）または<strong>トレイトオブジェクト</strong></li>
+</ul>
+<p>に分解して解決している。「基底クラス代わりの interface」という用途が消えるので、trait の出番が減ったように見える。</p>
+<h3>2. 閉じた多態には enum という強力な代替がある</h3>
+<p>enum は本質的に<strong>閉じた集合</strong>（有限のバリアント、外部から追加不可）で、トレイトオブジェクトは<strong>開いた集合</strong>。委譲の必要性が内部に閉じているなら enum のほうが速く、dyn 互換性のようなルールにも縛られず、存在しうるバリアントを一覧できる。</p>
+<p>Stack Overflow の定番回答でも「トレイトを実装する構造体の集合が事前に分かっているなら enum を使え。これが圧倒的にシンプルで、常にこちらを優先すべき」とされている。</p>
+<h3>3. public trait はカプセル化を壊す（Rust 特有）</h3>
+<p>trait のメソッドシグネチャに現れる型は、その trait が public である以上すべて public にせざるを得ない。「関数シグネチャに現れる型は、その関数と同等以上の可視性を持たねばならない」というルールが推移的（連鎖的）に伝播するため、内部型が公開 API に漏れ出す。</p>
+<pre tabindex="0"><code class="language-rust">mod db_logger {
+    pub(crate) struct LogEntry { /* ... */ }
+
+    pub trait Db {
+        // ❌ error: private type `LogEntry` in public interface
+        //    → LogEntry を pub にせざるを得ず、カプセル化が壊れる
+        fn put_log_entries(&amp;self, entries: Vec&lt;LogEntry&gt;);
+    }
+}
+</code></pre>
+<p>さらにクレートを跨ぐと、コヒーレンス（オーファンルール）による依存の逆流問題が起きる。
+net クレートに db を差し込みたいとき、<code>trait Db</code> を db 側に置くと net が db に依存し、net 側に置くと <code>impl net::Db for db::MyDb</code> を書くために db が net に依存する。第三の <code>core_interfaces</code> クレートに逃がす手はあるが、定義の曖昧なインターフェースの寄せ集めになりスケールしない。</p>
+<hr>
+<h2>解決</h2>
+<h3>前提: trait を「使わない」わけではない領域</h3>
+<p>標準トレイトの実装はむしろ<strong>積極的にやれ</strong>が公式指針。Rust API Guidelines のチェックリストには「型は共通トレイトを積極的に実装せよ（C-COMMON-TRAITS）」があり、<code>Copy</code>, <code>Clone</code>, <code>Eq</code>, <code>PartialEq</code>, <code>Ord</code>, <code>PartialOrd</code>, <code>Hash</code>, <code>Debug</code>, <code>Display</code>, <code>Default</code> が挙がっている。理由はオーファンルールで、impl はトレイト定義側か型定義側のどちらかのクレートに置く必要があり、<strong>型を定義した側が先回りしないと後から誰も埋められない</strong>から。</p>
+<pre tabindex="0"><code class="language-rust">use std::ops::Add;
+use std::fmt;
+
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
+struct Meters(f64);
+
+// (1) 演算子 `+` は std::ops::Add trait
+impl Add for Meters {
+    type Output = Meters;
+    fn add(self, rhs: Meters) -&gt; Meters { Meters(self.0 + rhs.0) }
+}
+
+// (2) `{}` フォーマットは Display trait
+impl fmt::Display for Meters {
+    fn fmt(&amp;self, f: &amp;mut fmt::Formatter&lt;'_&gt;) -&gt; fmt::Result {
+        write!(f, "{:.2}m", self.0)
+    }
+}
+
+// (3) `?` 演算子は From&lt;E&gt; による変換 trait
+#[derive(Debug)]
+enum AppError { Parse(std::num::ParseFloatError) }
+impl From&lt;std::num::ParseFloatError&gt; for AppError {
+    fn from(e: std::num::ParseFloatError) -&gt; Self { AppError::Parse(e) }
+}
+fn parse_meters(s: &amp;str) -&gt; Result&lt;Meters, AppError&gt; {
+    Ok(Meters(s.parse::&lt;f64&gt;()?))   // ← ここで From が呼ばれる
+}
+
+// (4) `for` ループは IntoIterator trait
+fn total(values: Vec&lt;Meters&gt;) -&gt; Meters {
+    let mut sum = Meters::default();     // ← Default
+    for v in values { sum = sum + v; }   // ← IntoIterator + Add
+    sum
+}
+</code></pre>
+<hr>
+<h3>ポリモーフィズム 4 分類</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>種類</th><th>Rust での書き方</th><th>trait を使う？</th></tr></thead><tbody><tr><td>① パラメトリック多態</td><td>ジェネリクス + trait 境界</td><td>✅ 境界として使う</td></tr><tr><td>② アドホック多態</td><td>型ごとの <code>impl Trait for T</code></td><td>✅ 中核</td></tr><tr><td>③ サブタイプ多態（実行時）</td><td><code>dyn Trait</code></td><td>✅ 中核</td></tr><tr><td>④ 直和型多態</td><td><code>enum</code> + <code>match</code></td><td>❌ 不要（ただし enum に std trait は実装する）</td></tr></tbody></table></div>
+<h4>① パラメトリック多態：ジェネリクス + trait 境界</h4>
+<pre tabindex="0"><code class="language-rust">use std::collections::HashMap;
+use std::hash::Hash;
+
+// 「キーとして使える」＝ Eq + Hash という能力の集合で抽象化
+fn count_by&lt;T, K, F&gt;(items: &amp;[T], key_fn: F) -&gt; HashMap&lt;K, usize&gt;
+where
+    K: Eq + Hash,
+    F: Fn(&amp;T) -&gt; K,
+{
+    let mut counts = HashMap::new();
+    for item in items {
+        *counts.entry(key_fn(item)).or_insert(0) += 1;
+    }
+    counts
+}
+</code></pre>
+<p>Rust は多態関数をコンパイル時に単相化し、トレイトメソッド呼び出しも型引数ごとに特殊化する。実行時コストはゼロ。</p>
+<h4>② アドホック多態：同名メソッドを型ごとに違う実装で</h4>
+<pre tabindex="0"><code class="language-rust">trait Area {
+    fn area(&amp;self) -&gt; f64;
+    // デフォルト実装（継承の「共通実装」に相当）
+    fn describe(&amp;self) -&gt; String { format!("面積は {:.2}", self.area()) }
+}
+
+struct Circle { r: f64 }
+struct Rect { w: f64, h: f64 }
+struct Triangle { base: f64, height: f64 }
+
+impl Area for Circle { fn area(&amp;self) -&gt; f64 { std::f64::consts::PI * self.r * self.r } }
+impl Area for Rect   { fn area(&amp;self) -&gt; f64 { self.w * self.h } }
+impl Area for Triangle {
+    fn area(&amp;self) -&gt; f64 { self.base * self.height / 2.0 }
+    fn describe(&amp;self) -&gt; String { format!("三角形: {:.2}", self.area()) } // 上書き
+}
+
+// 外部の型・プリミティブにも実装できる（継承では不可能）
+impl Area for (f64, f64) { fn area(&amp;self) -&gt; f64 { self.0 * self.1 } }
+impl Area for f64        { fn area(&amp;self) -&gt; f64 { self * self } }
+</code></pre>
+<h4>③ サブタイプ多態：<code>dyn Trait</code></h4>
+<pre tabindex="0"><code class="language-rust">fn main() {
+    // 異なる型を 1 つのコレクションに入れられる
+    let shapes: Vec&lt;Box&lt;dyn Area&gt;&gt; = vec![
+        Box::new(Circle { r: 1.0 }),
+        Box::new(Rect { w: 2.0, h: 3.0 }),
+    ];
+    let total: f64 = shapes.iter().map(|s| s.area()).sum();
+    println!("{total:.2}");
+}
+</code></pre>
+<h4>④ 直和型多態：enum（trait 不要）</h4>
+<pre tabindex="0"><code class="language-rust">enum Shape {
+    Circle { r: f64 },
+    Rect { w: f64, h: f64 },
+}
+
+impl Shape {
+    fn area(&amp;self) -&gt; f64 {
+        match self {
+            Shape::Circle { r } =&gt; std::f64::consts::PI * r * r,
+            Shape::Rect { w, h } =&gt; w * h,
+        }
+    }
+}
+// Box なし・vtable なし・連続メモリに並ぶ
+</code></pre>
+<p><strong>enum を選んでも std trait は実装する</strong>（「enum＝trait を使わない」ではない）:</p>
+<pre tabindex="0"><code class="language-rust">impl std::fmt::Display for Shape {
+    fn fmt(&amp;self, f: &amp;mut std::fmt::Formatter&lt;'_&gt;) -&gt; std::fmt::Result {
+        match self {
+            Shape::Circle { r } =&gt; write!(f, "円(r={r})"),
+            Shape::Rect { w, h } =&gt; write!(f, "長方形({w}×{h})"),
+        }
+    }
+}
+</code></pre>
+<hr>
+<h3>ケース別コード集</h3>
+<h4>ケース A：実装が 1 つ → trait を作らない</h4>
+<pre tabindex="0"><code class="language-rust">// ❌ Java 脳：interface を先に切る
+pub trait UserRepository {
+    fn find(&amp;self, id: u64) -&gt; Option&lt;User&gt;;
+}
+pub struct PostgresUserRepository { pool: Pool }
+impl UserRepository for PostgresUserRepository { /* ... */ }
+
+// ✅ Rust：実装が 1 つなら inherent impl で十分
+pub struct UserRepository { pool: Pool }
+impl UserRepository {
+    pub fn find(&amp;self, id: u64) -&gt; Option&lt;User&gt; { /* ... */ }
+}
+</code></pre>
+<p>どうしても差し替え口が要る場合は <strong>NVI（non-virtual interface）</strong>: trait をユーザー向けインターフェースとして露出させず、具体型でラップしてその型を基準に API を組む。trait は拡張ポイントとしては優秀だが、主インターフェースとしては使い勝手が悪い。</p>
+<pre tabindex="0"><code class="language-rust">pub(crate) trait Db {                 // ← 公開しない
+    fn put_log_entries(&amp;self, entries: Vec&lt;LogEntry&gt;);
+}
+
+pub struct Logger {
+    db: Box&lt;dyn Db + Send + Sync&gt;,    // 内部実装の詳細
+}
+
+impl Logger {
+    pub fn log(&amp;self, msg: &amp;str) { /* 公開 API は具体型のメソッドだけ */ }
+}
+</code></pre>
+<h4>ケース B：closed set → enum ディスパッチ</h4>
+<pre tabindex="0"><code class="language-rust">pub struct TempSensor { pin: u8 }
+pub struct HumiditySensor { addr: u8 }
+pub struct PressureSensor { spi_cs: u8 }
+
+impl TempSensor     { fn read(&amp;self) -&gt; f64 { 23.4 }   fn unit(&amp;self) -&gt; &amp;str { "°C" } }
+impl HumiditySensor { fn read(&amp;self) -&gt; f64 { 55.0 }   fn unit(&amp;self) -&gt; &amp;str { "%" } }
+impl PressureSensor { fn read(&amp;self) -&gt; f64 { 1013.2 } fn unit(&amp;self) -&gt; &amp;str { "hPa" } }
+
+pub enum Sensor {
+    Temp(TempSensor),
+    Humidity(HumiditySensor),
+    Pressure(PressureSensor),
+}
+
+// match の羅列が辛いときは委譲マクロ
+macro_rules! delegate {
+    ($self:expr, $m:ident $(, $a:expr)*) =&gt; {
+        match $self {
+            Sensor::Temp(s)     =&gt; s.$m($($a),*),
+            Sensor::Humidity(s) =&gt; s.$m($($a),*),
+            Sensor::Pressure(s) =&gt; s.$m($($a),*),
+        }
+    };
+}
+
+impl Sensor {
+    pub fn read(&amp;self) -&gt; f64 { delegate!(self, read) }
+    pub fn unit(&amp;self) -&gt; &amp;str { delegate!(self, unit) }
+}
+</code></pre>
+<p><strong>enum の最大の利点は網羅性検査</strong>。バリアント追加で対応漏れが全部コンパイルエラーになる（trait では起きない）。</p>
+<pre tabindex="0"><code class="language-rust">pub enum Sensor {
+    Temp(TempSensor),
+    Humidity(HumiditySensor),
+    Pressure(PressureSensor),
+    Co2(Co2Sensor),        // ← 追加
+}
+// error[E0004]: non-exhaustive patterns: `Sensor::Co2(_)` not covered
+</code></pre>
+<p>バリアントが 20 個を超える／増え続けるなら <code>enum_dispatch</code> クレートで委譲コードを自動生成する。</p>
+<h4>ケース C：open set → <code>dyn Trait</code></h4>
+<pre tabindex="0"><code class="language-rust">pub trait Plugin {
+    fn name(&amp;self) -&gt; &amp;str;
+    fn on_event(&amp;mut self, event: &amp;Event) -&gt; Result&lt;(), PluginError&gt;;
+}
+
+pub struct PluginHost { plugins: Vec&lt;Box&lt;dyn Plugin&gt;&gt; }
+
+impl PluginHost {
+    pub fn register(&amp;mut self, p: Box&lt;dyn Plugin&gt;) { self.plugins.push(p); }
+    pub fn dispatch(&amp;mut self, event: &amp;Event) {
+        for p in &amp;mut self.plugins {
+            if let Err(e) = p.on_event(event) {
+                eprintln!("plugin {} failed: {e:?}", p.name());
+            }
+        }
+    }
+}
+</code></pre>
+<p><strong>内部構造</strong>: <code>&amp;dyn Trait</code> は fat pointer で、64bit 環境ではデータポインタ 8 バイト + vtable ポインタ 8 バイトの計 16 バイト。呼び出しは vtable ポインタをロード → 関数ポインタを引く → データポインタを self として渡す。C++ の仮想関数と同程度のコストだが、Rust は vtable ポインタを fat pointer 側に持つので<strong>具体型そのものは vtable ポインタを持たない</strong>。</p>
+<pre tabindex="0"><code class="language-rust">use std::mem::size_of;
+
+trait Draw { fn draw(&amp;self); }
+struct Circle { r: f64 }
+impl Draw for Circle { fn draw(&amp;self) {} }
+
+fn main() {
+    assert_eq!(size_of::&lt;&amp;Circle&gt;(), 8);      // thin pointer
+    assert_eq!(size_of::&lt;&amp;dyn Draw&gt;(), 16);   // fat pointer
+    assert_eq!(size_of::&lt;Circle&gt;(), 8);       // 具体型に vtable ptr はない
+}
+</code></pre>
+<h4>dyn 互換性（旧・オブジェクト安全）※用語が変わっている</h4>
+<p>トレイトオブジェクトとして呼べるトレイトは現在 <strong>dyn compatible（dyn 互換）</strong> と呼ぶ。以前は "object safe / object safety" と呼ばれていた（rustdoc も「古いバージョンでは object safety と呼ばれていた」と併記する）。dyn 互換の主な条件は、すべてのスーパートレイトが dyn 互換で、関連定数・GAT（ジェネリック関連型）を持たず、ジェネリクスに依存するメソッドや <code>Self</code> を返すメソッド（<code>Clone</code> など）がないこと（通常の関連型自体は持てるが、<code>dyn Iterator&lt;Item = i32&gt;</code> のように利用時に具体型を指定する必要がある）。</p>
+<pre tabindex="0"><code class="language-rust">trait Broken {
+    fn ok(&amp;self);                    // ✅
+    fn generic&lt;T&gt;(&amp;self, x: T);      // ❌ vtable に無限の単相化は載らない
+    fn clone_me(&amp;self) -&gt; Self;      // ❌ 戻り値サイズが実行時に不明
+    fn create() -&gt; Self;             // ❌ self がない
+    const LIMIT: u32;                // ❌ 関連定数
+}
+
+// 回避策: where Self: Sized で vtable から除外
+trait Fixed {
+    fn ok(&amp;self);
+    fn generic&lt;T&gt;(&amp;self, x: T) where Self: Sized;
+    fn create() -&gt; Self where Self: Sized;
+}
+fn use_it(t: &amp;dyn Fixed) { t.ok(); }   // ✅ 通る
+</code></pre>
+<p>Rust 1.86.0（2025-04-03）で <strong>trait upcasting</strong> が安定化し、スーパートレイトのトレイトオブジェクトへ強制変換できるようになった。以前は <code>fn as_supertrait(&amp;self) -&gt; &amp;dyn Supertrait</code> のような回避メソッドが必要で、しかも 1 種類のポインタにしか効かなかった。</p>
+<pre tabindex="0"><code class="language-rust">trait Animal: std::fmt::Debug {}
+fn upcast(a: &amp;dyn Animal) -&gt; &amp;dyn std::fmt::Debug { a }  // 1.86+
+</code></pre>
+<h4>ケース D：引数の柔軟性が欲しいだけ → 既存 trait を境界に使う</h4>
+<pre tabindex="0"><code class="language-rust">use std::path::Path;
+
+// ❌ 呼び出し側に変換を強いる
+fn load_bad(path: String, tags: Vec&lt;String&gt;) { }
+
+// ✅ 既存 trait の境界で受ける
+fn load(path: impl AsRef&lt;Path&gt;, tags: &amp;[impl AsRef&lt;str&gt;]) { }
+
+fn main() {
+    load("config.toml", &amp;["a", "b"]);
+    load(String::from("config.toml"), &amp;[String::from("a")]);
+    load(std::path::PathBuf::from("x"), &amp;["a"]);
+}
+</code></pre>
+<p><strong>APIT と RPIT の違い</strong>: 引数位置の <code>impl Trait</code>（APIT）は「呼び出し側が型を選ぶ」ジェネリクスの糖衣。戻り値位置（RPIT）は「関数側が 1 つの具体型を選ぶ」。APIT ではターボフィッシュ（<code>foo::&lt;X&gt;()</code>）が使えない。</p>
+<pre tabindex="0"><code class="language-rust">// APIT: 呼び出し側が決める
+fn sum_all(iter: impl Iterator&lt;Item = i32&gt;) -&gt; i32 { iter.sum() }
+
+// RPIT: 関数側が決める（呼び出し側は Iterator としか見えない）
+fn evens(n: i32) -&gt; impl Iterator&lt;Item = i32&gt; {
+    (0..n).filter(|x| x % 2 == 0)
+}
+</code></pre>
+<p>Rust 1.75 以降はトレイト定義内でも <code>-&gt; impl Trait</code>（RPITIT）が書ける。それ以前は <code>Box&lt;dyn Iterator&gt;</code> か関連型が必要だった。</p>
+<pre tabindex="0"><code class="language-rust">trait Config {
+    fn keys(&amp;self) -&gt; impl Iterator&lt;Item = &amp;str&gt;;   // 1.75+
+}
+struct TomlConfig { entries: Vec&lt;String&gt; }
+impl Config for TomlConfig {
+    fn keys(&amp;self) -&gt; impl Iterator&lt;Item = &amp;str&gt; {
+        self.entries.iter().map(String::as_str)
+    }
+}
+</code></pre>
+<h4>ケース E：拡張トレイト（<code>Ext</code> パターン）— trait を作るのが正解の代表例</h4>
+<p>オーファンルールにより外部トレイトを外部型に実装することはできない。拡張トレイトはその標準的な回避策で、自クレートに新しいトレイトを定義し、境界を満たす任意の型にブランケット実装を与える。<code>itertools::Itertools</code>, <code>futures::StreamExt</code>, <code>tokio::io::AsyncReadExt</code>, <code>tower::ServiceExt</code> などエコシステム全体に浸透している。命名は <code>Ext</code> サフィックスが慣例。</p>
+<pre tabindex="0"><code class="language-rust">pub trait ResultExt&lt;T, E&gt; {
+    fn log_err(self, context: &amp;str) -&gt; Self;
+}
+
+impl&lt;T, E: std::fmt::Display&gt; ResultExt&lt;T, E&gt; for Result&lt;T, E&gt; {
+    fn log_err(self, context: &amp;str) -&gt; Self {
+        if let Err(e) = &amp;self { eprintln!("[{context}] {e}"); }
+        self
+    }
+}
+
+fn main() {
+    let _ = "abc".parse::&lt;i32&gt;().log_err("parsing port");
+    // [parsing port] invalid digit found in string
+}
+</code></pre>
+<h4>ケース F：マーカートレイト／型状態（多態ではない trait の用途）</h4>
+<p>メソッドを持たないトレイトは、型がある性質を持つことを示すマーカーになる（std の <code>Send</code>, <code>Sync</code>, <code>Unpin</code>, <code>Sized</code>, <code>Copy</code>）。</p>
+<pre tabindex="0"><code class="language-rust">use std::marker::PhantomData;
+
+struct Open;
+struct Closed;
+struct Door&lt;State&gt; { _state: PhantomData&lt;State&gt; }
+
+impl Door&lt;Closed&gt; {
+    fn new() -&gt; Self { Door { _state: PhantomData } }
+    fn open(self) -&gt; Door&lt;Open&gt; { Door { _state: PhantomData } }
+}
+impl Door&lt;Open&gt; {
+    fn close(self) -&gt; Door&lt;Closed&gt; { Door { _state: PhantomData } }
+    fn walk_through(&amp;self) { println!("through!"); }
+}
+
+fn main() {
+    let door = Door::new().open();
+    door.walk_through();
+    let door = door.close();
+    // door.walk_through();  // ❌ 閉じたドアは通れない（コンパイルエラー）
+}
+</code></pre>
+<p>実行時コストゼロで不正な状態遷移を禁止する用途。Rust ならではの trait の使いどころ。</p>
+<h4>ケース G：関連型 vs ジェネリック型パラメータ</h4>
+<ul>
+<li><strong>関連型</strong>: 実装する型ごとに自然な出力が 1 つだけのとき（<code>Iterator::Item</code>, <code>Deref::Target</code>, <code>Add::Output</code>）</li>
+<li><strong>ジェネリックパラメータ</strong>: 1 つの型が複数の相手に対して意味のある実装を持てるとき（<code>From&lt;T&gt;</code>, <code>AsRef&lt;T&gt;</code>, <code>PartialEq&lt;Rhs&gt;</code>）</li>
+</ul>
+<p>判断のコツ: 「このイテレータの Item は何か？」と問えるなら関連型。「これは f64 に変換できる？ String には？」と問えるならジェネリックパラメータ。</p>
+<pre tabindex="0"><code class="language-rust">// ✅ 関連型: 「この Parser の出力は何か」は 1 つに決まる
+trait Parser {
+    type Output;
+    type Error;
+    fn parse(&amp;self, input: &amp;str) -&gt; Result&lt;Self::Output, Self::Error&gt;;
+}
+struct PortParser;
+impl Parser for PortParser {
+    type Output = u16;
+    type Error = std::num::ParseIntError;
+    fn parse(&amp;self, input: &amp;str) -&gt; Result&lt;u16, Self::Error&gt; { input.parse() }
+}
+
+// ✅ ジェネリックパラメータ: 1 つの型が複数の変換先を持てる
+trait Encode&lt;Out&gt; { fn encode(&amp;self) -&gt; Out; }
+struct Packet(Vec&lt;u8&gt;);
+impl Encode&lt;String&gt;  for Packet { fn encode(&amp;self) -&gt; String  { hex(&amp;self.0) } }
+impl Encode&lt;Vec&lt;u8&gt;&gt; for Packet { fn encode(&amp;self) -&gt; Vec&lt;u8&gt; { self.0.clone() } }
+</code></pre>
+<h4>ケース H：ブランケット実装</h4>
+<p>std 自身が <code>Display</code> を実装した全型に <code>ToString</code> を付けている。ただしブランケット実装は<strong>取り返しがつかない</strong>（コヒーレンス／オーファンルールにより、後からより特殊化した実装を足せない）。</p>
+<pre tabindex="0"><code class="language-rust">pub trait Loggable { fn log_line(&amp;self) -&gt; String; }
+
+impl&lt;T: std::fmt::Debug&gt; Loggable for T {
+    fn log_line(&amp;self) -&gt; String { format!("[LOG] {self:?}") }
+}
+
+// ⚠️ この後で String だけ特別扱いはできない
+// impl Loggable for String { ... }  // error[E0119]: conflicting implementations
+</code></pre>
+<h4>ケース I：Sealed trait（公開はするが実装させない）</h4>
+<p>API Guidelines の Future proofing に「sealed トレイトで下流の実装を防ぐ（C-SEALED）」がある。ただし sealed でも public メソッドの削除やシグネチャ変更は依然として破壊的変更であり、実装しようとする利用者が無駄に苦労しないよう <strong>rustdoc に sealed である旨を書くべき</strong>とされる。</p>
+<pre tabindex="0"><code class="language-rust">mod private {
+    pub trait Sealed {}          // 外から名前を指せない
+}
+
+/// This trait is sealed and cannot be implemented outside of this crate.
+pub trait Format: private::Sealed {
+    fn extension(&amp;self) -&gt; &amp;'static str;
+}
+
+pub struct Json;
+pub struct Yaml;
+
+impl private::Sealed for Json {}
+impl private::Sealed for Yaml {}
+impl Format for Json { fn extension(&amp;self) -&gt; &amp;'static str { "json" } }
+impl Format for Yaml { fn extension(&amp;self) -&gt; &amp;'static str { "yaml" } }
+
+// 下流クレートで:
+// impl Format for Xml {}  // ❌ private::Sealed を満たせない
+</code></pre>
+<p>実例: <code>tracing</code> の <code>Value</code> は利用者コードで使うため <code>pub</code> だが、将来より高度な値システムに置き換える予定があり、その変更で壊れる下流実装を防ぐため sealed にされている。<code>sealed</code> クレートを使うと <code>#[sealed]</code> 属性で簡潔に書ける。</p>
+<h4>ケース J：<code>Deref</code> による継承の模倣（アンチパターン）</h4>
+<p>Rust Design Patterns（rust-unofficial）が公式にアンチパターンとして掲載。Rust に struct の継承はなくコンポジションを使うべきで、<code>Deref</code> はカスタムポインタ型のためのもの（<code>T</code> へのポインタから <code>T</code> を取り出すためのものであって、異なる型同士の変換のためのものではない）。</p>
+<pre tabindex="0"><code class="language-rust">use std::ops::Deref;
+
+struct Base;
+impl Base { fn shared(&amp;self) { println!("shared"); } }
+
+struct Derived { base: Base }
+
+// ❌ アンチパターン
+impl Deref for Derived {
+    type Target = Base;
+    fn deref(&amp;self) -&gt; &amp;Base { &amp;self.base }
+}
+
+// ✅ コンポジション + 明示的な委譲（ファサードメソッド）
+struct Better { base: Base }
+impl Better {
+    fn shared(&amp;self) { self.base.shared() }
+}
+</code></pre>
+<p>実害の理由も明示されている: <strong>デリファレンス経由でしか使えないメソッドやトレイトは境界チェックの際に考慮されない</strong>ため、このパターンを使ったデータ構造に対するジェネリックプログラミングが複雑化する。</p>
+<hr>
+<h3>コスト比較表</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>ジェネリクス / <code>impl Trait</code></th><th><code>dyn Trait</code></th><th>enum ディスパッチ</th></tr></thead><tbody><tr><td>ディスパッチ</td><td>静的（単相化）</td><td>動的（vtable）</td><td><code>match</code> 分岐</td></tr><tr><td>呼び出しコスト</td><td>ゼロ（インライン化される）</td><td>1 段のポインタ間接</td><td>分岐予測</td></tr><tr><td>インライン化</td><td>✅</td><td>❌</td><td>✅</td></tr><tr><td>ヒープ確保</td><td>なし</td><td>通常 Box で発生</td><td>なし（インライン格納）</td></tr><tr><td>ポインタ幅</td><td>thin（1 word）</td><td>fat（2 words）</td><td>—</td></tr><tr><td>バイナリサイズ</td><td>型ごとにコピーが増える</td><td>コード共有で小さい</td><td>バリアントごとに1コピー</td></tr><tr><td>異種コレクション</td><td>❌</td><td>✅</td><td>✅</td></tr><tr><td>外部からの型追加</td><td>✅</td><td>✅</td><td>❌（閉じた集合）</td></tr><tr><td>dyn 互換性の制約</td><td>不要</td><td>必要</td><td>不要</td></tr><tr><td>網羅性チェック</td><td>❌</td><td>❌</td><td>✅</td></tr></tbody></table></div>
+<p>数百万回まわるタイトループでは静的 / 動的の差が 2〜10 倍になりうる一方、コールドパス・設定・プラグイン用途では <code>dyn</code> の柔軟性のほうが価値がある。</p>
+<hr>
+<h3>意思決定フロー</h3>
+<pre tabindex="0"><code class="language-text">その振る舞いは std トレイト（Display/From/Iterator/…）で表せる？
+├── YES → 迷わず impl / derive する（C-COMMON-TRAITS）
+└── NO
+     ↓
+   実装は 2 つ以上ある？
+   ├── NO → trait を作らない。inherent impl で書く
+   └── YES
+        ↓
+      実装の集合は自クレートで閉じている？
+      ├── YES → enum ディスパッチ
+      │          （公開 API にしたいなら trait は pub(crate) に隠して NVI）
+      └── NO（外部が実装を足す）
+           ↓
+         異種コレクションに入れる／API 境界を跨ぐ？
+         ├── YES → dyn Trait（dyn 互換性に注意）
+         └── NO  → ジェネリクス + trait 境界（ゼロコスト）
+              ↓
+            将来トレイトを変更する可能性がある？
+            └── YES → sealed trait で封印（C-SEALED）
+</code></pre>
+<hr>
+<h2>まとめ</h2>
+<ul>
+<li><strong>trait は Rust の中核</strong>。std トレイトの実装（<code>derive</code> 含む）はケチらない。オーファンルールにより、型を定義した側が実装しないと後から誰も埋められない。</li>
+<li>自作 trait を切る判断は <strong>「open set か closed set か」</strong> の 1 問。閉じているなら enum、開いているなら trait。</li>
+<li><strong>実装が 1 つなら trait を作らない</strong>。public trait は可視性の伝播で内部型を公開 API に引きずり出す。差し替え口が要るなら NVI で <code>pub(crate)</code> に隠す。</li>
+<li><strong>継承の代替に <code>Deref</code> を使わない</strong>。コンポジション + 明示委譲。</li>
+<li>trait が真価を発揮するのは、拡張トレイト（<code>Ext</code>）、マーカー／型状態、ブランケット実装、真のプラグイン境界。ここは遠慮なく使う。</li>
+<li>ポリモーフィズムを避けているのではなく、<strong>サブタイプ多態（<code>dyn</code>）を第一選択にしないだけ</strong>。4 分類のうち 3 つは trait が中核。</li>
+</ul>
+<hr>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/book/ch18-01-what-is-oo.html">The Rust Programming Language ch18-01「Characteristics of Object-Oriented Languages」— 継承を採らない理由、bounded parametric polymorphism</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch18-02-trait-objects.html">The Rust Programming Language ch18-02「Using Trait Objects That Allow for Values of Different Types」</a></li>
+<li><a href="https://blog.rust-lang.org/2015/05/11/traits/">Rust Blog「Abstraction without overhead: traits in Rust」(Aaron Turon, 2015) — trait は Rust における唯一のインターフェース概念</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/checklist.html">Rust API Guidelines: Checklist（C-COMMON-TRAITS / C-SEALED / C-OBJECT）</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/future-proofing.html">Rust API Guidelines: Future proofing（sealed trait パターン）</a></li>
+<li><a href="https://rust-unofficial.github.io/patterns/anti_patterns/deref.html">Rust Design Patterns: Deref polymorphism（アンチパターン）</a></li>
+<li><a href="https://rust-unofficial.github.io/patterns/functional/generics-type-classes.html">Rust Design Patterns: Generics as Type Classes</a></li>
+<li><a href="https://www.possiblerust.com/guide/enum-or-trait-object">Possible Rust「Enum or Trait Object」— closed set / open set の整理</a></li>
+<li><a href="https://jmmv.dev/2022/04/rust-traits-and-dependency-injection.html">Julio Merino「Rust traits and dependency injection」— public trait による可視性の漏れ</a></li>
+<li><a href="https://lobste.rs/s/yqm4uc/rust_traits_dependency_injection">Lobsters 上の議論（NVI / クレート間コヒーレンス問題）</a></li>
+<li><a href="https://microsoft.github.io/RustTraining/rust-patterns-book/ch02-traits-in-depth.html">Microsoft RustTraining「Rust Patterns &amp; Engineering How-Tos」ch02 Traits In Depth — vtable / fat pointer / enum dispatch / 拡張トレイト</a></li>
+<li><a href="https://blog.rust-lang.org/2025/04/03/Rust-1.86.0/">Announcing Rust 1.86.0 — trait upcasting の安定化</a></li>
+<li><a href="https://github.com/rust-lang/lang-team/issues/286">lang-team issue #286「rename "object safety" to "dyn compatibility"」</a></li>
+<li><a href="https://zenn.dev/j5ik2o/articles/045737392958a3">Zenn「Rust での抽象化 3パターンについて」— Rust way 的には多態は enum が基本</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World にはシナリオ内で引き継ぐ値だけを置く</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>cucumber</header>
+  <h1>World にはシナリオ内で引き継ぐ値だけを置く</h1>
+  <figure>
+    <figcaption>再送したら初回と違う番号が返った。違いを検出できるか？</figcaption>
+    <div class="map compare">
+      <div><b>一つの欄を上書き</b><span>42 の後に 57 を入れると 57 だけが残る</span></div>
+      <div><b>用途ごとに記録</b><span>初回の 42 と再送の 57 が両方残る</span></div>
+    </div>
+    <p>二度目の代入で初回の番号を失うと、最後の応答を自分自身と比べてしまう。シナリオ内で必要な二つの値を別々に記録し、次のシナリオでは新しい World から始める。外部の注文履歴はそれでも残る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Cucumber.js の World はシナリオごとに生成される。注文の受付キーや初回の応答など、後続のステップで使う値を保持する。</li>
+<li>初回と再送を比較するなら <code>lastResponse</code> だけでは足りない。比較したい値に別々の名前を付ける。</li>
+<li>DB・キュー・テストユーザーは別途分離する。World の初期化だけでは外部の状態は戻らない。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>Cucumber.js 13.3.0 と TypeScript を例に、注文 API に同じ内容を再送するシナリオを考える。初回に作られた注文と、再送で返った注文を比べる必要がある。</p>
+<h2>仕組み・仕様</h2>
+<h3>値を使い終わるまでの期間で分ける</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>値</th><th>保存場所</th><th>理由</th></tr></thead><tbody><tr><td>JSON への変換途中の値</td><td>関数のローカル変数</td><td>次のステップは読まない</td></tr><tr><td>受付キー、数量、最初の注文番号</td><td><code>this.order.original</code></td><td>再送の入力と結果の照合に使う</td></tr><tr><td>再送への応答</td><td><code>this.order.retry</code></td><td>初回の応答を消さずに比較する</td></tr><tr><td>API の接続先</td><td>設定から渡す</td><td>実行環境ごとに決める</td></tr><tr><td>DB の行、送信済みイベント</td><td>テスト専用の環境または名前空間</td><td>JavaScript のオブジェクトの外に残る</td></tr></tbody></table></div>
+<h3>ステップ間で使う状態に型を付ける</h3>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/step-dependencies">共通クライアント</a> の戻り値を参照する。初回の注文と再送結果は前提や操作が終わるまで存在しないので、未設定の状態を型に含める。</p>
+<pre tabindex="0"><code class="language-typescript">// support/world.ts
+import { setWorldConstructor, World } from '@cucumber/cucumber'
+import type { placeOrder } from '../clients/orders'
+
+type OriginalOrder = { key: string; quantity: number; id: string }
+
+export class ShopWorld extends World {
+  readonly baseURL = new URL(this.parameters.baseURL)
+  readonly order: {
+    original?: OriginalOrder
+    retry?: Awaited&lt;ReturnType&lt;typeof placeOrder&gt;&gt;
+  } = {}
+}
+
+setWorldConstructor(ShopWorld)
+</code></pre>
+<p>設定の <code>worldParameters.baseURL</code> にテスト対象の URL を渡し、起動時に <code>support/world.ts</code> を読み込む。ステップ側の <code>import type</code> は実行時に消えるため、型の参照だけでは登録処理は走らない。<code>this</code> で World を受け取るステップは <a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/assertion-boundaries">通常の function で定義する</a>。</p>
+<h3>増えた状態をどう整理するか</h3>
+<p><a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/potentiel.world.ts#L98-L114">Potentiel のルート World</a> は業務ごとのオブジェクトを作る。<a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/projet/laur%C3%A9at/laur%C3%A9at.world.ts#L92-L96">その中の株主変更用 World</a> は <a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/projet/laur%C3%A9at/actionnaire/actionnaire.world.ts#L12-L44">手続き別の fixture</a> を持つ。最初から同じ階層を作る必要はない。注文と決済のように独立して変わる部分が現れたら、<code>order</code> と <code>payment</code> を分ける。</p>
+<h2>使いどころ・注意点</h2>
+<p>同じユーザーの注文履歴を 2 ワーカーで更新すると、両者が別の World を持っていても履歴に相手の注文が混ざる。受付キーを毎回変えても「履歴が 1 件」という検証は安定しない。ユーザーや DB を分けるか、仕様に合う範囲で対象を絞る。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>タイミング</th><th>担当</th></tr></thead><tbody><tr><td>Before</td><td>専用の DB・ユーザーや接続など、仕様の背景に出ない技術的な準備</td></tr><tr><td>Given</td><td>「すでに注文済み」など、読み手が知る必要のある業務上の前提</td></tr><tr><td>After</td><td>自分のテストが確保した資源を回収。途中までしか準備できなかった場合も考慮する</td></tr></tbody></table></div>
+<p><a href="https://github.com/gotenberg/gotenberg/blob/d2fcc88c9be730033dbf9f7318b1fe42a761f805/test/integration/scenario/scenario.go#L112-L123">Gotenberg の開始処理</a> はシナリオ専用の作業ディレクトリを作り、<a href="https://github.com/gotenberg/gotenberg/blob/d2fcc88c9be730033dbf9f7318b1fe42a761f805/test/integration/scenario/steps_request.go#L17-L35">コンテナの確保</a> は条件に応じてプールも使う。重い資源を再利用するときは、次のシナリオへ状態を持ち越さない条件を明確にする。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://github.com/cucumber/cucumber-js/blob/main/docs/support_files/world.md">Cucumber.js の World</a></li>
+<li><a href="https://github.com/cucumber/cucumber-js/blob/main/docs/support_files/hooks.md">Cucumber.js の hooks</a></li>
+<li><a href="https://cucumber.io/docs/cucumber/state/">Cucumber の状態管理</a></li>
+</ul>
+</main>
+</body>
+</html>

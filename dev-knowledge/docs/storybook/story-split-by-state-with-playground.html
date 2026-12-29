@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Story は状態ごとの固定 Story と Controls 付き Playground を併用して分ける</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>storybook</header>
+  <h1>Story は状態ごとの固定 Story と Controls 付き Playground を併用して分ける</h1>
+  <figure>
+    <figcaption>「読み込み中」と「サイズ違い」は同じ分け方でよい？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>確認したいこと</b><span>保存ボタンの表示を確認する</span></div>
+      <div><b>状態の共有</b><span><code>Loading</code> を開けばすぐに待機中の表示になる</span></div>
+      <div><b>大小の比較</b><span><code>Sizes</code> に小・中・大を並べる</span></div>
+      <div><b>自由な試行</b><span><code>Playground</code> でラベルと幅を変える</span></div>
+    </div>
+    <p>レビューで「保存中のアイコンがずれる」と報告するなら、固定した状態へのリンクが使いやすい。一方、どの文字数で折り返すかを探すときは、文字列を少しずつ変えられる方がよい。再現した組み合わせは固定例の候補になる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>主要 OSS デザインシステムで最も多いのは「Controls で全 props を触れる Default / Playground 1 本 ＋ 見た目が変わる状態ごとの固定 Story」の併用で、Playground 1 本だけで済ませている例は見つからなかった。</li>
+<li>通常・無効・エラー・ロード中・空・長文など、到達したい状態はサイドバーから 1 クリックで開ける固定 Story にする。Controls で手動切り替えさせない。</li>
+<li>prop の値違い（size・variant など）は「1 Story に複数の値を並べる」のが多数派（確認した 13 件中 10 件）で、値ごとに Story を分けるのは Primer・Carbon など少数。公式の AI 向けガイドが避けるべきとするのは「サイズとバリアントのように別コンセプトを 1 Story に詰めること」で、同じコンセプトの値を並べるのは問題ないとしている。</li>
+<li>迷ったら「ドキュメントとして読ませる Story は 1 コンセプトずつ」「全組み合わせのグリッドはテスト用に別枠」と役割で分けると、両方の流派と矛盾しない。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>Storybook のレビューでは「似た Story が並んで違いがわからない」「目的の状態に到達しにくい」といった、コードとしては正しいが使いにくい問題が起きやすい。どこまで Story を分け、どこから Controls に任せるかの判断軸を、公式ドキュメント（Storybook 11 時点）と OSS の実例から整理する。</p>
+<p>対象は Storybook 9〜11（2026-12 時点の最新は 11.0）。CSF 3 / CSF 4 のどちらでも考え方は同じである。</p>
+<h2>判断軸・比較</h2>
+<h3>公式の立場</h3>
+<ul>
+<li>一般向けの Writing stories ドキュメントは「A story captures the rendered state of a UI component.」と述べ、1 コンポーネントに複数 Story を持つことを前提にしている。ただし「状態ごとに 1 Story」という明示ルールはない。</li>
+<li>明示ルールがあるのは AI 向けの Best practices と <code>/write-stories</code> スキルである。
+<ul>
+<li>「they should demonstrate one concept or use case」（1 Story = 1 コンセプト）。</li>
+<li>サイズとバリアントを 1 Story にまとめた例を「demonstrates too many concepts at once」として悪例に挙げる。一方で、同じコンセプト（例：disabled のボタン）を複数並べるのは問題ないとしている。</li>
+<li><code>/write-stories</code> は「到達可能な状態（variants, loading, empty, error, disabled）ごとに 1 Story、realistic な props で書く」と指示する。</li>
+</ul>
+</li>
+<li>Controls / Args のドキュメントは「いつ Story を分け、いつ Controls に任せるか」については何も言っていない。</li>
+</ul>
+<h3>OSS の実例（Button 等を中心に 13 リポジトリを確認）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>構成</th><th>例</th><th>件数</th></tr></thead><tbody><tr><td>Controls 付き Default/Playground ＋ 状態別の固定 Story</td><td>Primer React, Carbon, Grafana, GitLab UI, Adobe Spectrum S2, Khan Wonder Blocks ほか</td><td>7</td></tr><tr><td>固定 Story のみ（Controls をほぼ使わない）</td><td>Mantine, Chakra UI v3, Twilio Paste, Shopify Polaris</td><td>4</td></tr><tr><td>Playground 1 本のみ</td><td>なし</td><td>0</td></tr></tbody></table></div>
+<ul>
+<li>Primer React は CONTRIBUTING でファイル構成を決めている。<code>Xxx.stories.tsx</code> に Default と Playground、<code>Xxx.features.stories.tsx</code> に機能・状態ごとの固定 Story、<code>Xxx.examples.stories.tsx</code> に実用例を置く。確認した 8 コンポーネントすべてがこの構成だった。</li>
+<li>GitLab UI は <code>Default.args = generateProps()</code> を基点にし、<code>LoadingButton</code> などは <code>generateProps({ loading: true })</code> と差分の args だけを渡す。</li>
+<li>Grafana のスタイルガイドは「props の値違いは Controls で足りるので新しい Story は不要」「バグは Story で再現せよ」としており、値違いを Controls 側に寄せる流派である。</li>
+<li>Khan Wonder Blocks のガイドラインは「Default は Controls で操作可能にする」「取りうる状態はすべて Story にする（VRT のため）」の両方を求める。</li>
+</ul>
+<h3>値の違いをどう見せるか</h3>
+<p>値だけが違う Story（<code>type</code> が text / number / password …）の扱いは流派が分かれる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方針</th><th>例</th><th>向いている場面</th></tr></thead><tbody><tr><td>値ごとに Story を分ける</td><td>Primer features（Primary / Danger / Invisible）、Carbon（Secondary / Ghost …）</td><td>値ごとに使いどころ（なぜ使うか）の説明がある。ドキュメント・AI の参照例にしたい</td></tr><tr><td>1 Story にグリッドで並べる</td><td>Grafana <code>Examples</code>、GitLab UI <code>Sizes</code>、Fluent <code>Size</code>、Mantine <code>Sizes</code>、Chakra <code>Variants</code> など 10 件</td><td>違いを横並びで比較したい。VRT で全組み合わせを撮りたい</td></tr><tr><td>Controls の select で切り替える</td><td>Grafana のスタイルガイド、起点にした Zenn 記事</td><td>見た目がほぼ同じで、説明すべき差もない</td></tr></tbody></table></div>
+<h2>指針</h2>
+<pre tabindex="0"><code class="language-tsx">// CSF 3 での最小例（CSF 4 でも構成は同じ）
+const meta = {
+  component: TextField,
+  args: { placeholder: '例：山田 太郎', onChange: fn() },
+} satisfies Meta&lt;typeof TextField&gt;;
+export default meta;
+type Story = StoryObj&lt;typeof meta&gt;;
+
+/** Controls で全 props を試すための入口 */
+export const Playground: Story = {};
+
+/** 送信前バリデーションで必須エラーになったとき */
+export const WithError: Story = {
+  args: { error: '必須項目です' },
+};
+
+/** 長い入力値が折り返さず省略されることを確認する */
+export const WithLongValue: Story = {
+  args: { value: '東京都千代田区丸の内一丁目九番二号 グラントウキョウサウスタワー 二十階' },
+};
+
+export const Disabled: Story = { args: { disabled: true } };
+</code></pre>
+<ul>
+<li>入口として Controls 付きの Playground（または Default）を 1 本置く。</li>
+<li>見た目や構成が変わる状態（エラー、無効、ロード中、空、長文、データ多数）は固定 Story にする。サイドバーの名前だけで状態がわかるよう <code>With*</code> や状態名で命名する（<code>Story1</code> や <code>Test</code> は避ける）。</li>
+<li>値違いは「比較したいなら 1 Story に並べる（多数派）」「値ごとに説明すべき使い分けがあるなら Story を分ける」「差がないなら Controls」で判断する。複数の軸（size × variant など）を総当たりしたグリッドは AI 参照例としては不向きなので、manifest から外す（<code>tags: ['!manifest']</code>）か、テスト用 Story として分ける（<a href="https://dio0550.github.io/dev-knowledge/docs/storybook/docs-stories-vs-test-stories">ドキュメント用 Story とテスト用 Story を分ける</a>）。</li>
+<li>ダミーデータは「テスト」「aaa」ではなく実際に出る文言・桁数・件数に寄せる。Primer の DataTable は実在しそうなリポジトリ名と相対時刻で行データを組み、<code>WithNoContent</code> / <code>WithLoading</code> / <code>WithNetworkError</code> を固定 Story にしている。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://zenn.dev/skiyaki_dev/articles/a24dc6513b735e">今、Storybookのコードレビューでやっていること（Zenn）</a></li>
+<li><a href="https://storybook.js.org/docs/writing-stories">Writing stories（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/ai/best-practices">Best practices for AI（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/ai/skills/write-stories">write-stories skill（Storybook docs）</a></li>
+<li><a href="https://github.com/primer/react/blob/main/contributor-docs/CONTRIBUTING.md">Primer React CONTRIBUTING</a></li>
+<li><a href="https://github.com/primer/react/blob/main/packages/react/src/Button/Button.features.stories.tsx">Primer React Button.features.stories.tsx</a></li>
+<li><a href="https://github.com/grafana/grafana/blob/main/contribute/style-guides/storybook.md">Grafana Storybook style guide</a></li>
+<li><a href="https://gitlab.com/gitlab-org/gitlab-ui/-/blob/main/src/components/base/button/button.stories.js">GitLab UI button.stories.js</a></li>
+<li><a href="https://github.com/Khan/wonder-blocks/blob/main/.agents/skills/storybook/SKILL.md">Khan Wonder Blocks storybook skill</a></li>
+</ul>
+</main>
+</body>
+</html>

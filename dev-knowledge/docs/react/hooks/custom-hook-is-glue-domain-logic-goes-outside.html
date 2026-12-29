@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カスタムフックは React への接着を担いドメインの計算は外の関数や store に置く</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>カスタムフックは React への接着を担いドメインの計算は外の関数や store に置く</h1>
+  <figure>
+    <figcaption>買い物かごの合計金額を求めるのに、React はどこで必要か？</figcaption>
+    <div class="map flow">
+      <div><b>フック</b><span>選択中の数量 3 を state から読む</span></div>
+      <div><b>通常の関数</b><span>単価 800 円と数量 3 から 2,400 円を返す</span></div>
+      <div><b>画面</b><span>金額を表示し、次の入力を受け付ける</span></div>
+    </div>
+    <p>真ん中の関数には、数量がボタンで選ばれたかファイルから読み込まれたかは関係ない。試しに単価 800 円と数量 0 を直接渡すと、画面を開かずに空のかごの扱いを検証できる。数量が変わるたびに再計算の機会を作るのは React の役割だ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>判断軸は「その処理が React の機能（state・effect・context・subscription）を必要とするか」。必要ないなら、そもそもフックにしない。react.dev も「フックを呼ばない関数に <code>use</code> を付けるな」と明言している。</li>
+<li>React 公式は「ドメインロジックをフックに入れるな」とは言っていない。ただし状態遷移は reducer（純粋関数）としてコンポーネントの外に出し、単体でテストできると勧めている。</li>
+<li>「フックは純粋であるべき」という規則は、この論点を決めない。純粋なドメイン計算はレンダー中に走っても規則違反ではない。</li>
+<li>流派は 4 つ（接着派、store 派、フック＝プレゼンター派、サーバー状態ライブラリ派）。ドメイン比重が大きい OSS（Excalidraw、Bluesky）ほど、ドメインを React の外に出してフックを薄くしている。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>カスタムフックの内側に何を残すか、つまり「ビジネスルール・計算・状態遷移をフックに書くのか、state と副作用の接着だけにするのか」を検証する。</p>
+<p>既存記事との分担は次のとおり。</p>
+<ul>
+<li>いつフックに抽出するか：<a href="https://dio0550.github.io/dev-knowledge/docs/react/hooks/%E3%82%AB%E3%82%B9%E3%82%BF%E3%83%A0%E3%83%95%E3%83%83%E3%82%AF%E3%81%B8%E3%81%AE%E6%8A%BD%E5%87%BA%E5%9F%BA%E6%BA%96%E3%81%A8%E3%83%86%E3%82%B9%E3%82%BF%E3%83%93%E3%83%AA%E3%83%86%E3%82%A3%E3%81%AE%E4%BD%8D%E7%BD%AE%E3%81%A5%E3%81%91">カスタムフックへの抽出基準とテスタビリティの位置づけ</a></li>
+<li>フックと JSX の分離：<a href="https://dio0550.github.io/dev-knowledge/docs/react/pattern/hooks%E3%81%A8UI%E3%81%AE%E5%88%86%E9%9B%A2%E5%8E%9F%E5%89%87%E3%81%A8headless%E3%81%AE%E5%AE%9F%E8%A3%852%E6%B4%BE">hooks と UI の分離原則と headless の実装 2 派</a></li>
+<li>この考え方を構成全体に広げたもの：<a href="https://dio0550.github.io/dev-knowledge/docs/react/pattern/functional-vertical-slice-architecture">Functional Vertical Slice Architecture</a></li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>一次資料が言っていること・言っていないこと</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>資料</th><th>言っていること</th></tr></thead><tbody><tr><td>react.dev「Reusing Logic with Custom Hooks」</td><td>共有するのは stateful logic で、state そのものではない。<code>useMount</code> のようなライフサイクルラッパーは避ける。高レベルの具体的なユースケースに名前を付ける。時間が経てば Effect の大半はカスタムフックの中に入る。フックを呼ばない関数はフックにしない</td></tr><tr><td>react.dev「Extracting State Logic into a Reducer」</td><td>reducer はコンポーネントに依存しない純粋関数なので、別ファイルに出して単体でテストできる。reducer は副作用を持ってはならない</td></tr><tr><td>react.dev「You Might Not Need an Effect」</td><td>外部システムが関わらないなら Effect は要らない。2 つのイベントハンドラで共有するロジックは普通の関数に出す</td></tr><tr><td>Dan Abramov「Why Do Hooks Rely on Call Order?」</td><td>カスタムフックは stateful logic（state ＋ effect）をコンポーネントから取り出す単位</td></tr><tr><td>Redux Style Guide</td><td>できるだけ多くのロジックを reducer に置く（テストしやすいから）</td></tr><tr><td>TkDodo「Creating Query Abstractions」（2026-02）</td><td><code>useQuery</code> を包むカスタムフックは抽象として適切でない。フックはコンポーネント内でしか使えず、loader や prefetch、<code>useSuspenseQuery</code> で再利用できない。<code>queryOptions</code> を第一選択にする</td></tr></tbody></table></div>
+<p>「Components and Hooks must be pure」の純粋性は、冪等であること、レンダー中に副作用を起こさないこと、外部を変更しないことを指す。ドメイン計算がフック内にあっても違反ではないので、「フックは純粋であるべきだからドメインを持つな」という論法は成り立たない。根拠にできるのは「フックを呼ばないならフックにするな」と「reducer は外に出してテストできる」の 2 点である。</p>
+<h3>4 つの流派</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>流派</th><th>主張</th><th>代表的な出典</th></tr></thead><tbody><tr><td>接着派（Functional Core / Imperative Shell）</td><td>フックは薄いシェル。ドメインは純粋関数かクラスに置く</td><td>martinfowler.com の Juntao Qiu 記事、Alex Bespoyasov「hooks は合成の道具でロジックの置き場ではない」、Johannes Kettmann の <code>src/domain/</code></td></tr><tr><td>store 派</td><td>業務ロジックは reducer・slice・store の action に置き、フックは selector で読むだけ</td><td>Redux Style Guide、Zustand（action は store に同居が推奨）</td></tr><tr><td>フック＝プレゼンター派</td><td>コンポーネントを Humble Object とみなし、ロジックはカスタムフックに集めて <code>renderHook</code> でテストする</td><td>r/reactjs「the case for writing business logic in custom hooks」、Zenn「React Behaviour パターン」</td></tr><tr><td>サーバー状態ライブラリ派</td><td>TanStack Query がサーバー状態を担うので、自作フック自体を薄くするか作らない</td><td>TkDodo の <code>queryOptions</code> 推し</td></tr></tbody></table></div>
+<p>接着派とプレゼンター派の本当の違いは、テスト単位を React の外に置くか内に置くかである。プレゼンター派の記事でも「純粋な計算は別関数に出す」と書いたうえで「ビジネスロジックは小さなフックに切り出す」とも書いているものが多く、境界の定義そのものが揺れている。接着派ではフックもテスト不要なほど薄い humble 側に置くが、プレゼンター派ではフックこそがテスト対象になる。</p>
+<h3>OSS の実態（2026-12 時点の default branch）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>フックの中身</th></tr></thead><tbody><tr><td>Bluesky social-app</td><td>DM の状態機械とルール（楽観的更新、リアクション上限など）は React 非依存の <code>Convo</code> クラス（約 1,800 行）にあり、React なしでテストされている。Provider 側は <code>useSyncExternalStore(convo.subscribe, convo.getSnapshot)</code> と <code>useEffect</code> での接着だけ</td></tr><tr><td>Excalidraw</td><td>整列・衝突判定などは <code>packages/element</code> の関数群で、パッケージの runtime 依存に react がない。<code>hooks/</code> は <code>useOutsideClick</code> などブラウザや UI のユーティリティばかり</td></tr><tr><td>Mastodon</td><td>reducers / selectors / actions に業務ロジックを置く store 派。<code>useRelationship</code> は selector で読み、なければ dispatch するだけ</td></tr><tr><td>Twenty</td><td>接着型（atom や context を集めて純粋関数 <code>buildRecordInputFromFilter</code> に渡す）と、フック内の <code>useCallback</code> に位置入れ替え計算を直書きする型が混在</td></tr><tr><td>cal.com</td><td>Booker の状態遷移は zustand store、判定は <code>utils/</code> の純粋関数。一方でスロット変換を <code>useMemo</code> 内に直書きしたフックもある</td></tr><tr><td>bulletproof-react</td><td>素の fetch 関数 → <code>queryOptions</code> → 薄い <code>useXxx</code> の 3 段。権限判定は純粋な <code>POLICIES</code> テーブルで、<code>useAuthorization</code> が接着する</td></tr></tbody></table></div>
+<p>大規模な OSS でも、フック内に業務寄りの処理を直書きした箇所は普通に混在している。「ドメインはフックの外」は傾向であって、徹底されたルールではない。</p>
+<h2>指針</h2>
+<ol>
+<li><strong>React の機能が要らない計算・判定・バリデーションは純粋関数にする</strong>。4 流派のどれでもほぼ合意がある。</li>
+<li><strong>複雑な状態遷移は reducer か store に置く</strong>。フックは <code>useReducer</code> や <code>useStore</code> でつなぐだけにする。<code>setState((s) =&gt; transition(s, input))</code> の形でもよい。</li>
+<li><strong>外部システムとの同期（購読、タイマー、ブラウザ API、WebSocket）はフックの本来の守備範囲</strong>。ただし長寿命の状態機械は、React 非依存のクラスや store にして <code>useSyncExternalStore</code> で接着すると、React なしでテストできる。</li>
+<li><strong>サーバー状態は TanStack Query などに任せる</strong>。カスタムフックで <code>useQuery</code> を包むより、<code>queryOptions</code> を共有する。</li>
+<li><strong>UI ローカルな振る舞い（開閉、フォーカス、行移動）はフック内に直接書いてよい</strong>。ここはプレゼンター派の主張が最も成り立つ領域で、外に出す利益が小さい。</li>
+<li><strong>迷ったら「このフックから業務ロジックを抜いても、フックとして意味が残るか」で判定する</strong>。残るなら接着として健全で、抜いたら空になるならロジックの置き場所を見直す。</li>
+</ol>
+<h3>在庫の引き当てを React の外で試す</h3>
+<p>在庫が 0 なら引き当てを拒む。この規則を関数に置くと、最後の 1 個を引き当てた結果も、在庫が尽きた場合も、コンポーネントを描画せずに確かめられる。</p>
+<pre tabindex="0"><code class="language-ts">// stock.ts
+export function reserveOne(available: number): number {
+  if (available === 0) {
+    return 0;
+  }
+  return available - 1;
+}
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// useStock.ts
+import { useState } from 'react';
+import { reserveOne } from './stock';
+
+export function useStock(initialStock: number) {
+  const [available, setAvailable] = useState(initialStock);
+  return { available, reserve: () =&gt; setAvailable(reserveOne) };
+}
+</code></pre>
+<p>在庫数には 0 以上の整数を渡す。ボタンを 2 回押すと、React は更新関数に直前の在庫を順に渡す。初期値が 1 なら <code>reserveOne(1)</code> は 0、次の <code>reserveOne(0)</code> も 0 になる。</p>
+<h2>まとめ</h2>
+<p>カスタムフックの責務は「React に接着すること」であり、ドメインの計算はフックの外に置くのが一次資料と大規模 OSS の多数派である。ただし公式が禁止しているわけではなく、UI ローカルな振る舞いや小さな画面ではフック内に書く実例も多い。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/learn/reusing-logic-with-custom-hooks">Reusing Logic with Custom Hooks（react.dev）</a></li>
+<li><a href="https://react.dev/learn/extracting-state-logic-into-a-reducer">Extracting State Logic into a Reducer（react.dev）</a></li>
+<li><a href="https://react.dev/learn/you-might-not-need-an-effect">You Might Not Need an Effect（react.dev）</a></li>
+<li><a href="https://react.dev/reference/rules/components-and-hooks-must-be-pure">Components and Hooks must be pure（react.dev）</a></li>
+<li><a href="https://overreacted.io/why-do-hooks-rely-on-call-order/">Why Do React Hooks Rely on Call Order?（overreacted）</a></li>
+<li><a href="https://overreacted.io/a-complete-guide-to-useeffect/">A Complete Guide to useEffect（overreacted）</a></li>
+<li><a href="https://redux.js.org/style-guide/">Redux Style Guide</a></li>
+<li><a href="https://zustand.docs.pmnd.rs/learn/guides/practice-with-no-store-actions">Practice with no store actions（Zustand）</a></li>
+<li><a href="https://tkdodo.eu/blog/creating-query-abstractions">Creating Query Abstractions（TkDodo）</a></li>
+<li><a href="https://martinfowler.com/articles/modularizing-react-apps.html">Modularizing React Applications with Established UI Patterns（martinfowler.com）</a></li>
+<li><a href="https://dev.to/bespoyasov/explicit-design-part-5-app-composition-4nod">Explicit Design, Part 5. App Composition（Alex Bespoyasov）</a></li>
+<li><a href="https://dev.to/jkettmann/path-to-a-cleaner-react-architecture-part-7-domain-logic-lg">Path To A Clean(er) React Architecture Part 7: Domain Logic（Johannes Kettmann）</a></li>
+<li><a href="https://zenn.dev/hotari/articles/9638270d213605">React Behaviour パターン（Zenn）</a></li>
+<li><a href="https://kentcdodds.com/blog/how-to-test-custom-react-hooks">How to test custom React hooks（Kent C. Dodds）</a></li>
+<li><a href="https://github.com/bluesky-social/social-app">bluesky-social/social-app</a>、<a href="https://github.com/excalidraw/excalidraw">excalidraw/excalidraw</a>、<a href="https://github.com/mastodon/mastodon">mastodon/mastodon</a>、<a href="https://github.com/twentyhq/twenty">twentyhq/twenty</a>、<a href="https://github.com/calcom/cal.com">calcom/cal.com</a>、<a href="https://github.com/alan2207/bulletproof-react">alan2207/bulletproof-react</a></li>
+</ul>
+</main>
+</body>
+</html>

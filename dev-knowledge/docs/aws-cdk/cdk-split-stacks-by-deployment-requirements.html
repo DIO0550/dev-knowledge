@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDK の Stack は機能ではなくデプロイ要件で分ける</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>aws-cdk</header>
+  <h1>CDK の Stack は機能ではなくデプロイ要件で分ける</h1>
+  <figure>
+    <figcaption>週に何度も作り直す API と、残したい注文履歴をどう配備するか？</figcaption>
+    <div class="map compare">
+      <div><b>API 側</b><span>関数と経路を一緒に更新する</span></div>
+      <div><b>データ側</b><span>注文テーブルを維持し、Stack の削除を保護する</span></div>
+    </div>
+    <p>この分割なら API 側だけを作り直す計画を立てられる。ただし API がテーブル名を参照中なら、データ側の出力を先に消せない。参照を外す順番まで書き出して、別々に配備できる範囲を確認する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Stack はデプロイの単位であり、機能ごとに分ける必要はない。分けるのはデプロイのタイミング・ライフサイクル・権限・保護レベルが違うときだけにする。</li>
+<li>典型的な分割は「ステートフル（DB・S3・Cognito など）」と「ステートレス（Lambda・API など）」。ステートフル側には termination protection を付ける。</li>
+<li>Stack をまたぐ参照は CloudFormation の Export/Import になり、参照中の値を変えられない「デッドロック」を起こしやすい。分割は最小限にし、参照は一方向に揃える。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：AWS CDK v2（TypeScript）。1 Stack で始めたアプリを分割するか迷う段階。</li>
+<li>論理単位の分け方（フォルダ・Construct）とは別の話で、ここで扱うのは「Construct をどの Stack に載せるか」である。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>分ける理由になるもの・ならないもの</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>分ける理由になる</th><th>分ける理由にならない</th></tr></thead><tbody><tr><td>ライフサイクルが違う（DB はほぼ変えないが API は毎日デプロイ）</td><td>機能やチームが違う（Construct とフォルダで分ければよい）</td></tr><tr><td>削除・置き換えから守りたい（ステートフル）</td><td>ファイルが長い</td></tr><tr><td>デプロイ先のアカウント・リージョンが違う</td><td>「1 Stack = 1 マイクロサービス」と決めたから</td></tr><tr><td>CloudFormation のリソース上限（1 Stack 500 個）に近い</td><td></td></tr></tbody></table></div>
+<p>公式ベストプラクティスは「デプロイ要件に応じてアプリを複数 Stack に分ける」とし、具体例としてデータベースなどのステートフルリソースを別 Stack に置いて termination protection を有効にすることを挙げている。</p>
+<h3>ステートフル／ステートレス分割</h3>
+<pre tabindex="0"><code class="language-ts">// bin/app.ts
+const stateful = new StatefulStack(app, "Stateful", {
+  env,
+  terminationProtection: true,
+});
+new StatelessStack(app, "Stateless", {
+  env,
+  table: stateful.table, // ステートフル → ステートレスの一方向だけ
+});
+</code></pre>
+<ul>
+<li>ステートレス側は壊しても作り直せるので、<code>cdk destroy</code> や大きな変更を気軽に試せる。</li>
+<li>ステートフル側は変更頻度が低く、レビューを厳しくできる。</li>
+</ul>
+<h3>Stack 間参照の落とし穴</h3>
+<p>Stack A の値（テーブル名など）を Stack B が使うと、CDK は自動で A に <code>Export</code>、B に <code>Fn::ImportValue</code> を生成する。CloudFormation は「他 Stack から Import されている Export は変更・削除できない」ので、次の流れで詰まる。</p>
+<ol>
+<li>B が A のリソースを参照しなくなるコード変更をする。</li>
+<li>CDK は A の Export を消そうとし、B はまだ旧テンプレートのまま Import している。</li>
+<li>依存順で A が先にデプロイされ、<code>Export ... cannot be deleted as it is in use by ...</code> で失敗する。</li>
+</ol>
+<p>回避策は、A 側で <code>this.exportValue(table.tableName)</code> を一時的に残して B を先にデプロイし、次のデプロイで消す 2 段階デプロイである。参照が双方向・多段になるほどこの作業が増えるので、参照はステートフル → ステートレスの一方向に揃える。参照を Stack 間でなく SSM Parameter Store 経由にして疎結合にする手もある。</p>
+<h3>環境ごとに Stack をまとめる Stage</h3>
+<p>同じ Stack の組を dev・prod など複数環境に並べるときは <code>cdk.Stage</code> で包む。Stage 内の Stack 名は <code>&lt;Stage名&gt;-&lt;Stack ID&gt;</code> になり、CDK Pipelines のデプロイ単位にもなる。</p>
+<pre tabindex="0"><code class="language-ts">class AppStage extends cdk.Stage {
+  constructor(scope: Construct, id: string, props: AppStageProps) {
+    super(scope, id, props);
+    const stateful = new StatefulStack(this, "Stateful", { terminationProtection: true });
+    new StatelessStack(this, "Stateless", { table: stateful.table });
+  }
+}
+new AppStage(app, "Dev", { env: devEnv });
+new AppStage(app, "Prod", { env: prodEnv });
+</code></pre>
+<h2>指針</h2>
+<ul>
+<li>1 Stack から始める。分割は「ライフサイクル・保護・デプロイ先」が違うと分かった時点で行う。</li>
+<li>最初に切るならステートフル／ステートレス。ステートフル Stack には <code>terminationProtection: true</code> と適切な <code>removalPolicy</code> を付ける。</li>
+<li>Stack 間参照は一方向にし、参照を外すときは <code>exportValue</code> を使った 2 段階デプロイにする。</li>
+<li>既存リソースを別 Stack に移すとリソースの作り直しになる。移動は <code>cdk refactor</code> などで慎重に行う（<a href="https://dio0550.github.io/dev-knowledge/docs/aws-cdk/cdk-moving-construct-changes-logical-id">Construct の移動で論理 ID が変わる</a>）。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/best-practices.html">Best practices for developing and deploying cloud infrastructure with the AWS CDK</a></li>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/stacks.html">Stacks - AWS CDK v2 Developer Guide</a></li>
+</ul>
+</main>
+</body>
+</html>

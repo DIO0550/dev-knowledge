@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ラップした内部依存（CommandTransport）を外から完全に隠蔽する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>ラップした内部依存（CommandTransport）を外から完全に隠蔽する</h1>
+  <figure>
+    <figcaption>内部の通信手段を知らずに <code>close()</code> を使えるのはどこまでか？</figcaption>
+    <div class="map layers">
+      <div><b>利用側</b><span><code>TauriPorts.create()</code> で組み立て済みの窓口を受け取る</span></div>
+      <div><b>パッケージの公開面</b><span><code>TauriPorts</code> は値として、<code>AppWindow</code> は型だけを公開</span></div>
+      <div><b>内部の実装</b><span><code>CommandTransport</code> を生成し、各窓口に渡して共有</span></div>
+    </div>
+    <p><code>AppWindow</code> と同名の値も公開すると、利用側から <code>create(transport)</code> が見えてしまう。型だけを公開して組み立て方を内側に残し、さらに <code>exports</code> でパッケージ経由の入口を絞れば、内部ファイルを名指しする読み込みも制限できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>まず「隠したい外側」がどこかを決める。コンポジションルート（依存を組み立てる唯一の場所）が内部依存を知るのは正しい。</li>
+<li>コンポジションルートからも消したいなら、組み立てごとファサード（<code>TauriPorts.create()</code> / <code>createNull()</code>）に押し込める（Parameterless Instantiation）。<code>createNull</code> の設定は port の言葉で受け取り、内部で IPC のレスポンスに分解する（Fake It Once You Make It）。</li>
+<li>物理的に塞ぐなら、adapter 群を別パッケージにして <code>package.json</code> の <code>exports</code> で公開面を絞る。</li>
+<li>隠蔽は推移的にかかる。公開面からたどれる型・シグネチャのどこにも内部依存が出てはいけない。</li>
+<li>型とコンパニオンが同名だと <code>export { X }</code> で両方漏れる。<code>export type { X }</code> で型だけ公開する。</li>
+<li>漏れの検出は API Extractor の <code>ae-forgotten-export</code> で機械化できる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<ul>
+<li>環境: Tauri v2 のフロントエンド（TypeScript）。<code>invoke</code> を <code>CommandTransport</code> でラップし、各 port（<code>AppWindow</code>, <code>DocumentIpc</code> など）が <code>create(transport: CommandTransport)</code> で受け取る構成。</li>
+<li>コンポジションルートでは 1 つの <code>CommandTransport</code> を全 port で共有している。</li>
+</ul>
+<pre tabindex="0"><code class="language-ts">const transport = CommandTransport.create();
+const ports = {
+  ipc: DocumentIpc.create(transport),
+  appWindow: AppWindow.create(transport),
+  // ...
+} as const;
+</code></pre>
+<ul>
+<li><code>CommandTransport</code> 型を外から見えないようにしたいが、<code>create</code> の引数に型が出ているため、どこまで隠れているのか曖昧だった。</li>
+</ul>
+<h2>原因</h2>
+<ul>
+<li>依存を引数で受け取るファクトリは、そのシグネチャ自体が公開面になる。<code>AppWindow.create(transport)</code> を外から呼べる限り、<code>CommandTransport</code> は見えている。</li>
+<li>TypeScript には「パッケージ内だけ公開」がない。ファイルから export した時点で、どこからでも import できる。</li>
+<li>コンパニオンオブジェクトを型と同名にしていると、<code>export { AppWindow }</code> で型と値（<code>create(transport)</code> を持つ）が一緒に出ていく。</li>
+<li>Rust 側コマンド名の型（<code>AppWindowCommand</code>）のような IPC の約束事も、export すれば内部事情の漏れになる。</li>
+</ul>
+<h2>解決</h2>
+<h3>隠蔽レベルを選ぶ</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>レベル</th><th>やること</th><th>向いている場面</th></tr></thead><tbody><tr><td>1. コンポジションルートだけが知る</td><td>今の構成のまま + ESLint <code>no-restricted-imports</code></td><td>アプリ内に閉じたコード。軽い</td></tr><tr><td>2. ファサードで組み立てごと隠す</td><td><code>TauriPorts.create()</code> / <code>createNull()</code></td><td>コンポジションルートからも消したい</td></tr><tr><td>3. 物理的に import 不可にする</td><td>別パッケージ + <code>exports</code> + <code>export type</code></td><td>「完全に」隠したい</td></tr></tbody></table></div>
+<h3>2. ファサードに組み立てを押し込める</h3>
+<pre tabindex="0"><code class="language-ts">export const TauriPorts = {
+  create(): Ports {
+    return build(CommandTransport.create(), TauriDialog.create());
+  },
+  createNull(options: NullOptions = {}): Ports {
+    return build(
+      CommandTransport.createNull({
+        ...AppWindow.nullResponses(options.appWindow), // 各 port が自分のコマンド名に分解する
+      }),
+      TauriDialog.createNull(options.dialog),
+    );
+  },
+} as const;
+
+// コンポジションルート
+const ports = TauriPorts.create();
+</code></pre>
+<ul>
+<li>1 インスタンス共有は <code>build</code> の中で保たれる。</li>
+<li>テストでは <code>TauriPorts.createNull({ appWindow: { closeError: "window not found" } })</code> のように port の振る舞いで書き、コマンド名への分解は各 port（<code>AppWindow.nullResponses</code> など）が持つ。port 単体の <code>AppWindow.createNull()</code> も同じ分解を使えばよい。</li>
+</ul>
+<h3>3. 別パッケージ + <code>exports</code> + <code>export type</code></h3>
+<pre tabindex="0"><code class="language-json">{
+  "name": "@app/tauri-adapters",
+  "exports": { ".": "./src/index.ts" }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// src/index.ts（唯一の公開面）
+export { TauriPorts } from "./tauri-ports";
+export type { Ports } from "./tauri-ports";
+export type { AppWindow, AppWindowError } from "./app-window";
+// AppWindow のコンパニオン（create(transport)）・AppWindowCommand・CommandTransport は出さない
+</code></pre>
+<ul>
+<li><code>exports</code> に書いていないファイルはモジュール解決で拒否される。TypeScript も <code>moduleResolution</code> を <code>bundler</code> / <code>nodenext</code> にすれば型レベルで import できなくなる。</li>
+<li><code>CommandTransport</code> や各 port 単体のテストはパッケージの内側に置くので、そこからは普通に使える。</li>
+<li>コンパニオンに IPC と無関係な純粋関数が同居していて外から使いたい場合は、別のコンパニオン（または名前付き関数）に分ける。「口を作る責務」と「値を扱う責務」が同居していると片方だけ公開できない。</li>
+</ul>
+<h3>公開面チェックリスト</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>外から見えるもの</th><th>判定</th></tr></thead><tbody><tr><td>port の型（<code>close(): Promise&lt;Result&lt;void, AppWindowError&gt;&gt;</code>）</td><td>OK（Tauri を知らない）</td></tr><tr><td>エラー型（<code>{ message }</code>）</td><td>OK（生の Tauri エラーを詰めない限り）</td></tr><tr><td>コンパニオンの <code>create(transport)</code></td><td>NG → <code>export type</code> で型だけ公開</td></tr><tr><td>コマンド名の型</td><td>NG → export しない</td></tr></tbody></table></div>
+<p>ESLint は「うっかり」を防ぐが外せば破れる。<code>exports</code> は入口の封鎖、API Extractor の <code>ae-forgotten-export</code> は「公開した型の中身から非公開の型を参照している」漏れの検出、と役割が違う。</p>
+<h3>コスト</h3>
+<ul>
+<li>レベル 2 以降は port が増えるたびに <code>NullOptions</code> と各 port の <code>nullResponses</code> を育てる必要がある。Nullables はテストのための本番コードを持つ、というトレードオフを受け入れる設計。</li>
+<li>変換コードを書きたくなければ、使う側のテストは <code>Ports</code> の各 port を手書き fake で差し替え、adapter 側はパッケージ内で <code>mockIPC</code> を使う。そうすれば <code>TauriPorts</code> は <code>create()</code> だけで済む。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>隠蔽は「どこから見えないか」を決めてから選ぶ。完全に隠すなら、ファサードで組み立てを閉じ込め、<code>exports</code> で入口を塞ぎ、<code>export type</code> で公開面からたどれる型をきれいに保つ。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.jamesshore.com/v2/projects/nullables/testing-without-mocks">James Shore, Testing Without Mocks（Parameterless Instantiation / Fake It Once You Make It / Configurable Responses）</a></li>
+<li><a href="https://nodejs.org/api/packages.html">Node.js, Packages（<code>exports</code> によるカプセル化）</a></li>
+<li><a href="https://2ality.com/2021/06/typescript-esm-nodejs.html">2ality, TypeScript and native ESM on Node.js（package exports で内部を隠す）</a></li>
+<li><a href="https://api-extractor.com/">API Extractor</a></li>
+</ul>
+</main>
+</body>
+</html>

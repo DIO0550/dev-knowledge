@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TanStack Router は Register とルートツリーの型推論で Link と search params を型安全にする</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>TanStack Router は Register とルートツリーの型推論で Link と search params を型安全にする</h1>
+  <figure>
+    <figcaption>リンクの型が正しくても、URL の検証が必要なのはなぜか？</figcaption>
+    <div class="map compare">
+      <div><b>アプリが作るリンク</b><span>ページ番号は数値と定義し、文字列を渡すコードを型検査で見つける</span></div>
+      <div><b>外から開いた URL</b><span><code>?page=abc</code> も入力できる。<code>validateSearch</code> で扱いを決める</span></div>
+    </div>
+    <p>ブックマークや手入力の値は、手元の TypeScript の型検査を通っていない。例えば不正な番号は 1 ページ目に戻す規則を検証処理で適用すれば、描画側は数値を受け取れる。どのルートの検索条件なのかも指定しておくと、別画面の項目と混同しにくい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>declare module '@tanstack/react-router'</code> で <code>Register</code> に <code>typeof router</code> を登録すると、<code>Link</code> / <code>useNavigate</code> / <code>useSearch</code> などがアプリのルートツリーの型で補完・検査される。</li>
+<li>ルートツリーは file-based routing（router plugin が <code>routeTree.gen.ts</code> を生成）が公式推奨。code-based は <code>getParentRoute</code> と <code>addChildren</code> を自分で書く必要がある。</li>
+<li>search params は route の <code>validateSearch</code> で検証と型付けを同時に行う。Zod v4 / Valibot / ArkType は Standard Schema 準拠なのでスキーマを直接渡せる（Zod v3 は <code>@tanstack/zod-adapter</code> が必要）。</li>
+<li>読むときは <code>Route.useSearch()</code>、ルート外では <code>useSearch({ from: ... })</code> で対象ルートを絞る。絞らないと全ルートの union 型になり、型チェックも遅くなる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象: TanStack Router（React）v1。確認時点の最新は <code>@tanstack/react-router</code> 1.170.x、<code>@tanstack/router-plugin</code> 1.169.x（確認日 2026-11）。</li>
+<li>公式ドキュメントの Type Safety / File-Based Routing / Code-Based Routing / Search Params ガイドと、公式 example（basic-react-query-file-based）を元に整理した。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>Register による型登録</h3>
+<p>TanStack Router は「ルート定義から型を推論し、それを router インスタンスの型に集約する」設計になっている。ライブラリが export する <code>Link</code> や hooks はそのままだとアプリのルートを知らないので、declaration merging で router の型を登録する。</p>
+<pre tabindex="0"><code class="language-tsx">import { createRouter } from '@tanstack/react-router'
+import { routeTree } from './routeTree.gen'
+
+const router = createRouter({ routeTree })
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}
+</code></pre>
+<p>これ以降、<code>&lt;Link to&gt;</code> の <code>to</code> は存在するパスの literal union になり、パスに <code>$postId</code> があれば <code>params</code> が必須になる。<code>search</code> も遷移先ルートの <code>validateSearch</code> の型で検査される。</p>
+<pre tabindex="0"><code class="language-tsx">&lt;Link to="/posts/$postId" params={{ postId: '1' }}&gt;詳細&lt;/Link&gt;
+// to="/post" のような存在しないパスや params の欠落はコンパイルエラー
+</code></pre>
+<h3>from / strict で型を絞る</h3>
+<p><code>useNavigate</code> / <code>useSearch</code> / <code>useParams</code> などは「今どのルートにいるか」を <code>from</code> で受け取る。</p>
+<ul>
+<li><code>from</code> を省略すると、全ルートの型の union になる。</li>
+<li><code>from</code> が型的に正しくても実行時のルートと一致しなければ例外になる。</li>
+<li>複数ルートから使う共通コンポーネントでは <code>strict: false</code> を付けると実行時エラーが消え、緩い（全フィールドが optional な）型になる。</li>
+</ul>
+<pre tabindex="0"><code class="language-tsx">const navigate = useNavigate({ from: Route.fullPath })
+navigate({ search: (prev) =&gt; ({ ...prev, page: prev.page + 1 }) })
+</code></pre>
+<p>公式は型チェック性能の観点でも <code>from</code> / <code>to</code> で絞ることを推奨している。また <code>LinkProps</code> をそのまま props の型に使うと型が巨大になるので、<code>as const satisfies LinkProps</code> や <code>LinkProps&lt;RegisteredRouter, '/posts/'&gt;</code> のように絞る。</p>
+<h3>file-based routing と code-based routing</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>file-based（推奨）</th><th>code-based</th></tr></thead><tbody><tr><td>ルートツリーの構築</td><td>router plugin がファイル構成から <code>routeTree.gen.ts</code> を生成</td><td><code>createRoute</code> と <code>addChildren</code> で手書き</td></tr><tr><td>親子関係の型</td><td>生成コードが自動で結ぶ</td><td>各ルートに <code>getParentRoute</code> を書く</td></tr><tr><td>code splitting</td><td><code>autoCodeSplitting</code> で自動</td><td>手動</td></tr></tbody></table></div>
+<p>file-based では bundler plugin（Vite / Rspack / Webpack / Esbuild、または CLI）が dev / build 中にファイルを監視して <code>routeTree.gen.ts</code> を生成する。Vite では React plugin より前に置く。</p>
+<pre tabindex="0"><code class="language-ts">// vite.config.ts（抜粋）
+plugins: [
+  tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+  react(),
+],
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// src/routes/posts.$postId.tsx
+export const Route = createFileRoute('/posts/$postId')({
+  component: PostComponent,
+})
+</code></pre>
+<p>主なファイル命名規則は <code>__root.tsx</code>（ルート）、<code>index.tsx</code>（親パスに完全一致）、<code>$postId.tsx</code>（動的パラメータ）、<code>$.tsx</code>（splat）、<code>_layout.tsx</code>（パスを増やさないレイアウト）、<code>posts.$postId.tsx</code>（ドットでネスト表現するフラット形式）。ディレクトリ形式とフラット形式は混在できる。</p>
+<p><code>routeTree.gen.ts</code> は手で編集しない（再生成で上書きされる）。router-plugin の skill ドキュメントはこのファイルをコミットするよう指示しており、Vite ガイドは linter / formatter の対象外にすることを推奨している。</p>
+<p>code-based の場合は <code>getParentRoute</code> が型推論の起点になる。</p>
+<pre tabindex="0"><code class="language-tsx">const rootRoute = createRootRoute()
+const aboutRoute = createRoute({
+  getParentRoute: () =&gt; rootRoute,
+  path: 'about',
+})
+const routeTree = rootRoute.addChildren([aboutRoute])
+</code></pre>
+<p>公式は「code-based routing はほとんどのアプリで推奨しない」と明記している。</p>
+<h3>search params の型付け（validateSearch）</h3>
+<p>URL の search は JSON としてパースされた後、<code>validateSearch</code> を通って型付きオブジェクトになる。戻り値の型が <code>Route.useSearch()</code> と <code>Link</code> の <code>search</code> の型になり、子ルートにも引き継がれる。</p>
+<pre tabindex="0"><code class="language-tsx">import { z } from 'zod' // Zod v4
+
+const productSearchSchema = z.object({
+  page: z.number().catch(1),
+  sort: z.enum(['newest', 'price']).catch('newest'),
+})
+
+export const Route = createFileRoute('/shop/products')({
+  validateSearch: productSearchSchema, // Standard Schema なので直接渡せる
+})
+
+function Products() {
+  const { page, sort } = Route.useSearch()
+}
+</code></pre>
+<ul>
+<li>関数形式でも書ける: <code>validateSearch: (search: Record&lt;string, unknown&gt;): ProductSearch =&gt; ...</code></li>
+<li>Zod v4 / Valibot 1.0 / ArkType 2.0 / Effect Schema は Standard Schema 実装なのでアダプタ不要。Zod v3 は <code>zodValidator(schema)</code>（<code>@tanstack/zod-adapter</code>）で包む。</li>
+<li><code>.catch()</code> は不正値を黙ってデフォルトへ落とす。<code>.default()</code> を使うと <code>Link</code> 側で <code>search</code> が必須になる。Zod v3 で <code>.catch()</code> を使うと型が <code>unknown</code> になるため、アダプタの <code>fallback(schema, value)</code> を使う。</li>
+<li><code>validateSearch</code> が throw するとルートの <code>errorComponent</code> が描画され、<code>error.routerCode</code> は <code>VALIDATE_SEARCH</code> になる。</li>
+<li><code>retainSearchParams</code> / <code>stripSearchParams</code> を <code>search.middlewares</code> に置くと、リンク生成時に特定 param を引き継いだり、デフォルト値と同じ param を URL から落としたりできる。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li><code>Register</code> を書き忘れると補完が効かず、<code>to</code> が実質 <code>string</code> 扱いになる。router を作るファイルで必ず宣言する。</li>
+<li>共通コンポーネントで <code>useSearch()</code> を引数なしで呼ぶと全ルートの union になる。所属ルートが決まっているなら <code>from</code>、決まっていないなら <code>strict: false</code> を明示する。</li>
+<li>code-split されたコンポーネントからは <code>getRouteApi('/shop/products').useSearch()</code> を使うと、route 定義を import せずに同じ型が得られる。</li>
+<li>search params はユーザーが自由に書き換えられる入力なので、<code>validateSearch</code> では例外で落とすより <code>.catch()</code> 等でフォールバックする方が体験を壊しにくい。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/guide/type-safety">Type Safety | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/api/router/RegisterType">Register type | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/routing/file-based-routing">File-Based Routing | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/routing/code-based-routing">Code-Based Routing | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/installation/with-vite">Installation with Vite | TanStack Router Docs</a></li>
+<li><a href="https://tanstack.com/router/latest/docs/framework/react/guide/search-params">Search Params | TanStack Router Docs</a></li>
+<li><a href="https://unpkg.com/@tanstack/router-plugin@1.168.48/skills/router-plugin/SKILL.md">router-plugin SKILL.md（@tanstack/router-plugin 1.168.48）</a></li>
+</ul>
+</main>
+</body>
+</html>

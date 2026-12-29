@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>契約テストで利用側が依存する通信の互換性を確かめる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>契約テストで利用側が依存する通信の互換性を確かめる</h1>
+  <figure>
+    <figcaption>画面のテストが通った後、提供側では何を試すか？</figcaption>
+    <div class="map flow">
+      <div><b>利用側</b><span>代役から受けた <code>3</code> を実際の画面用コードで読む</span></div>
+      <div><b>契約ファイル</b><span>在庫の <code>available</code> は整数という約束を保存</span></div>
+      <div><b>提供側</b><span>商品 A を用意し、実際の応答の <code>"3"</code> を不一致として検出</span></div>
+    </div>
+    <p>画面に「3」と表示できても、文字列のまま 1 を足すと JavaScript では <code>"31"</code> になり得る。整数という条件には意味がある。一方、3 個から 3 箱への変更では型が保たれるため、単位の合意も必要だ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>契約テスト（contract testing）は、やり取りするメッセージが双方の合意を満たすかを調べる。</li>
+<li>利用者駆動契約テスト（CDC）では、利用側の実コードが必要とするやり取りを提供側の検証につなげる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>注文画面が在庫 API から整数の <code>available</code> を読む。提供側がこの値を文字列に変えると、提供側だけのテストが通っても注文画面は壊れ得る。</p>
+<h2>仕組み・仕様</h2>
+<h3>Pact での役割分担</h3>
+<ol>
+<li>利用側で、商品 A の在庫が 3 個という前提を用意する。Pact のモックに対して実際のクライアントを動かし、数値 3 を取得できることを確認する。</li>
+<li>リクエストと期待するレスポンスを契約ファイルに記録する。固定の 3 が不要なら整数のマッチャーを使う。</li>
+<li>提供側で同じ前提を準備し、検証器がリクエストを実際の提供側に送り、応答を契約と照合する。</li>
+</ol>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>提供側の変更</th><th>整数を要求する契約での見え方</th></tr></thead><tbody><tr><td><code>available</code> を削除</td><td>必須フィールドがなく失敗</td></tr><tr><td><code>3</code> を <code>"3"</code> に変更</td><td>型が違うので失敗</td></tr><tr><td>個数から箱数に変更</td><td>整数のままなら通り得る</td></tr></tbody></table></div>
+<h2>使いどころ・注意点</h2>
+<p>スキーマ検証は定義された形式を調べる。利用側のコードと提供側の両方を検証に参加させると、実際に使う経路の不一致を検出できる。ただし単位の意味や本番の接続設定は別の確認が要る。</p>
+<p>モック側だけの成功で互換と判断しない。リリースする版の組み合わせについて、相手側の検証結果も確認する。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/api">API テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/integration">結合・統合テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.pact.io/">Pact — Introduction to contract testing</a></li>
+<li><a href="https://martinfowler.com/articles/practical-test-pyramid.html">Ham Vocke — The Practical Test Pyramid</a></li>
+</ul>
+</main>
+</body>
+</html>

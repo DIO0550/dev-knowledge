@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swift のネスト型（struct の中の enum / struct）の挙動と注意点</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>swift</header>
+  <h1>Swift のネスト型（struct の中の enum / struct）の挙動と注意点</h1>
+  <figure>
+    <figcaption><code>Request.Method</code> を宣言すると、すべてのリクエストに送信方法が入る？</figcaption>
+    <div class="map compare">
+      <div><b>型を宣言した段階</b><span><code>Request.Method.get</code> と書ける。各値に保存されるのは <code>url</code> だけ</span></div>
+      <div><b>プロパティを追加した段階</b><span><code>var method: Method</code> を持たせ、値ごとに <code>.get</code> と <code>.post</code> を選べる</span></div>
+    </div>
+    <p>同じ URL に対して一方は取得、もう一方は登録を行う場面を考える。宣言だけでは、二つのリクエストを見比べても用途を区別できない。型名をどこに置くかと、各インスタンスが何を記憶するかは別々に決められる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>struct の中に宣言した enum / struct は「ネスト型」。外側の型は<strong>名前空間として働くだけ</strong>で、インスタンス同士の結びつきはない（Java の static nested class に近い）。</li>
+<li>型を宣言しただけでは外側の struct のサイズは変わらない。その型の<strong>ストアドプロパティを持ったときだけ</strong>インラインで埋め込まれる。</li>
+<li>ネスト型から外側の<strong>インスタンスメンバーは参照できない</strong>。static メンバーは参照できる。</li>
+<li>ジェネリック型の中のネスト型は外側の型パラメータを使える（<code>Box&lt;Int&gt;.State</code> と <code>Box&lt;String&gt;.State</code> は別型）。ただし static stored property は定義できない。</li>
+<li>struct 内 struct で外側の struct を直接持つと値型の再帰でコンパイルエラー（Optional でも不可）。Array・class・<code>indirect enum</code> で回避する。</li>
+<li>Apple のフレームワーク（<code>String.Index</code>、<code>Dictionary.Keys</code>、Combine の <code>Subscribers</code> など）でも多用される、Swift の標準的な整理手法。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>Swift で struct の中に enum / struct を宣言した場合の、言語仕様上の挙動・制約・ハマりどころを整理する。</li>
+<li>case なし enum を名前空間として使うパターンそのもの（およびその使いすぎの問題）は別記事（<a href="https://dio0550.github.io/dev-knowledge/docs/swift/design/caseless-enum-static-and-ddd">case なし enum と static メソッド</a>）で扱っているため、ここでは「ネスト型一般の挙動」に絞る。</li>
+<li>対象: Swift 5.10 以降 / Swift 6（protocol のネストは 5.10 から）。</li>
+</ul>
+<h2>原因（なぜそう振る舞うか）</h2>
+<ul>
+<li>Swift には <code>namespace</code> キーワードがなく、言語レベルの名前空間はモジュール単位のみ。型のネストは「型の名前にスコープを与える」仕組みであり、実行時の関係（外側インスタンスへの参照など）は一切持たない。</li>
+<li>そのため:
+<ul>
+<li>外側の <code>self</code> を暗黙に持たない → 外側のインスタンスメンバーは参照不可</li>
+<li>型宣言はストレージを持たない → <code>MemoryLayout</code> に影響しない</li>
+<li>ネスト型の値をプロパティとして持てば、通常の値型と同じく外側の struct にインライン展開・値コピーされる</li>
+</ul>
+</li>
+<li>値型（struct）はサイズがコンパイル時に確定している必要があるため、自分自身を（Optional 経由でも）含むと無限サイズになりエラーになる。enum は <code>indirect</code> でボックス化できるが、struct にはその手段がない。</li>
+</ul>
+<h2>解決（挙動と使い方）</h2>
+<h3>1. 名前空間になるだけでサイズは変わらない</h3>
+<pre tabindex="0"><code class="language-swift">struct Request {
+    enum Method { case get, post }
+    var url: String
+}
+
+let m: Request.Method = .get        // 外からはフルネーム
+MemoryLayout&lt;Request&gt;.size          // 16（String 分のみ。Method の宣言は影響しない）
+</code></pre>
+<p>外側の型の内部では <code>Method</code> と短く書け、<code>.get</code> のような省略記法も効く。</p>
+<h3>2. 外側のインスタンスにはアクセスできない</h3>
+<pre tabindex="0"><code class="language-swift">struct Outer {
+    var count = 0
+    static let limit = 10
+
+    enum Inner {
+        static func check() -&gt; Int {
+            // count  // ❌ Instance member 'count' of type 'Outer' cannot be used on instance of nested type 'Outer.Inner'
+            return limit  // ✅ static は参照可（Outer.limit と書くと意図が明確）
+        }
+    }
+}
+</code></pre>
+<p>外側の値が必要なら引数で渡すか、外側の型のメソッドとして書く。</p>
+<h3>3. ジェネリック型の中のネスト型</h3>
+<pre tabindex="0"><code class="language-swift">struct Box&lt;T&gt; {
+    enum State {
+        case empty
+        case filled(T)   // 外側の T を使える
+    }
+    var state: State
+    // static let cache = 0  // ❌ Static stored properties not supported in generic types（ネスト型の中でも同様）
+}
+
+let s: Box&lt;Int&gt;.State = .filled(42)  // Box&lt;String&gt;.State とは別の型
+</code></pre>
+<h3>4. struct の中の struct と値型の再帰</h3>
+<pre tabindex="0"><code class="language-swift">struct Node {
+    struct Child {
+        // var parent: Node?   // ❌ Value type 'Node' cannot have a stored property that recursively contains it
+        var parents: [Node]    // ✅ Array は要素をヒープに持つのでサイズが確定する
+    }
+    var child: Child?
+}
+
+// enum なら indirect でボックス化できる
+struct Tree {
+    enum Child {
+        case leaf
+        indirect case node(Tree)
+    }
+    var child: Child
+}
+</code></pre>
+<p>ネスト struct 型のプロパティは外側にフラットに埋め込まれる（ポインタ経由にならない）。</p>
+<pre tabindex="0"><code class="language-swift">struct Outer {
+    struct Point { var x: Double; var y: Double }
+    var p: Point
+    var flag: Bool
+}
+MemoryLayout&lt;Outer&gt;.size  // 17（Double×2 + Bool）
+</code></pre>
+<h3>5. アクセス制御</h3>
+<pre tabindex="0"><code class="language-swift">public struct Config {
+    private enum Key: String { case timeout, retry }  // Config の宣言内と同一ファイルの extension からのみ見える
+    public enum Mode { case debug, release }
+}
+</code></pre>
+<ul>
+<li>ネスト型のデフォルトは <code>internal</code>。実際に見える範囲は外側の型のアクセスレベルで頭打ちになる。</li>
+<li>ネスト struct にもメンバーワイズ init が生成されるが、型やプロパティが <code>private</code> ならそれに従う。<code>public struct</code> のメンバーワイズ init は <code>internal</code> のままなので、外部公開するなら <code>public init</code> を自分で書く。</li>
+</ul>
+<h3>6. extension で後からネスト・拡張できる</h3>
+<pre tabindex="0"><code class="language-swift">struct User { var name: String }
+
+extension User {
+    enum Role { case admin, member }      // 後付けでネスト型を追加
+}
+extension User.Role {                     // ネスト型自体も拡張可能
+    var label: String { self == .admin ? "管理者" : "メンバー" }
+}
+</code></pre>
+<h3>7. 代表的な使いどころ</h3>
+<pre tabindex="0"><code class="language-swift">// Codable: コンパイラは CodingKeys という名前のネスト enum を探して使う
+struct Article: Codable {
+    var title: String
+    var createdAt: Date
+    private enum CodingKeys: String, CodingKey {
+        case title
+        case createdAt = "created_at"
+    }
+}
+
+// JSON のネスト構造をそのままモデル化（Profile という汎用名でも衝突しない）
+struct UserResponse: Codable {
+    struct Profile: Codable { var bio: String }
+    var id: Int
+    var profile: Profile
+}
+</code></pre>
+<p>標準ライブラリ・Apple フレームワークでの例: <code>String.Index</code>、<code>String.UTF8View</code>、<code>Dictionary.Keys</code>、<code>Date.FormatStyle</code>（struct 内 struct）、<code>URLRequest.CachePolicy</code>（型内 enum）、Combine の <code>Subscribers</code> / <code>Publishers</code>（case なし enum の名前空間）。</p>
+<h3>8. ハマりどころ</h3>
+<ul>
+<li>
+<p><strong>標準型のシャドウイング</strong>: ネストで <code>Result</code> や <code>Error</code> を定義すると、外側の型の内部ではそちらが優先される。標準の方は <code>Swift.Result</code> / <code>Swift.Error</code> と書く。</p>
+<pre tabindex="0"><code class="language-swift">struct API {
+    enum Result { case ok, ng }
+    func fetch() -&gt; Swift.Result&lt;Data, Swift.Error&gt; { fatalError() }
+}
+</code></pre>
+</li>
+<li>
+<p><strong>protocol のネスト</strong>: Swift 5.10（SE-0404）から非ジェネリックな型の中に protocol を宣言できる。それ以前は不可。protocol の中にネスト型を宣言することは現在も不可。</p>
+</li>
+<li>
+<p><strong>Sendable（Swift 6）</strong>: 非 public のネスト enum / struct は、メンバー（associated value / stored property）がすべて Sendable なら暗黙的に Sendable。public の場合は明示的に <code>: Sendable</code> が必要。</p>
+</li>
+</ul>
+<h3>使い分けの目安</h3>
+<ul>
+<li>外側の型の文脈でしか意味を持たない型（API レスポンスの一部、設定値のグループ、内部キャッシュ、CodingKeys）→ ネストする。</li>
+<li>複数の型から共有する型（<code>User</code> と <code>Company</code> の両方が持つ <code>Address</code> など）→ トップレベルに置く。ネストすると <code>User.Address</code> を <code>Company</code> から参照する不自然な依存になる。</li>
+<li>ネストは 2〜3 階層程度までに抑える（呼び出しが長くなり、補完での発見性も下がる）。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>Swift のネスト型は「名前にスコープを付けるだけ」の仕組みで、外側インスタンスとの実行時の関係もメモリコストもない。値型の再帰・ジェネリック型内の static stored property・標準型のシャドウイングに注意すれば、型を整理する標準的な手段として積極的に使ってよい。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.swift.org/swift-book/documentation/the-swift-programming-language/nestedtypes/">The Swift Programming Language — Nested Types</a></li>
+<li><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0404-nested-protocols.md">SE-0404 Allow Protocols to be Nested in Non-Generic Contexts</a></li>
+<li><a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0491-module-selectors.md">SE-0491 Module selectors for name disambiguation</a></li>
+<li><a href="https://developer.apple.com/documentation/combine/subscribers">Combine <code>Subscribers</code>（enum による名前空間の例）</a></li>
+<li><a href="https://forums.swift.org/t/namespacing/33675">Swift Forums — Namespacing</a></li>
+<li>関連記事: <a href="https://dio0550.github.io/dev-knowledge/docs/swift/design/caseless-enum-static-and-ddd">case なし enum による名前空間パターンと貧血ドメインモデルの懸念</a></li>
+</ul>
+</main>
+</body>
+</html>

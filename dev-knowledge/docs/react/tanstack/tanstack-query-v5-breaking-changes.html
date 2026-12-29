@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TanStack Query v4 から v5 への移行で押さえる破壊的変更</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>TanStack Query v4 から v5 への移行で押さえる破壊的変更</h1>
+  <figure>
+    <figcaption>v5 に移したら、取得を無効にした画面だけ表示が変わったのはなぜか？</figcaption>
+    <div class="map compare">
+      <div><b>v4 の <code>isLoading</code></b><span>未取得でキャッシュがなく、まだ通信していない場合にも真</span></div>
+      <div><b>v5 の <code>isPending</code></b><span>この初期状態を引き続き表せる</span></div>
+      <div><b>v5 の <code>isLoading</code></b><span>初回の通信中に限って真になるため、待機中は偽</span></div>
+    </div>
+    <p>利用者 ID を選ぶまで <code>enabled: false</code> とする画面を開く。名前が同じ <code>isLoading</code> を使い続けると、選択前の判定結果が変わる。移行テストには、ID 選択後の読み込みだけでなく、選択前に案内が出るかも含める。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>引数はオブジェクト 1 つだけになった（<code>useQuery(key, fn, options)</code> は不可）。公式 codemod で大半を機械的に直せる。</li>
+<li>名前の変更が多い。<code>cacheTime</code> → <code>gcTime</code>、<code>useErrorBoundary</code> → <code>throwOnError</code>、<code>status: 'loading'</code> → <code>'pending'</code>、<code>isLoading</code> → <code>isPending</code>（v5 の <code>isLoading</code> は旧 <code>isInitialLoading</code>）、<code>keepPreviousData</code> → <code>placeholderData: keepPreviousData</code>。</li>
+<li><code>useQuery</code> の <code>onSuccess</code> / <code>onError</code> / <code>onSettled</code> は削除された（mutation は残る）。グローバル処理は <code>QueryCache</code> のコールバックへ、状態同期は <code>data</code> からの導出へ移す。</li>
+<li>Suspense は専用 hook（<code>useSuspenseQuery</code> など）になり、<code>suspense: true</code> フラグは削除。React 18 以上と TypeScript 4.7 以上が必須。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>TanStack Query（React）v4 から v5 への移行時に影響の大きい破壊的変更と、その移行方法をまとめる。確認したのは公式の移行ガイド（main ブランチ）と <code>@tanstack/react-query</code> 5.108.4 のソース（確認日 2026-11）。</p>
+<h2>仕組み・仕様</h2>
+<h3>主な破壊的変更</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>変更</th><th>v4</th><th>v5</th></tr></thead><tbody><tr><td>呼び出しシグネチャ</td><td><code>useQuery(key, fn, opts)</code> などのオーバーロード</td><td><code>useQuery({ queryKey, queryFn, ...opts })</code> のみ。<code>queryClient</code> のメソッドや <code>useIsFetching</code> なども同様</td></tr><tr><td>GC 時間の名前</td><td><code>cacheTime</code></td><td><code>gcTime</code></td></tr><tr><td>ErrorBoundary 連携</td><td><code>useErrorBoundary</code></td><td><code>throwOnError</code></td></tr><tr><td>状態名</td><td><code>status: 'loading'</code> / <code>isLoading</code></td><td><code>status: 'pending'</code> / <code>isPending</code>（mutation も同様）</td></tr><tr><td>初回取得中フラグ</td><td><code>isInitialLoading</code></td><td><code>isLoading</code>（<code>isPending &amp;&amp; isFetching</code>）。<code>isInitialLoading</code> は非推奨</td></tr><tr><td>前データ保持</td><td><code>keepPreviousData: true</code> / <code>isPreviousData</code></td><td><code>placeholderData: keepPreviousData</code> / <code>isPlaceholderData</code></td></tr><tr><td>クエリのコールバック</td><td><code>onSuccess</code> / <code>onError</code> / <code>onSettled</code></td><td>削除（<code>useMutation</code> には残る）</td></tr><tr><td>Suspense</td><td><code>suspense: true</code> オプション</td><td><code>useSuspenseQuery</code> / <code>useSuspenseQueries</code> / <code>useSuspenseInfiniteQuery</code></td></tr><tr><td>エラーの既定型</td><td><code>unknown</code></td><td><code>Error</code></td></tr><tr><td>無限クエリ</td><td><code>pageParam = 0</code> を <code>queryFn</code> の引数既定値で書く</td><td><code>initialPageParam</code> が必須</td></tr><tr><td>その他削除</td><td><code>remove()</code>、<code>isDataEqual</code>、カスタム <code>logger</code>、<code>context</code> prop、<code>contextSharing</code></td><td>削除</td></tr><tr><td>動作環境</td><td>React 16.8 以上</td><td>React 18 以上（<code>useSyncExternalStore</code> を使うため）、TypeScript 4.7 以上</td></tr></tbody></table></div>
+<p>挙動の変更としては、フォーカス時再取得が <code>focus</code> イベントではなく <code>visibilitychange</code> だけを見るようになったこと、オンライン判定が <code>navigator.onLine</code> を使わず初期値 online で <code>online</code> / <code>offline</code> イベントだけを見るようになったこと、サーバ上では <code>retry</code> の既定が 0 になったことがある。</p>
+<h3>keepPreviousData の置き換え</h3>
+<pre tabindex="0"><code class="language-ts">import { keepPreviousData, useQuery } from '@tanstack/react-query'
+
+const { data, isPlaceholderData } = useQuery({
+  queryKey: ['projects', page],
+  queryFn: () =&gt; fetchProjects(page),
+  placeholderData: keepPreviousData, // (previousData) =&gt; previousData と同じ
+})
+</code></pre>
+<p>完全な互換ではない。<code>placeholderData</code> 表示中は常に <code>status: 'success'</code> になり、<code>dataUpdatedAt</code> は 0 のままになる。</p>
+<h3>onSuccess / onError の置き換え</h3>
+<p>コールバックは hook を呼ぶコンポーネントの数だけ実行され、<code>staleTime</code> 内のキャッシュ読みでは実行されないなど一貫性がなかったため削除された。用途別の移行先は次のとおり。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>v4 での用途</th><th>v5 での移行先</th></tr></thead><tbody><tr><td>エラートースト・ログ送信</td><td><code>new QueryCache({ onError })</code>（リクエストごとに 1 回）</td></tr><tr><td>取得結果をローカル state にコピー</td><td>コピーをやめて <code>data</code> から導出する。必要なら <code>select</code></td></tr><tr><td>取得後に何か副作用</td><td><code>data</code> を依存にした <code>useEffect</code>、または <code>queryFn</code> 内</td></tr></tbody></table></div>
+<h3>移行の手順</h3>
+<ol>
+<li>まず v4 の最新に上げ、非推奨警告を解消する。</li>
+<li>codemod（<code>remove-overloads</code>）でシグネチャをオブジェクト形式に変換する。TS / TSX には <code>--parser=tsx</code> が必要。変換できなかった箇所はログに出るので手で直す。</li>
+</ol>
+<pre tabindex="0"><code class="language-bash">npx jscodeshift@latest ./src/ \
+  --extensions=ts,tsx --parser=tsx \
+  --transform=./node_modules/@tanstack/react-query/build/codemods/v5/remove-overloads/remove-overloads.cjs
+</code></pre>
+<ol start="3">
+<li><code>cacheTime</code> / <code>useErrorBoundary</code> / <code>keepPreviousData</code> / <code>isPreviousData</code> をリネームする。</li>
+<li><code>isLoading</code> の使用箇所を 1 つずつ見直す。v4 の意味のまま使っていたなら <code>isPending</code> に置き換える。機械的に置換しないこと。</li>
+<li>クエリの <code>onSuccess</code> / <code>onError</code> / <code>onSettled</code> を上の表に従って移す。</li>
+<li><code>suspense: true</code> を <code>useSuspenseQuery</code> に置き換え、<code>enabled</code> や <code>placeholderData</code> に頼っていた箇所を設計し直す。</li>
+</ol>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>最も事故が起きやすいのは <code>isLoading</code> である。名前は残っているので型エラーにならず、<code>enabled: false</code> のときにスピナーが出なくなるなど挙動だけが変わる。</li>
+<li><code>setQueryDefaults</code> は v5 で一致する登録をすべてマージするようになったので、汎用的なキーから順に登録する。</li>
+<li><code>@tanstack/query-core</code> 5.102.0 で <code>queryClient.query()</code> が追加され、<code>queryClient.fetchQuery</code> / <code>prefetchQuery</code> / <code>ensureQueryData</code> が非推奨になった（次のメジャーで削除予定）。<code>prefetchQuery</code> は <code>query(options).catch(noop)</code>、<code>ensureQueryData</code> は <code>query({ ...options, staleTime: 'static' })</code> に置き換える。v5 に移行するなら新しい書き方に合わせておくと次の移行が楽になる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/migrating-to-v5">Migrating to TanStack Query v5</a></li>
+<li><a href="https://tkdodo.eu/blog/breaking-react-querys-api-on-purpose">Breaking React Query's API on purpose — TkDodo</a></li>
+<li><a href="https://github.com/TanStack/query/discussions/5279">RFC: Remove callbacks on useQuery — TanStack/query Discussions #5279</a></li>
+<li><a href="https://github.com/TanStack/query/discussions/4252">v5 roadmap — TanStack/query Discussions #4252</a></li>
+</ul>
+</main>
+</body>
+</html>

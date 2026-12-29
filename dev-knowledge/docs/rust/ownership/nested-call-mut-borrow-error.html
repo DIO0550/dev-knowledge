@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ネストした関数呼び出しで &amp;mut を渡すと borrow エラーになる理由 — 10パターン実験つき</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / ownership</header>
+  <h1>ネストした関数呼び出しで &amp;mut を渡すと borrow エラーになる理由 — 10パターン実験つき</h1>
+  <figure>
+    <figcaption>内側の関数が整数を返すのに、なぜ借用が衝突する？</figcaption>
+    <div class="map timeline">
+      <div><b><code>x = 4</code> で開始</b><span><code>outer(&amp;x, inner(&amp;mut x))</code> を評価する</span></div>
+      <div><b>第一引数</b><span><code>&amp;x</code> を作り、<code>outer</code> へ渡すために保持する</span></div>
+      <div><b>第二引数</b><span><code>inner</code> が 5 に更新したいが排他借用できない</span></div>
+    </div>
+    <p><code>let n = inner(&amp;mut x);</code> を先に実行すれば、整数 5 を取り出した時点で可変借用を終えられる。次の <code>outer(&amp;x, n)</code> が読む値も 5 になる。更新前の 4 を渡したい場合は、更新前に数値をコピーしておく必要がある。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>outer(&amp;x, inner(&amp;mut x))</code> のように関数呼び出しをネストし、引数のどれかで <code>&amp;mut x</code> を作ると <code>error[E0502]: cannot borrow x as mutable because it is also borrowed as immutable</code> が出ることがある。</li>
+<li>原因は、引数評価が左から右に進む途中で作った借用（例: 第一引数の <code>&amp;x</code>）が<strong>外側 <code>outer</code> の呼び出しが終わるまで生き続ける</strong>こと。そのあいだに別の引数で <code>&amp;mut x</code> を作ろうとすると、<code>&amp;mut</code> の排他ルールで衝突する。</li>
+<li>同じ構造でも、<code>&amp;</code> だけなら共存できるので通る。エラーは「<code>mut</code> だから」起きている。</li>
+<li>直し方の基本は「<strong>先に <code>&amp;mut</code> 側を文として実行し、借用を握らない型（所有権ある値）に変換して変数に束ね、その後で <code>outer</code> を呼ぶ</strong>」。</li>
+<li>ただし「変数に入れれば直る」は万能ではない。<strong><code>inner</code> が借用を返す型のままだと、変数に入れても借用は続く</strong>。</li>
+<li>以下、rustc 1.75 で実測した10パターンの結果つき。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p><code>A(B(&amp;mut x))</code> の形で関数をネストして呼んだら borrow 系のコンパイルエラーが出た。「内側の <code>B(...)</code> を抜けたら借用も消える」と思っていたのに、そうならなかった。一度変数に入れる形に書き換えたら直った…が、ケースによっては変数に入れても直らないことがある。</p>
+<h2>検証したパターン一覧</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>#</th><th>コード（要約）</th><th>結果</th><th>出たエラー</th></tr></thead><tbody><tr><td>1</td><td><code>inner: ()</code> / <code>outer(inner(&amp;mut x), &amp;x)</code></td><td>✅ 通る</td><td>—</td></tr><tr><td>2</td><td><code>inner: ()</code> / <code>outer(inner(&amp;mut x), &amp;mut x)</code></td><td>✅ 通る</td><td>—</td></tr><tr><td>3</td><td><code>inner -&gt; &amp;mut i32</code> / <code>outer(inner(&amp;mut x), &amp;x)</code></td><td>❌ NG</td><td>E0502</td></tr><tr><td>3-fix</td><td>case 3 を <code>let tmp = inner(&amp;mut x); outer(tmp, &amp;x);</code></td><td>❌ 直らない</td><td>E0502</td></tr><tr><td>4</td><td><code>v.push(*v.last().unwrap())</code></td><td>✅ 通る</td><td>—</td></tr><tr><td>5</td><td><code>let last = v.last().unwrap(); v.push(*last);</code></td><td>✅ 通る</td><td>—</td></tr><tr><td>6</td><td><code>let first = v.first().unwrap(); v.push(42); println!("{}", first);</code></td><td>❌ NG</td><td>E0502</td></tr><tr><td>7</td><td><code>v.push(*v.first().unwrap())</code></td><td>✅ 通る</td><td>—</td></tr><tr><td>8</td><td><code>inner -&gt; &amp;mut i32</code> / <code>outer(&amp;x, inner(&amp;mut x))</code></td><td>❌ NG</td><td>E0502</td></tr><tr><td>8-fix</td><td>case 8 を <code>let a_ref = &amp;x; let b_ref = inner(&amp;mut x); outer(a_ref, b_ref);</code></td><td>❌ 直らない</td><td>E0502</td></tr><tr><td>9</td><td><code>inner -&gt; i32</code>（所有権ある値）/ <code>outer(inner(&amp;mut x), &amp;x)</code></td><td>✅ 通る</td><td>—</td></tr><tr><td>10</td><td><code>inner -&gt; i32</code> / <code>outer(&amp;x, inner(&amp;mut x))</code></td><td>❌ NG</td><td>E0502</td></tr><tr><td>10-fix</td><td>case 10 を <code>let val = inner(&amp;mut x); outer(&amp;x, val);</code></td><td>✅ 通る</td><td>—</td></tr></tbody></table></div>
+<p>ポイント:</p>
+<ul>
+<li>❌になるのは「<code>inner</code> が借用を返す型」or「他の引数で同じ <code>x</code> を借りる」<strong>どちらかが効いた</strong>とき。</li>
+<li>✅にする鍵は、<code>inner</code> の戻り値を <strong>借用を握らない型</strong> にしてから、文として実行して借用を切ること。</li>
+</ul>
+<h2>検証したパターン詳細</h2>
+<h3>Case 1: <code>inner</code> が <code>()</code>、第二引数は独立した <code>&amp;x</code></h3>
+<pre tabindex="0"><code class="language-rust">fn inner(_x: &amp;mut i32) {}
+fn outer(_a: (), _b: &amp;i32) {}
+
+let mut x = 0;
+outer(inner(&amp;mut x), &amp;x); // ✅ 通る
+</code></pre>
+<p><code>inner</code> は <code>()</code> を返すので、第一引数の評価が終わった時点で <code>&amp;mut x</code> の借用は消える。続けて <code>&amp;x</code> を作って OK。</p>
+<h3>Case 2: <code>inner</code> が <code>()</code>、第二引数も <code>&amp;mut x</code></h3>
+<pre tabindex="0"><code class="language-rust">fn inner(_x: &amp;mut i32) {}
+fn outer(_a: (), _b: &amp;mut i32) {}
+
+let mut x = 0;
+outer(inner(&amp;mut x), &amp;mut x); // ✅ 通る
+</code></pre>
+<p>これも通る。NLL のおかげで第一引数の <code>&amp;mut x</code> が引数評価後に消え、第二引数で改めて <code>&amp;mut x</code> を取れる。</p>
+<h3>Case 3: <code>inner</code> が <code>&amp;mut</code> を返す、第二引数で <code>&amp;x</code></h3>
+<pre tabindex="0"><code class="language-rust">fn inner(x: &amp;mut i32) -&gt; &amp;mut i32 { x }
+fn outer(_a: &amp;mut i32, _b: &amp;i32) {}
+
+let mut x = 0;
+outer(inner(&amp;mut x), &amp;x);
+// ❌ error[E0502]: cannot borrow `x` as immutable because it is also borrowed as mutable
+//   |     outer(inner(&amp;mut x), &amp;x);
+//   |     -----       ------   ^^ immutable borrow occurs here
+//   |     |           |
+//   |     |           mutable borrow occurs here
+//   |     mutable borrow later used by call
+</code></pre>
+<p><code>inner(&amp;mut x)</code> が <code>&amp;mut i32</code> を返すため、<code>outer</code> の呼び出しが終わるまで <code>&amp;mut x</code> の借用が続く。そのあいだに <code>&amp;x</code> を作ろうとして衝突。</p>
+<h3>Case 3-fix-attempt: 変数に入れても直らない</h3>
+<pre tabindex="0"><code class="language-rust">let tmp = inner(&amp;mut x); // tmp は &amp;mut i32。借用を握ったまま
+outer(tmp, &amp;x);
+// ❌ E0502。tmp が &amp;mut を握り続けているので &amp;x と衝突
+</code></pre>
+<p><code>tmp</code> の型が <code>&amp;mut i32</code> のままなので、変数に束ねても借用は続く。<strong>「変数に入れれば直る」が成立しない例</strong>。</p>
+<h3>Case 4: <code>v.push(*v.last().unwrap())</code></h3>
+<pre tabindex="0"><code class="language-rust">let mut v = vec![1, 2, 3];
+v.push(*v.last().unwrap()); // ✅ 通る
+</code></pre>
+<p><code>*v.last().unwrap()</code> で値が <code>i32</code> にコピーされた時点で <code>&amp;v</code> の借用は終わる。続けて <code>&amp;mut v</code> を取って <code>push</code> できる。</p>
+<h3>Case 5: 参照を変数に入れてから push（コピー型）</h3>
+<pre tabindex="0"><code class="language-rust">let mut v: Vec&lt;i32&gt; = vec![1, 2, 3];
+let last = v.last().unwrap();
+v.push(*last); // ✅ 通る
+</code></pre>
+<p><code>*last</code> を評価した時点で <code>last</code> の借用は使い切られ、<code>&amp;mut v</code> を取れる。NLL の活躍例。</p>
+<h3>Case 6: 借用を後で使うとアウト</h3>
+<pre tabindex="0"><code class="language-rust">let mut v: Vec&lt;i32&gt; = vec![1, 2, 3];
+let first = v.first().unwrap();
+v.push(42);
+println!("{}", first);
+// ❌ error[E0502]: cannot borrow `v` as mutable because it is also borrowed as immutable
+//   first が println! で使われるので、push までその借用が生きてしまう
+</code></pre>
+<p><code>first</code> を後で使うため、<code>&amp;v</code> の借用が <code>println!</code> まで生き残る。その間に <code>&amp;mut v</code> を取ろうとして衝突。これは「ネスト」ではないが、関連パターン。</p>
+<h3>Case 7: メソッドチェーンでネスト</h3>
+<pre tabindex="0"><code class="language-rust">let mut v: Vec&lt;i32&gt; = vec![1, 2, 3];
+v.push(*v.first().unwrap()); // ✅ 通る
+</code></pre>
+<p><code>v.push(...)</code> のレシーバ <code>&amp;mut v</code> を取るのは<strong>引数評価の後</strong>。だから <code>*v.first().unwrap()</code> で <code>&amp;v</code> を作って <code>i32</code> にコピーするまで <code>&amp;mut v</code> は取らない。順序的に衝突しない。</p>
+<h3>Case 8: 第二引数で <code>inner</code>、<code>inner</code> が <code>&amp;mut</code> を返す</h3>
+<pre tabindex="0"><code class="language-rust">fn inner(x: &amp;mut i32) -&gt; &amp;mut i32 { x }
+fn outer(_a: &amp;i32, _b: &amp;mut i32) {}
+
+let mut x = 0;
+outer(&amp;x, inner(&amp;mut x));
+// ❌ error[E0502]
+//   |     outer(&amp;x, inner(&amp;mut x));
+//   |     ----- --        ^^^^^^ mutable borrow occurs here
+//   |     |     |
+//   |     |     immutable borrow occurs here
+//   |     immutable borrow later used by call
+</code></pre>
+<p>第一引数で作った <code>&amp;x</code> が <code>outer</code> の呼び出しまで生きる。第二引数で <code>&amp;mut x</code> を作ろうとして衝突。</p>
+<h3>Case 8-fix: 順序を入れ替えても直らない</h3>
+<pre tabindex="0"><code class="language-rust">let a_ref = &amp;x;
+let b_ref = inner(&amp;mut x); // ここで &amp;x がまだ生きている → ❌
+outer(a_ref, b_ref);
+</code></pre>
+<p>逆順でも結果は同じ。両方の借用が <code>outer</code> まで生きるなら、どちらの順でも衝突は避けられない。</p>
+<h3>Case 9: <code>inner</code> が所有権ある値を返す、第二引数で <code>&amp;x</code></h3>
+<pre tabindex="0"><code class="language-rust">fn inner(x: &amp;mut i32) -&gt; i32 { *x += 1; *x }
+fn outer(_a: i32, _b: &amp;i32) {}
+
+let mut x = 0;
+outer(inner(&amp;mut x), &amp;x); // ✅ 通る
+</code></pre>
+<p><code>inner</code> が <code>i32</code>（所有権ある値）を返すので、第一引数の評価後に <code>&amp;mut x</code> の借用は消える。続けて <code>&amp;x</code> を作って OK。</p>
+<h3>Case 10: 同じ <code>inner</code> を第二引数に置くとエラー</h3>
+<pre tabindex="0"><code class="language-rust">fn inner(x: &amp;mut i32) -&gt; i32 { *x += 1; *x }
+fn outer(_a: &amp;i32, _b: i32) {}
+
+let mut x = 0;
+outer(&amp;x, inner(&amp;mut x));
+// ❌ error[E0502]
+//   |     outer(&amp;x, inner(&amp;mut x));
+//   |     ----- --        ^^^^^^ mutable borrow occurs here
+//   |     |     |
+//   |     |     immutable borrow occurs here
+//   |     immutable borrow later used by call
+</code></pre>
+<p><code>inner</code> の戻り値が借用を握らなくても、第一引数で先に <code>&amp;x</code> を作っていれば、第二引数の <code>&amp;mut x</code> と衝突する。<strong>ネストの位置が変わるだけでエラーになる/ならないが反転する。</strong></p>
+<h3>Case 10-fix: 変数に入れて直す（本命）</h3>
+<pre tabindex="0"><code class="language-rust">let val = inner(&amp;mut x); // &amp;mut x はこの文で使い切られて終わり
+outer(&amp;x, val);          // 改めて &amp;x を作る
+// ✅ 通る
+</code></pre>
+<p><code>inner</code> を先に文として実行し、<code>&amp;mut x</code> の借用をこの文の中で完結させる。<code>val</code> は所有権ある <code>i32</code> なので借用を握らない。続いて <code>&amp;x</code> を取って OK。</p>
+<h2>原因</h2>
+<p>ふたつのルールが噛み合っている。</p>
+<p><strong>ルール1: <code>&amp;mut</code> の排他性。</strong> ある値に有効な <code>&amp;mut</code> が1本あるあいだ、その値への他の <code>&amp;mut</code> や <code>&amp;</code> を作れない。<code>&amp;</code> は何本でも共存できる。これが「<code>mut</code> じゃなければエラーにならない」感覚の正体。</p>
+<p><strong>ルール2: 引数として評価された借用は、関数呼び出しが終わるまで生き続ける。</strong> Rust は関数引数を<strong>左から右の順</strong>に評価し、各引数の結果を一時的に保持してから関数を呼ぶ。その「一時的な保持」のあいだ、引数が握る借用は有効なまま。<code>outer(&amp;x, inner(&amp;mut x))</code> であれば、第一引数で作った <code>&amp;x</code> は <strong><code>outer</code> が呼ばれ終わるまで生きる</strong>。</p>
+<p>この組み合わせで、<code>outer(&amp;x, inner(&amp;mut x))</code> は次のような順序で評価される。</p>
+<pre tabindex="0"><code class="language-text">1. &amp;x を作る                       ← immutable borrow が始まる
+2. inner(&amp;mut x) を評価する        ← ここで &amp;mut x を作ろうとする → ❌
+3. outer(arg1, arg2) を呼ぶ
+4. outer の呼び出しが終わる        ← ここまで immutable borrow が生きる
+</code></pre>
+<p>ステップ2の時点で <code>&amp;x</code>（immutable borrow）がまだ生きている。そこに <code>&amp;mut x</code> を作ろうとするので、<code>&amp;mut</code> の排他ルールに違反する。エラー注記の <code>immutable borrow later used by call</code> は「immutable borrow が後で（call で）使われる」という意味。<strong>「mutable が後で使われる」と読み違えないよう注意。</strong></p>
+<p>「内側の <code>B(...)</code> を抜けたら借用が消える」と思っていたのに消えないのは、消えるのは内側で<strong>作った</strong>借用の話で、すでに<strong>作った別の借用</strong>（第一引数の <code>&amp;x</code>）は外側 <code>outer</code> まで生きるから。</p>
+<h3>「ビルドするとこういう形になる」（脱糖イメージ）</h3>
+<p><code>outer(&amp;x, inner(&amp;mut x))</code> は概ねこう展開して考えられる。</p>
+<pre tabindex="0"><code class="language-rust">let _result = {
+    let arg1 = &amp;x;             // 第一引数: &amp;x（immutable borrow 開始）
+    let arg2 = inner(&amp;mut x);  // 第二引数: &amp;mut x を作ろうとする ← ❌
+    outer(arg1, arg2)
+};                              // arg1（= &amp;x）はここまで生きる
+</code></pre>
+<p><code>arg1</code> が外側ブロックの末尾まで生きるので、その途中で <code>&amp;mut x</code> を作ろうとするのが衝突の原因。ネストした式は、各部分が独自のブロックに展開され、コンパイラが一時変数を挿入する、というイメージが分かりやすい。</p>
+<h2>解決</h2>
+<p>3つの観点で考える。</p>
+<h3>1. <code>inner</code> の戻り値型を「借用を握らない型」にできるか</h3>
+<p>できるなら最強。文として実行した瞬間に借用が切れて、後続で自由に <code>x</code> を扱える。</p>
+<pre tabindex="0"><code class="language-rust">fn inner(x: &amp;mut i32) -&gt; i32 { *x += 1; *x } // 所有権ある値を返す
+
+let val = inner(&amp;mut x);
+outer(&amp;x, val); // OK
+</code></pre>
+<h3>2. できないなら、同じ呼び出しで <code>x</code> を二度借りない API にする</h3>
+<p><code>inner</code> が <code>&amp;mut</code> を返さざるを得ない場合、<code>outer</code> の引数で同じ <code>x</code> をもう一回見るのは諦める。設計を変えて、別データを渡す、<code>outer</code> を二段階に分ける、などで回避。</p>
+<h3>3. NLL に頼れるケースを覚えておく</h3>
+<p><code>inner</code> が借用を握らず、他の引数も <code>x</code> を見ないなら、ネストしたまま通る（case 1, 2, 9）。すべてのネスト <code>&amp;mut</code> がアウトなわけではない。</p>
+<h2>まとめ</h2>
+<p><code>A(B(&amp;mut x))</code> でだけエラーになるのは、<code>&amp;mut</code> の排他性と、引数で作った借用が外側 <code>A</code> の呼び出しまで生きるルールが噛み合うから。同じ形でも <code>&amp;</code> なら共存できるので通る。<strong>ネストの位置・<code>inner</code> の戻り値型・他の引数が同じ <code>x</code> を見るか</strong>でエラーの有無が変わる。直す基本は「<strong>先に <code>&amp;mut</code> 側を文として実行し、借用を握らない型に変換してから次の文で <code>outer</code> を呼ぶ</strong>」。<code>inner</code> が借用を返す型のまま変数に入れても解決しない点に注意。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html">The Rust Programming Language — References and Borrowing（<code>&amp;mut</code> の排他ルール）</a></li>
+<li><a href="https://doc.rust-lang.org/error_codes/">Rust Error Codes — E0502 / E0499 / E0596 / E0716</a></li>
+<li><a href="https://doc.rust-lang.org/reference/destructors.html">The Rust Reference — Destructors / Temporary scopes</a></li>
+<li><a href="https://doc.rust-lang.org/reference/expressions.html#evaluation-order-of-operands">The Rust Reference — Expressions / Evaluation order of operands</a></li>
+<li><a href="https://lurklurk.org/effective-rust/lifetimes.html">Effective Rust — Item 14: Understand lifetimes</a></li>
+<li>検証バージョン: rustc 1.75.0 (Ubuntu apt 版)、edition 2021</li>
+</ul>
+</main>
+</body>
+</html>

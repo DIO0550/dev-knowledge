@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ドメインオブジェクトに .render() / .Panel を持たせない — 描画はコンポーネント側で分岐する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>ドメインオブジェクトに .render() / .Panel を持たせない — 描画はコンポーネント側で分岐する</h1>
+  <figure>
+    <figcaption>設定タブを選んだとき、パネルの種類を決めるのは誰か？</figcaption>
+    <div class="map flow">
+      <div><b>選択操作</b><span>利用者が「通知」を選ぶ</span></div>
+      <div><b>選択状態</b><span><code>kind: "notifications"</code> を保持する</span></div>
+      <div><b>設定画面</b><span><code>kind</code> を調べて <code>&lt;NotificationsPanel /&gt;</code> を描画する</span></div>
+    </div>
+    <p>スマートフォンでは同じ設定を別画面として開く仕様に変えても、選択中の項目は「通知」のままだ。状態に画面部品を持たせなければ、保存や復元を担当するコードがパネルを読み込む必要もない。パネル自身の入力状態は JSX で描画した部品が管理できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>ドメインオブジェクトに <code>render()</code> メソッドや <code>.Panel</code> コンポーネントを持たせて <code>activeTab.render()</code> のように呼ぶのは避ける。</li>
+<li>理由は 2 つ。<strong>(1)</strong> <code>render()</code> はただの関数呼び出しで React の reconciliation に参加しない。<strong>(2)</strong> ドメインがコンポーネントの知識を持つことになり、関心分離に反する。</li>
+<li>ドメイン側はデータ（<code>kind</code> / <code>id</code> / ラベル等）だけを保持し、<strong>描画はコンポーネント内で switch / 条件分岐</strong>に落とす。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>Settings のタブ切り替えを実装する際、各タブをドメインオブジェクトとして定義し、描画をそのオブジェクトのメソッドに持たせる形になっていた。</p>
+<pre tabindex="0"><code class="language-tsx">// 🔴 ドメインオブジェクトが「描き方」を知っている
+const activeTab = {
+  id: "general",
+  label: "一般",
+  render: () =&gt; &lt;GeneralPanel /&gt;, // ← ドメインが JSX を返すメソッドを持つ
+};
+
+function SettingsView() {
+  return (
+    &lt;div&gt;
+      &lt;TabBar /&gt;
+      {activeTab.render()} {/* ← メソッド呼び出しで描画 */}
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<p><code>.render()</code> の代わりに <code>.Panel</code>（コンポーネントを値として持つプロパティ）を持たせて <code>&lt;activeTab.Panel /&gt;</code> とするバリエーションも同じ問題を抱える。</p>
+<h2>原因</h2>
+<h3>1. <code>render()</code> は reconciliation に参加しない</h3>
+<p><code>activeTab.render()</code> はただの関数呼び出しで、戻り値が親の JSX にインライン展開されるだけ。<code>&lt;Panel /&gt;</code> のような独立したレンダリング単位（Fiber ノード）にならないため、<code>React.memo</code> が効かず、そのメソッド内で hooks を呼ぶと親のフックとして登録されてしまう。</p>
+<ul>
+<li>このメカニクス自体の詳細は別記事参照:
+<ul>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/react/pattern/%E6%9D%A1%E4%BB%B6%E3%83%AC%E3%83%B3%E3%83%80%E3%83%AA%E3%83%B3%E3%82%B0%E3%81%AEswitch%E3%81%A8if%E3%81%AE%E4%BD%BF%E3%81%84%E5%88%86%E3%81%91%E3%81%A8render%E9%96%A2%E6%95%B0%E6%96%B9%E5%BC%8F%E3%82%92%E9%81%BF%E3%81%91%E3%82%8B">React の条件レンダリングは switch と if をどう使い分けるか（render 関数方式は避ける）</a></li>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/react/hooks/%E3%82%B3%E3%83%B3%E3%83%9D%E3%83%BC%E3%83%8D%E3%83%B3%E3%83%88%E8%A8%98%E6%B3%95%E3%81%A8%E9%96%A2%E6%95%B0%E5%91%BC%E3%81%B3%E5%87%BA%E3%81%97%E3%81%AE%E9%81%95%E3%81%84%E3%81%A8%E3%83%95%E3%83%83%E3%82%AF%E3%81%AE%E6%89%80%E5%B1%9E">React の <code>&lt;A /&gt;</code> と <code>{a()}</code> の違い - Fiber ノードとフックの所属</a></li>
+</ul>
+</li>
+</ul>
+<h3>2. ドメインがコンポーネントの知識を持つのは関心分離に反する</h3>
+<p>より本質的な問題はこちら。<code>activeTab</code> は「今どのタブが選択されているか」というデータであるべきなのに、<code>render()</code> / <code>.Panel</code> を持たせると「そのタブがどう描画されるか」という <strong>UI の知識</strong> までドメイン側が抱え込む。</p>
+<ul>
+<li>ドメイン層が React コンポーネント（JSX / <code>import</code> した Panel）に依存してしまい、UI を差し替えたい・テストでデータだけ扱いたいときに巻き込まれる。</li>
+<li>「値」と「その値の描き方」が 1 か所に癒着し、責務が混ざる。</li>
+</ul>
+<h2>解決</h2>
+<p><strong>ドメイン側はデータのみ保持し、描画はコンポーネント内で分岐する。</strong></p>
+<pre tabindex="0"><code class="language-tsx">// ✅ ドメインは「何のタブか」だけを持つ（描き方は知らない）
+type TabId = "general" | "notifications" | "advanced";
+
+type Tab = {
+  id: TabId;
+  label: string;
+};
+
+// ✅ 描画はコンポーネント内の switch + early return に集約
+function TabPanel({ activeTabId }: { activeTabId: TabId }) {
+  switch (activeTabId) {
+    case "general":
+      return &lt;GeneralPanel /&gt;;
+    case "notifications":
+      return &lt;NotificationsPanel /&gt;;
+    case "advanced":
+      return &lt;AdvancedPanel /&gt;;
+  }
+}
+
+function SettingsView({ tabs, activeTabId }: { tabs: Tab[]; activeTabId: TabId }) {
+  return (
+    &lt;div&gt;
+      &lt;TabBar tabs={tabs} activeTabId={activeTabId} /&gt;
+      &lt;TabPanel activeTabId={activeTabId} /&gt; {/* ← JSX で使う = 独立した描画単位 */}
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+<ul>
+<li><code>TabId</code> を discriminated union にしておけば、<code>switch</code> は case ごとに網羅性チェックが効き、タブ追加時のコンパイルエラーで漏れを検出できる。</li>
+<li>各 <code>Panel</code> は <code>&lt;TabPanel /&gt;</code> を通じて JSX で使われるので、Fiber ノードを持ち reconciliation / memo / hooks が正しく機能する。</li>
+<li>ドメイン（<code>Tab</code>）は <code>label</code> などの純粋なデータだけを持ち、UI への依存が消える。</li>
+</ul>
+<h3>判断の指針</h3>
+<ul>
+<li>ドメインオブジェクトに「JSX を返すメソッド」や「コンポーネントを値で持つプロパティ」が生えたら、関心分離のサインとして疑う。</li>
+<li>「どう描くか」はコンポーネントの責務。ドメインは「何か（<code>kind</code> / <code>id</code> / <code>status</code>）」だけを渡し、コンポーネント側で <code>switch</code> / <code>if</code> に落とす。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li><code>activeTab.render()</code> / <code>&lt;activeTab.Panel /&gt;</code> は「reconciliation されない」だけでなく「ドメインが UI を知ってしまう」二重の問題がある。</li>
+<li>ドメインはデータ、描画はコンポーネント。分岐はコンポーネント内の <code>switch</code> / 条件分岐で書く。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/reference/rules/react-calls-components-and-hooks">React 公式: Rules of React — React calls Components and Hooks</a></li>
+</ul>
+</main>
+</body>
+</html>

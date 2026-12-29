@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>結合テストでは接続を確かめたい相手を実際に動かす</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>結合テストでは接続を確かめたい相手を実際に動かす</h1>
+  <figure>
+    <figcaption>同じキーの再送を拒否できれば、一意制約の設定は正しいか？</figcaption>
+    <div class="map timeline">
+      <div><b>1 件目</b><span>利用者 A とキー K を保存して確定</span></div>
+      <div><b>2 件目</b><span>別の取引で A と K を保存すると重複扱い</span></div>
+      <div><b>3 件目</b><span>利用者 B と K は新しい注文として保存できる</span></div>
+    </div>
+    <p>キーだけに一意制約を付けても 2 件目までは通る。3 件目で B が拒否されれば、別の利用者まで同じ制限に巻き込んでいる。本番と同じ移行 SQL から作った検証用 DB で、最後に A と B が 1 件ずつ残るかを見る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>結合テスト（integration testing、統合テスト）は、部品間のインターフェースや相互作用を調べる。</li>
+<li>検証したい接続と、代役を使う接続を分けて記録すると、成功の意味が明確になる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>注文の重複を防ぐため、利用者 ID と再送キーの組に一意制約を設ける。メモリ上のリポジトリが正しく重複を防いでも、本番用の移行 SQL に制約があるかは分からない。</p>
+<h2>仕組み・仕様</h2>
+<h3>境界ごとに観測を変える</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>接続</th><th>実際に動かすもの</th><th>失敗例</th></tr></thead><tbody><tr><td>保存処理と DB</td><td>リポジトリ、移行 SQL、本番と同系の DB</td><td>列の指定漏れ、制約違反の変換漏れ</td></tr><tr><td>注文と配送の各システム</td><td>双方の検証環境と通信設定</td><td>配送 API の認証や単位の不一致</td></tr></tbody></table></div>
+<p>前者はシステム内部のコンポーネント統合、後者は独立したシステム同士のシステム統合に対応する。どちらもテストの焦点は接続にある。</p>
+<p>DB の例では、A と K を保存してコミットし、別トランザクションでもう一度 A と K を保存する。重複として処理され、さらに別の読み取りで 1 件だけ残ることを確認する。B と K なら保存できることも試す。</p>
+<h2>使いどころ・注意点</h2>
+<p>テスト用トランザクションが終了時にロールバックされる構成ではコミット後の処理を通らない場合がある。<a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-test-rollback-false-positive">Spring のロールバックで見逃す失敗</a>を参照。</p>
+<p>実 DB を使っても配送側をスタブにしていれば、配送先の仕様変更や接続先 URL の誤りは検出できない。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/unit">単体テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/system">システムテスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/contract">契約テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+<li><a href="https://martinfowler.com/bliki/IntegrationTest.html">Martin Fowler — Integration Test</a></li>
+<li><a href="https://www.postgresql.org/docs/current/transaction-iso.html">PostgreSQL — Transaction Isolation</a></li>
+</ul>
+</main>
+</body>
+</html>

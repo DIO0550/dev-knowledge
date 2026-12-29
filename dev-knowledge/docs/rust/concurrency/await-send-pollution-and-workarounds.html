@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>.await を跨いで Send を汚染する型と回避パターン</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / concurrency</header>
+  <h1>.await を跨いで Send を汚染する型と回避パターン</h1>
+  <figure>
+    <figcaption>待機後に数字を一つ使うだけでも <code>Send</code> が必要か？</figcaption>
+    <div class="map compare">
+      <div><b>待機後に取り出す</b><span><code>Rc&lt;u32&gt;</code> を保持して再開後に 42 を読む</span></div>
+      <div><b>待機前に取り出す</b><span>ブロック内で 42 をコピーし、<code>u32</code> だけ残す</span></div>
+    </div>
+    <p>タスク内で作った <code>Rc</code> を保持したまま休むと、再開するスレッドに参照カウントを共有する値まで渡す必要が生じる。数字を先に取り出せばこの制約が消える。外で作った <code>Rc</code> をタスクに持ち込むと、初回の実行前から保持している点に注意したい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>async fn</code> が生成するステートマシンの <code>Send</code> 性は、<strong><code>.await</code> を跨いで生存するローカル変数の型</strong>で決まる。</li>
+<li><code>Rc</code> や <code>RefCell</code> を <code>.await</code> の前後で使うと、ステートマシン全体が <code>!Send</code> になり <code>tokio::spawn</code> に渡せない。</li>
+<li>解決策は2つ: ①<code>Arc</code> / <code>tokio::sync::Mutex</code> などの <code>Send</code> な型に置き換える、②<code>.await</code> の前にスコープで囲ってドロップする。</li>
+<li><code>std::sync::MutexGuard</code> を <code>.await</code> を跨いで保持するのは、Send 問題に加えて<strong>スレッド移動によるロック誤動作</strong>の温床になる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>マルチスレッドランタイム（<code>tokio::spawn</code> など）にタスクを投げたら、次のようなエラーが出た。</p>
+<pre tabindex="0"><code class="language-text">error: future cannot be sent between threads safely
+   |
+   |     tokio::spawn(task());
+   |                  ^^^^^^ future returned by `task` is not `Send`
+   |
+note: future is not `Send` as this value is used across an await
+   |
+   |     let rc = Rc::new(42);
+   |         -- has type `Rc&lt;i32&gt;` which is not `Send`
+   |     some_io().await;
+   |               ^^^^^ await occurs here, with `rc` maybe used later
+</code></pre>
+<p>該当コード:</p>
+<pre tabindex="0"><code class="language-rust">async fn task() {
+    let rc = Rc::new(42);
+    some_io().await;
+    println!("{}", rc);
+}
+
+#[tokio::main]
+async fn main() {
+    tokio::spawn(task());   // ← !Send で蹴られる
+}
+</code></pre>
+<p>環境: <code>tokio = "1"</code>（マルチスレッドランタイム既定）。</p>
+<h2>原因 ― ステートマシンに「.await を跨ぐ変数」が埋め込まれる</h2>
+<p><code>async fn</code> はコンパイラによって enum ベースのステートマシンへ変換される。各バリアント（= 中断ポイント間の状態）は、<strong>その時点で生存しているローカル変数</strong>をフィールドとして保持する。</p>
+<pre tabindex="0"><code class="language-rust">// 概念的に生成されるもの
+enum TaskState {
+    AwaitingIo {
+        rc: Rc&lt;i32&gt;,   // ← Rc が状態に焼き込まれる
+        fut: SomeIoFut,
+    },
+    Done,
+}
+</code></pre>
+<p><code>Rc</code> は内部の参照カウンタを非アトミックに操作するため <code>!Send</code>。フィールドに <code>!Send</code> な型を持つ構造体は、auto trait の伝播で構造体ごと <code>!Send</code> になる。よってステートマシン全体が <code>!Send</code> になり、<code>tokio::spawn</code> の <code>F: Send + 'static</code> 境界に合わなくなる。</p>
+<p><strong>ポイント</strong>: <code>Rc</code> を <code>.await</code> の<strong>後</strong>で使ったかどうかではない。コンパイラはスコープベースの解析で「<code>.await</code> を跨いで <code>rc</code> が生存し得るか」を見ている。明示的な <code>drop(rc)</code> だけでは <code>Send</code> 解析エラーが消えないケースもあるため、下のように<strong>ブロックスコープで囲って</strong>生存範囲を中断ポイントの前に確実に閉じ込めるのが定石。</p>
+<h2>解決</h2>
+<h3>解1: 型を <code>Send</code> なものに置き換える</h3>
+<p>そもそも別スレッドへ渡る可能性のあるタスクで <code>Rc</code> を使うのが間違い。<code>Arc</code> は同じインタフェースで <code>Send + Sync</code> を満たす。</p>
+<pre tabindex="0"><code class="language-rust">async fn task() {
+    let arc = Arc::new(42);
+    some_io().await;
+    println!("{}", arc);   // ✅ Arc は Send
+}
+</code></pre>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th><code>.await</code> 跨ぎで NG</th><th>同等の Send な代替</th><th>注意</th></tr></thead><tbody><tr><td><code>Rc</code></td><td><code>Arc</code></td><td>原子的カウンタになる分わずかにコストあり</td></tr><tr><td><code>RefCell</code></td><td><code>tokio::sync::Mutex</code></td><td>非同期対応の Mutex。lock も <code>.await</code> する</td></tr><tr><td><code>Cell</code></td><td><code>AtomicXxx</code> / <code>Arc&lt;Mutex&lt;T&gt;&gt;</code></td><td>値の種類による</td></tr><tr><td><code>std::sync::MutexGuard</code></td><td>（後述: スコープで閉じる）</td><td>型を変えるより使い方を変える</td></tr></tbody></table></div>
+<h3>解2: スコープでドロップさせ、<code>.await</code> 前に手放す</h3>
+<p>たまたま <code>Rc</code> を一時的に使いたいだけなら、<code>.await</code> の前で生存を終わらせれば良い。</p>
+<pre tabindex="0"><code class="language-rust">async fn task() {
+    {
+        let rc = Rc::new(42);
+        println!("{}", rc);
+    }                          // ← rc はここでドロップ
+    some_io().await;           // 以降のステートに rc は含まれない
+}                              // ✅ Send になる
+</code></pre>
+<p>ステートマシンの各バリアントは<strong>生存している変数だけ</strong>を持つので、<code>.await</code> の前にドロップさせれば中断ポイントを跨ぐ状態から消える。</p>
+<h3>落とし穴: <code>std::sync::MutexGuard</code> を跨いではいけない</h3>
+<p><code>std::sync::MutexGuard</code> は <strong><code>!Send</code></strong> なので、マルチスレッドランタイム（<code>tokio::spawn</code>）で <code>.await</code> を跨いで保持するとコンパイルエラーになる。仮にシングルスレッド実行や <code>Send</code> なロック実装で <code>.await</code> を跨げたとしても、同期ロックを跨いで保持すること自体が設計上の地雷である。</p>
+<pre tabindex="0"><code class="language-rust">// ❌ ロックを持ったまま .await する
+async fn bad(m: &amp;std::sync::Mutex&lt;i32&gt;) {
+    let guard = m.lock().unwrap();
+    some_io().await;            // ← この間ロックを保持し続けている
+    *guard += 1;
+}
+</code></pre>
+<p>タスクが <code>.await</code> で中断され、再開時に別のワーカースレッドに移った場合、<code>std::sync::Mutex</code> は「ロックを取ったスレッドが解放する」前提の OS ミューテックスに依存するため、安全にスレッドを跨げない（だからこそ Rust 標準ライブラリで <code>!Send</code> にされている）。さらに <code>.await</code> 中に他のタスクが同じロックを取ろうとしてワーカースレッドごとブロックされ、デッドロックやスループット低下を招く。</p>
+<p>対処は2通り:</p>
+<pre tabindex="0"><code class="language-rust">// ✅ ロックは短いスコープに閉じ、.await 前に手放す
+async fn good1(m: &amp;std::sync::Mutex&lt;i32&gt;) {
+    {
+        let mut guard = m.lock().unwrap();
+        *guard += 1;
+    }
+    some_io().await;
+}
+
+// ✅ どうしても .await を跨ぎたいなら tokio::sync::Mutex に変える
+async fn good2(m: &amp;tokio::sync::Mutex&lt;i32&gt;) {
+    let mut guard = m.lock().await;   // 非同期ロック
+    some_io().await;                  // 跨いで保持してよい
+    *guard += 1;
+}
+</code></pre>
+<p><code>tokio::sync::Mutex</code> はロック取得自体が <code>.await</code> で、待っている間スレッドを占有しない。代わりに通常の操作が少し重いので、<code>.await</code> を跨がない用途では <code>std::sync::Mutex</code> のままで良い。</p>
+<h2>まとめ</h2>
+<p><code>Send</code> エラーが出たら「<code>.await</code> を跨いで生きている <code>!Send</code> の型は何か」を最初に疑う。<code>Rc</code> → <code>Arc</code>、<code>RefCell</code> → <code>tokio::sync::Mutex</code> という置換、または<strong>スコープで囲ってドロップを早める</strong>のが基本対処。<code>MutexGuard</code> の <code>.await</code> 跨ぎは別の地雷 ― 必ずスコープに閉じるか、async 用 Mutex を使う。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/marker/trait.Send.html"><code>std::marker::Send</code> ― Rust Standard Library</a></li>
+<li><a href="https://tokio.rs/tokio/tutorial/shared-state">Tokio Tutorial ― Shared state</a></li>
+<li><a href="https://docs.rs/tokio/latest/tokio/sync/struct.Mutex.html"><code>tokio::sync::Mutex</code></a></li>
+<li><a href="https://rust-lang.github.io/async-book/07_workarounds/03_send_approximation.html">Async Book ― <code>Send</code> Approximation</a></li>
+</ul>
+</main>
+</body>
+</html>

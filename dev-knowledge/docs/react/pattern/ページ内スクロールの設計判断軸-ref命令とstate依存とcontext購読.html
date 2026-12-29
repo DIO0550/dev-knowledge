@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ページ内スクロール（ジャンプ）の設計判断軸 — ref命令 / state依存 / context購読</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>ページ内スクロール（ジャンプ）の設計判断軸 — ref命令 / state依存 / context購読</h1>
+  <figure>
+    <figcaption>「最初のエラーへ移動」を押した瞬間、対象はもう画面にあるか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>スクロール先</b><span>対象の要素を今すぐ参照できるか確認</span></div>
+      <div><b>すでに表示中</b><span>クリック処理で <code>ref.current</code> から <code>scrollIntoView()</code> を呼ぶ</span></div>
+      <div><b>折りたたみの中で未描画</b><span>先に開く状態にして、要素が追加された後の Effect で移動する</span></div>
+    </div>
+    <p>開く状態を設定した直後の同じ処理では、まだ対象の要素がなく、スクロールを呼べないことがある。先に描画を完了させるのはそのためだ。画面上部と目次の両方に現在位置を表示するなら、その位置をどう共有するかを別に考える。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「state変更してからスクロール」と「contextでグローバル化」は排他ではなく、<strong>判断軸が別</strong>。まず問題を分解する。</li>
+<li>特定要素への<strong>ジャンプは命令的動作</strong>。第一選択は <code>ref</code> + イベントハンドラで直接 <code>scrollIntoView()</code> を呼ぶこと。state も context も要らない。</li>
+<li>スクロール先が<strong>レンダー結果に依存する</strong>（条件付き表示・リスト追加後・エラー箇所）ときだけ、state変更を依存配列に入れた <code>useEffect</code> / <code>useLayoutEffect</code> 内でスクロールする。</li>
+<li><strong>context 化が正当なのは「スクロール状態（位置・方向）を複数コンポーネントで購読する」場合のみ</strong>。一度きりのジャンプ命令を context に載せるのはオーバーエンジニアリング。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>「ページ内の特定要素へジャンプ（スクロール）させたい」ときに、<code>useState</code> で state を変えてからスクロールすべきか、それとも context 等でスクロール処理をグローバルに持つべきか、という設計の迷いを整理する。</li>
+<li>対象は React（関数コンポーネント + Hooks）。</li>
+</ul>
+<h2>原因（なぜ迷うか）</h2>
+<p>「state を噛ませる」も「context 化」も、それぞれ<strong>別の問題を解く手段</strong>なのに、「スクロール」という同じ動詞でまとめてしまうと選択肢が並列に見えてしまう。実際には解いている問題が違う。</p>
+<p>React のレンダーライフサイクルを押さえると切り分けられる:</p>
+<ul>
+<li>レンダー（JSX → 仮想DOM → diff）</li>
+<li>実DOMへのコミット（ここで <code>ref.current</code> に実DOMノードがセットされる）</li>
+<li><code>useLayoutEffect</code>（paint 前・同期）</li>
+<li><code>useEffect</code>（paint 後）</li>
+</ul>
+<p>DOM ref を安全に読めるのは<strong>コミット後の Effect 内</strong>。render 中やイベントハンドラで「まだ描画されていない要素」を掴もうとすると、対象が DOM に無い / 古い状態になる。だから「新しいレンダーを待ってからスクロールしたい」ケースだけ state を経由する必要が出る。</p>
+<h2>解決（判断軸で切り分ける）</h2>
+<h3>判断軸1: スクロール先は「レンダー結果」に依存するか</h3>
+<ul>
+<li><strong>依存しない（既存の固定要素へ飛ぶだけ）</strong> → <code>useState</code> 不要。イベントハンドラ内で直接 <code>ref.scrollIntoView()</code> を呼べば十分。これは共有状態ではなく <strong>imperative（命令的）な一度きりの処理</strong>。</li>
+<li><strong>依存する（条件付き表示・リスト末尾追加後・フォームのエラー箇所へ飛ぶ）</strong> → state を変え、その state を依存配列に入れた <code>useEffect</code> / <code>useLayoutEffect</code> 内でスクロールする。理由は、対象要素がコミットされてからでないと ref が有効にならないため。</li>
+<li>ちらつきを抑えたい測定系（paint 前に読みたい）は <code>useLayoutEffect</code>、paint 後の遅延測定でよければ <code>useEffect</code>。</li>
+</ul>
+<h3>判断軸2: context でグローバル化すべきか</h3>
+<ul>
+<li><strong>すべき: スクロール状態（位置・方向・可視性）を複数コンポーネントが購読する場合。</strong> 例）スクロール量でヘッダーを出し入れする、パララックス。スクロールイベントは複数箇所で同じハンドラを走らせても無駄なので、provider を1箇所だけ置き、単一リスナーで DOM ツリー全体へ配る。大量スクロール UI では各コンポーネントが個別にリスナーを張るより性能的にも有利。</li>
+<li><strong>すべきでない: 特定要素への「ジャンプ」。</strong> これは状態の購読ではなく一度きりの命令。context 化は基本オーバーエンジニアリング。<code>ref</code> + ハンドラで局所的に完結させる。</li>
+</ul>
+<h3>整理表</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>ケース</th><th>推奨</th></tr></thead><tbody><tr><td>既存要素へ飛ぶだけ</td><td>ハンドラ内で直接 <code>ref.scrollIntoView()</code>（state も context も不要）</td></tr><tr><td>レンダー結果に依存して飛ぶ</td><td>state 変更 → 依存配列付き <code>useEffect</code> / <code>useLayoutEffect</code> 内でスクロール</td></tr><tr><td>スクロール位置/方向を複数箇所が購読</td><td>context で単一リスナー共有</td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-tsx">// ケースA: 既存の固定要素へ飛ぶだけ → state も context も不要
+function TableOfContents() {
+  const sectionRef = useRef(null);
+
+  const handleJump = () =&gt; {
+    sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  return (
+    &lt;&gt;
+      &lt;button onClick={handleJump}&gt;本文へ移動&lt;/button&gt;
+      {/* ...中略... */}
+      &lt;section ref={sectionRef}&gt;本文&lt;/section&gt;
+    &lt;/&gt;
+  );
+}
+
+// ケースB: 条件付きで現れる要素へ飛ぶ → state を依存配列に入れて Effect でスクロール
+function SubmitForm() {
+  const [error, setError] = useState&lt;string | null&gt;(null);
+  const errorRef = useRef&lt;HTMLParagraphElement&gt;(null);
+
+  // error が立って要素がコミットされてから scrollIntoView が有効になる
+  useLayoutEffect(() =&gt; {
+    if (error &amp;&amp; errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [error]);
+
+  return (
+    &lt;&gt;
+      {error &amp;&amp; &lt;p ref={errorRef}&gt;{error}&lt;/p&gt;}
+      {/* ...フォーム本体... */}
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<p>補足: 検索で見かける <code>setTimeout(fn, 0)</code> を挟むスクロール回避策は、非同期レンダーやアニメーション完了待ちが絡む特殊ケースの対症療法。まず <code>useLayoutEffect</code> で解決できないか試すのが筋で、安易に <code>setTimeout</code> を常用しない。</p>
+<h2>まとめ</h2>
+<p>ジャンプ単体なら <code>ref</code> ベースのローカルな命令実行が第一選択。state を噛ませるのは「新しいレンダーを待つ必要がある」とき、context 化は「スクロール状態を広く購読させたい別要件がある」ときだけ。<code>scrollIntoView</code> は render 中に読まない命令的ハンドルの代表例で、<code>useRef</code> の正しい用途に一致する。</p>
+<h2>参考</h2>
+<ul>
+<li>React 公式のレンダー/コミット/Effect ライフサイクル（<code>useLayoutEffect</code> は paint 前、<code>useEffect</code> は paint 後）</li>
+<li>scrollIntoView を useEffect + ref で呼ぶ基本形（Codemzy / Carl Rippon のフォームエラー例）</li>
+<li>スクロール状態を Context で単一リスナー共有する構成（pinkdroids "moving header with react hooks and context" / react.wiki useScrollPosition）</li>
+<li>useRef の用途整理（DOM 命令・測定・サードパーティ連携にのみ ref を使い、UI に反映する値は useState）</li>
+</ul>
+</main>
+</body>
+</html>

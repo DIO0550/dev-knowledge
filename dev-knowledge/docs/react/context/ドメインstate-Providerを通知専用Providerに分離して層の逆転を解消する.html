@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ドメイン state Provider が Toast に依存するのは層の逆転 — 通知専用 Provider で分離する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / context</header>
+  <h1>ドメイン state Provider が Toast に依存するのは層の逆転 — 通知専用 Provider で分離する</h1>
+  <figure>
+    <figcaption>読み込み失敗をどの部品が利用者に知らせるのか？</figcaption>
+    <div class="map flow">
+      <div><b><code>ProjectProvider</code></b><span>読み込み終了とエラーを公開する</span></div>
+      <div><b>通知専用の子</b><span>エラーへの変化を検知する</span></div>
+      <div><b>通知欄</b><span>「プロジェクトを開けません」と表示する</span></div>
+    </div>
+    <p>一時的な通知をやめて画面上部に警告を残す仕様に変えてみる。失敗したという事実は同じなので、変えるのはそれを受け取る表示側だけで済む。状態を管理する側のテストでも、通知欄を用意せずに失敗時の状態を確かめられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>ドメイン state を管理する Provider が内部で通知（Toast）を発火すると、<strong>state 管理が UI presentation に依存する層の逆転</strong>になる。</li>
+<li>副作用（通知）は専任の Provider に切り出し、state Provider の子として配置する。</li>
+<li>分離できる前提条件は「state が外から observable であること」。loading / error が Context から観測できるなら、通知はそれを見て発火する別レイヤーに追い出せる。</li>
+</ul><hr></aside>
+
+
+<h2>1. 問題</h2>
+<p><code>ProjectProvider</code>（ドメイン state 管理）が内部で <code>useToastDispatch</code> を呼び、警告 toast を発火していた。</p>
+<pre tabindex="0"><code class="language-tsx">function ProjectProvider({ children }) {
+  const toast = useToastDispatch();
+  // ... state 更新の途中で toast.warn(...) を発火
+}
+</code></pre>
+<p>これは state 管理が UI presentation（通知の見せ方）に依存している状態。副作用として次の制約が生まれる。</p>
+<ul>
+<li><strong>ネスト順の制約</strong>: <code>ProjectProvider</code> は Toast Provider より内側に置かないと壊れる。</li>
+<li><strong>テストの制約</strong>: <code>ProjectProvider</code> のテストで毎回 toast を mock する必要がある。</li>
+</ul>
+<h2>2. 原因</h2>
+<p>元は「Container が state 管理も通知も内蔵する」という all-in-one 設計だった。state の変化と通知が同じコンポーネントに癒着していたため切り離せなかった。</p>
+<p>state（loading / error 等）を Context 経由で外部から <strong>observable（観測可能）</strong> に公開する構造にすれば、通知を外から観測して発火する形に切り離せる。</p>
+<h2>3. 解決</h2>
+<p>通知専任の <code>ProjectNotificationsProvider</code>（副作用専用）を切り出し、<code>ProjectProvider</code> の<strong>子</strong>として配置する。</p>
+<pre tabindex="0"><code class="language-tsx">// Provider ツリーの順序
+&lt;ProjectProvider&gt;
+  &lt;ProjectNotificationsProvider&gt;
+    &lt;AppShell /&gt;
+  &lt;/ProjectNotificationsProvider&gt;
+&lt;/ProjectProvider&gt;
+</code></pre>
+<ul>
+<li><code>ProjectNotificationsProvider</code> は <code>ProjectProvider</code> が公開する state（loading / error など）を購読し、必要なタイミングで toast を発火するだけ。</li>
+<li><code>ProjectProvider</code> は通知に<strong>一切依存しない</strong>。Toast のことを知らないので、ネスト順制約もテストの mock も消える。</li>
+</ul>
+<h2>4. 判断のポイント</h2>
+<ul>
+<li><strong>依存の向き</strong>: ドメイン state（下位・安定）が UI presentation（上位・可変）に依存したら逆転。通知は state を「見る」側であって、state に「埋め込む」ものではない。</li>
+<li>分離の前提は <strong>state が observable であること</strong>。内部に隠れた state を通知に使っていると切り出せない。まず state を Context に露出させる（loading / error を観測可能にする）のが先。</li>
+<li>副作用専用 Provider は「描画しない・state を持たない・購読して発火するだけ」の薄い層にすると役割が明確になる。</li>
+</ul>
+</main>
+</body>
+</html>

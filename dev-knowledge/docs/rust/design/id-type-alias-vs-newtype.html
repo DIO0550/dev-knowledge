@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ID 型は type エイリアスか newtype か — pub type UserId = u64; で起きること</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>ID 型は type エイリアスか newtype か — pub type UserId = u64; で起きること</h1>
+  <figure>
+    <figcaption>利用者 7 の注文 93 を取り消すとき、渡し間違いはどこで分かる？</figcaption>
+    <div class="map compare">
+      <div><b>両方 <code>u64</code> の別名</b><span>利用者の ID を渡しても注文 7 の取消処理へ進む</span></div>
+      <div><b>別々の構造体</b><span><code>cancel_order</code> に <code>UserId</code> を渡した行で型エラー</span></div>
+    </div>
+    <p>たまたま注文 7 も存在すると、データベースで存在を確かめるだけでは取り違えに気付けない。最初に値を読む段階で用途ごとに型を分け、取消処理まで <code>OrderId</code> を保つ。途中で両方の中身を数値に戻すと、この保護を失う。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>pub type UserId = u64;</code> は <code>u64</code> に名前を足すだけ。読みやすさは上がるが、<strong><code>UserId</code> と <code>OrderId</code> を取り違えてもコンパイルが通る</strong>し、<code>id + 1</code> のような ID にとって無意味な演算も通る。</li>
+<li>ID のように「混ぜたら事故になる値」が <strong>2 種類以上ある</strong>なら newtype（<code>struct UserId(u64);</code>）にする。Rust API Guidelines の C-NEWTYPE がまさにこの用途。</li>
+<li>newtype の実行時コストはゼロ（The Book: ラッパーはコンパイル時に消える）。増える手間は生成（<code>UserId::new</code>）と取り出し（<code>get()</code>）を書くことくらい。</li>
+<li>newtype 定型セット: <code>#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]</code> + <code>new</code> / <code>get</code> + 必要なら <code>Display</code> と <code>From</code>。<code>Hash + Eq</code> が無いと <code>HashMap</code> のキーにできず、<code>Display</code> が無いと <code>{}</code> で出せない。</li>
+<li>逆に、同じ土台型の ID が 1 種類しかなく取り違えようがないなら、<code>type</code> のままでも実害は出にくい。迷ったら newtype に寄せる方が、後戻りのコストが小さい。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li><strong>対象</strong>: <code>UserId</code> のようなドメインの ID 型を、型エイリアスにするか newtype にするかの判断と、newtype にする場合の最小実装。</li>
+<li><strong>対象外</strong>: 型エイリアス一般の仕様（→ <a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/type-alias-is-not-new-type">Rust の type は新しい型ではなく「別名」</a>）、トレイト内の <code>type</code>（→ <a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/associated-type-vs-generic-parameter">関連型とジェネリクス引数の使い分け</a>）、serde などクレート固有の連携。</li>
+<li><strong>確認方法</strong>: 方針は Rust API Guidelines / The Rust Programming Language で確認。コード例とエラーは rustc 1.75.0（edition 2021）でコンパイルして確認（メッセージ文言は新しい rustc では多少異なる）。</li>
+</ul>
+<h2>原因</h2>
+<h3>エイリアスは名前だけなので、区別の役に立たない</h3>
+<p><code>type</code> は既存の型に名前を付けるだけで新しい型を作らない。したがって <code>UserId</code> と <code>OrderId</code> を両方 <code>u64</code> のエイリアスにすると、<strong>この 2 つは同じ型</strong>になる。</p>
+<pre tabindex="0"><code class="language-rust">pub type UserId = u64;
+pub type OrderId = u64;
+
+fn cancel_order(id: OrderId) { /* ... */ }
+
+fn main() {
+    let uid: UserId = 42;
+    cancel_order(uid);          // ユーザー ID で注文をキャンセル → 通ってしまう
+    let _next: UserId = uid + 1; // ID 同士の算術も通ってしまう
+}
+</code></pre>
+<p>The Book も、エイリアスは newtype と違って型検査の恩恵が得られないと明記している。つまり「名前で意図は伝わるが、コンパイラは何も守ってくれない」状態になる。</p>
+<h3>newtype なら同じ間違いがコンパイルエラーになる</h3>
+<p>API Guidelines の C-NEWTYPE は、newtype によって同じ土台型の異なる解釈を静的に区別でき、変換を忘れればコンパイラが指摘してくれる、と説明している（マイルとキロメートルの例）。ID もまったく同じ構図。</p>
+<pre tabindex="0"><code class="language-rust">#[derive(Clone, Copy)] pub struct UserId(u64);
+#[derive(Clone, Copy)] pub struct OrderId(u64);
+
+fn cancel_order(id: OrderId) { /* ... */ }
+
+fn main() {
+    let uid = UserId(42);
+    cancel_order(uid);        // NG: E0308 mismatched types
+    let _x = uid + UserId(1); // NG: E0369 cannot add `UserId` to `UserId`
+}
+</code></pre>
+<p><code>+</code> が使えなくなるのは欠点ではなく、ID に対する算術がそもそも意味を持たないことを型で表現できている状態。</p>
+<h2>解決</h2>
+<h3>newtype の最小実装セット</h3>
+<pre tabindex="0"><code class="language-rust">mod domain {
+    use std::fmt;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub struct UserId(u64); // フィールドは private にする
+
+    impl UserId {
+        pub fn new(raw: u64) -&gt; Self { Self(raw) }
+        pub fn get(self) -&gt; u64 { self.0 }
+    }
+
+    impl fmt::Display for UserId {
+        fn fmt(&amp;self, f: &amp;mut fmt::Formatter&lt;'_&gt;) -&gt; fmt::Result {
+            write!(f, "user#{}", self.0)
+        }
+    }
+
+    impl From&lt;u64&gt; for UserId { fn from(v: u64) -&gt; Self { Self(v) } }
+    impl From&lt;UserId&gt; for u64 { fn from(v: UserId) -&gt; Self { v.0 } }
+}
+
+use domain::UserId;
+use std::collections::HashMap;
+
+fn main() {
+    let id: UserId = 42.into();
+    let mut m: HashMap&lt;UserId, &amp;str&gt; = HashMap::new();
+    m.insert(id, "doi");
+    println!("{} {} {:?}", id, id.get(), m.get(&amp;UserId::new(42)));
+    // → user#42 42 Some("doi")
+    let raw: u64 = id.into();
+}
+</code></pre>
+<p>各要素の役割は次のとおり。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>要素</th><th>無いとどうなるか（実測したエラー）</th></tr></thead><tbody><tr><td><code>Hash</code> + <code>Eq</code></td><td><code>HashMap</code> のキーにできない（E0599: trait bounds were not satisfied）</td></tr><tr><td><code>Display</code></td><td><code>println!("{}", id)</code> が通らない（E0277: doesn't implement <code>std::fmt::Display</code>）</td></tr><tr><td><code>Copy</code></td><td>渡すたびに move する。ID は小さい値なので付けておくと楽</td></tr><tr><td><code>PartialOrd</code> / <code>Ord</code></td><td>ソートや <code>BTreeMap</code> のキーにできない</td></tr><tr><td>private フィールド + <code>get()</code></td><td><code>pub struct UserId(pub u64)</code> にすると外から中身をいじれてしまう。API Guidelines も struct のフィールドは private を推奨（C-STRUCT-PRIVATE）</td></tr></tbody></table></div>
+<p>フィールドを private にしたうえで別モジュールから <code>id.0</code> に触ると E0616（field <code>0</code> of struct <code>UserId</code> is private）になる。ここまで含めてカプセル化できるのが、エイリアスとの決定的な差。</p>
+<h3>判断基準</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>選択</th></tr></thead><tbody><tr><td>同じ土台型（<code>u64</code> など）の ID が 2 種類以上ある</td><td>newtype</td></tr><tr><td>ID を関数に渡す箇所が多く、引数順の取り違えが起こり得る</td><td>newtype</td></tr><tr><td>ID に不変条件がある（0 は不正、範囲制限など）</td><td>newtype（<code>new</code> を <code>Result</code> 返しにして境界で弾く）</td></tr><tr><td>ID が 1 種類しかなく、混ざる相手がいない</td><td><code>type</code> でも可</td></tr><tr><td>外部クレートの型に自前トレイトを実装したい</td><td>newtype（エイリアスでは orphan rule を回避できない）</td></tr></tbody></table></div>
+<h3>実務上のメモ（経験則。ガイドラインではない）</h3>
+<ul>
+<li>後から <code>type</code> → newtype に変える作業自体は、エイリアス定義を newtype に置き換えてコンパイルエラーを潰していくだけなので機械的に進む。ただしリテラル代入・算術・<code>HashMap</code> のキーなど、<code>u64</code> 前提で書いた箇所がすべてエラーになるので、コード量に比例して作業量が増える。始めから newtype にしておく方が安い。</li>
+<li>逆方向（newtype → <code>type</code>）に戻すことはまず無い。片道の判断だと思って選ぶ。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li><code>pub type UserId = u64;</code> は読みやすさのための名前付けで、取り違えは防げない。ID が複数種類あるなら newtype にして、コンパイラに区別させる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://rust-lang.github.io/api-guidelines/type-safety.html">Rust API Guidelines — Type safety（Newtypes provide static distinctions, C-NEWTYPE）</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/checklist.html">Rust API Guidelines — Checklist（Structs have private fields, C-STRUCT-PRIVATE）</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch20-03-advanced-types.html">The Rust Programming Language — Advanced Types（Type Synonyms and Type Aliases / Newtype にランタイムコストは無い）</a></li>
+<li><a href="https://doc.rust-lang.org/reference/items/type-aliases.html">The Rust Reference — Type aliases</a></li>
+<li><a href="https://doc.rust-lang.org/std/convert/trait.From.html">std — <code>From</code> / <code>Into</code></a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cucumber.js は別ファイルでも同じ文に重複一致する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>cucumber</header>
+  <h1>Cucumber.js は別ファイルでも同じ文に重複一致する</h1>
+  <figure>
+    <figcaption>Given と Then を分けたのに、なぜ両方が候補になるか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>照合する本文</b><span>「注文が 1 件ある」</span></div>
+      <div><b>準備用の定義</b><span>「注文が {int} 件ある」に一致</span></div>
+      <div><b>確認用の定義</b><span>同じ式にもう一度一致</span></div>
+    </div>
+    <p>1 を 2 に変えても両方の式が整数を受け付けるので解決しない。「注文を 1 件登録しておく」と「履歴に注文が 1 件表示される」に書き分けると、準備と観測の違いが照合対象の文にも表れる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Cucumber.js は読み込み済みの定義から、キーワードを除いたステップ本文に一致する式を探す。</li>
+<li>別ディレクトリに置いた Given と Then でも、同じ文に一致すれば曖昧になる。</li>
+<li>UI と API の実装を分けるなら、共通の定義から操作先を切り替えるか、プロファイルごとに登録先を限定する。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>Node.js 24.24.0、Cucumber.js 13.3.0 で再現する。次の例では <code>features/steps/</code> 以下の 2 ファイルを両方読み込む。</p>
+<pre tabindex="0"><code class="language-gherkin"># language: ja
+機能: 注文履歴
+  シナリオ: 注文の確認
+    前提 注文が1件ある
+    ならば 注文が1件ある
+</code></pre>
+<pre tabindex="0"><code class="language-javascript">// features/steps/setup.js
+const { Given } = require('@cucumber/cucumber')
+Given('注文が{int}件ある', function (count) {
+  this.count = count
+})
+</code></pre>
+<pre tabindex="0"><code class="language-javascript">// features/steps/check.js
+const { Then } = require('@cucumber/cucumber')
+const assert = require('node:assert/strict')
+Then('注文が{int}件ある', function (count) {
+  assert.equal(this.count, count)
+})
+</code></pre>
+<pre tabindex="0"><code class="language-bash">npx cucumber-js --dry-run --require 'features/steps/**/*.js' features
+</code></pre>
+<p><code>Multiple matching step definitions found</code> と表示され、前提から実行できない。上の例は照合だけを再現するもので、アプリの履歴を確認するコードは含めていない。</p>
+<h2>原因</h2>
+<p><a href="https://github.com/cucumber/cucumber-js/blob/0369d75277c58194a269cc632ce7c87478e354ac/src/support_code_library_builder/index.ts#L106-L121">定義を登録する処理</a> は各キーワードを同じ一覧に集める。<a href="https://github.com/cucumber/cucumber-js/blob/0369d75277c58194a269cc632ce7c87478e354ac/src/assemble/assemble_test_cases.ts#L98-L109">照合処理</a> が <a href="https://github.com/cucumber/cucumber-js/blob/0369d75277c58194a269cc632ce7c87478e354ac/src/models/step_definition.ts#L45-L47">マッチ関数</a> に渡すのはステップ本文だ。別のパターンでも、実際の本文が両方に一致すれば同じ問題が起きる。</p>
+<p>実際に Cucumber.js 本体の <a href="https://github.com/cucumber/cucumber-js/blob/0369d75277c58194a269cc632ce7c87478e354ac/features/publish.feature#L5">レポート送信の前提</a> に対して、<a href="https://github.com/cucumber/cucumber-js/blob/0369d75277c58194a269cc632ce7c87478e354ac/features/step_definitions/cli_steps.ts#L10-L12">環境変数を設定する定義</a> は When として登録されている。</p>
+<h3>同じ 2 シナリオを 6 条件で試す</h3>
+<p>注文 API に同じ内容を再送する例と、受付キーを維持して数量を変える例を使った。各ケースは独立した SQLite と別プロセスの HTTP サーバーを使い、並列数は 2。各条件で読み込むファイル群を切り替えた。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>登録方法</th><th align="right">定義ファイル数</th><th>結果</th></tr></thead><tbody><tr><td>注文の定義をまとめる</td><td align="right">1</td><td>2 件成功</td></tr><tr><td>Given・When・Then で分ける</td><td align="right">3</td><td>2 件成功</td></tr><tr><td>注文ディレクトリ内で種別分割</td><td align="right">3</td><td>2 件成功</td></tr><tr><td>1 定義 1 ファイル</td><td align="right">6</td><td>2 件成功</td></tr><tr><td>前提の登録を Given から When に置換</td><td align="right">1</td><td>2 件成功</td></tr><tr><td>元の Given を残して別ファイルに同じ文の Then を追加</td><td align="right">2</td><td>2 件とも曖昧一致</td></tr></tbody></table></div>
+<p>置換なら照合候補は 1 つだが、追加すると 2 つになる。この比較で分かるのは登録と照合の関係までで、保守コストの優劣までは分からない。</p>
+<h2>解決</h2>
+<p>前提の文を <code>購入者が商品を{int}個注文した</code>、確認の文を <code>注文履歴に{int}件表示される</code> とする。何を準備し、どこから結果を観測したかが文から分かる。<a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/assertion-boundaries">前提と結果の検証例</a> も参照。</p>
+<p>UI と API で共通の文を別実装にする場合は、各プロファイルの <code>require</code> または <code>import</code> で対象を分ける。タグでシナリオだけを絞っても、読み込んだ定義は両方とも照合候補になる。</p>
+<p>移動後は各プロファイルで dry-run を実行し、その後に実テストを行う。dry-run は実際に登場する文の照合を確認できるが、未使用の式同士の衝突や DB への書き込みまでは検証できない。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://cucumber.io/docs/gherkin/reference/#steps">Gherkin のステップ照合規則</a></li>
+<li><a href="https://github.com/cucumber/cucumber-js/blob/main/docs/configuration.md">Cucumber.js の設定と読み込み対象</a></li>
+<li><a href="https://pkg.go.dev/github.com/cucumber/godog#ScenarioContext.Given">Godog の Given はキーワードも照合する</a></li>
+</ul>
+</main>
+</body>
+</html>

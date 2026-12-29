@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API 成功後の画面遷移にガードは必要か（useEffect / イベントハンドラ別の判断）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>API 成功後の画面遷移にガードは必要か（useEffect / イベントハンドラ別の判断）</h1>
+  <figure>
+    <figcaption>注文後に戻ったのに、なぜ勝手に完了画面へ移るのか？</figcaption>
+    <div class="map timeline">
+      <div><b>0 秒</b><span>確認画面で注文を送信</span></div>
+      <div><b>1 秒</b><span>別の画面に戻り、確認画面が外れる</span></div>
+      <div><b>3 秒</b><span>成功応答を受けた処理が <code>navigate()</code> を呼ぶ</span></div>
+    </div>
+    <p>注文が成立したことと、今も完了画面を見たいことは別の条件だ。注文一覧の更新は必要でも、確認画面が消えた後に利用者を連れ戻す必要はない。TanStack Query なら、画面に固有の遷移を <code>mutate</code> の第 2 引数の成功処理に置く。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>ガードは必要</strong>。<code>navigate()</code> / <code>router.push()</code> は unmount 後でも普通に実行され、「送信中に戻る → 応答が返って再び前に飛ばされる」は実在するバグ。</li>
+<li>ただし <strong>「ref でガード」が正解になるのは限られたケースだけ</strong>。</li>
+<li><code>useEffect</code> 内（GET）→ <strong>ref は誤り</strong>。cleanup + <code>AbortController</code> / <code>ignore</code> closure 変数。</li>
+<li>ボタン押下（POST）→ <strong>キャンセルではなく「遷移だけ抑制」が正解</strong>。TanStack Query なら <code>mutate</code> 第2引数の <code>onSuccess</code> に置くだけで済む。素の fetch のときだけ <code>isMounted</code> ref が妥当。</li>
+<li>React Router Data mode（<code>&lt;Form&gt;</code> + action + <code>redirect()</code>）ならルーター側が持っているのでアプリ側のガードは不要。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>カスタムフックの <code>useEffect</code> 内、またはボタン押下ハンドラで API を呼び、<strong>成功後に画面遷移する</strong>設計を対象にする。</p>
+<blockquote>
+<p>API 呼び出し中にユーザーがブラウザバックしたり別画面へ移動したら、応答が返ったタイミングで再度遷移してしまうのではないか？</p>
+</blockquote>
+<p>この仮説の検証と、ケース別の対処方針を扱う。データ取得結果の表示（setState）だけで遷移を伴わないケースは既知の話なので範囲外。</p>
+<h2>遭遇した問題</h2>
+<h3>環境</h3>
+<ul>
+<li>React 18 / 19</li>
+<li>React Router v6〜v7（Declarative mode / Data mode 両方）</li>
+<li>Next.js App Router</li>
+<li>TanStack Query v4 / v5</li>
+</ul>
+<h3>再現条件</h3>
+<ol>
+<li>確認画面で「注文を確定する」を押す（POST 開始）</li>
+<li>応答が返る前にブラウザバックでカート画面へ戻る（コンポーネントは unmount）</li>
+<li>POST の応答が返る</li>
+<li><code>navigate('/orders/xxx')</code> が実行され、<strong>ユーザーの意思に反して注文詳細へ飛ばされる</strong></li>
+</ol>
+<p><code>navigate(..., { replace: true })</code> を付けても遷移自体は起きるので回避にならない。</p>
+<h2>原因</h2>
+<h3>React Router の <code>navigate()</code> は unmount 後もガードされていない</h3>
+<p><code>packages/react-router/lib/hooks.tsx</code>（<code>useNavigateUnstable</code> / <code>useNavigateStable</code> の両方に同一構造がある）:</p>
+<pre tabindex="0"><code class="language-tsx">let activeRef = React.useRef(false);
+React.useLayoutEffect(() =&gt; {
+  activeRef.current = true;
+});
+
+let navigate: NavigateFunction = React.useCallback(
+  (to, options = {}) =&gt; {
+    warning(activeRef.current, navigateEffectWarning);
+
+    // Short circuit here since if this happens on first render the navigate
+    // is useless because we haven't wired up our history listener yet
+    if (!activeRef.current) return;
+    ...
+</code></pre>
+<p><code>activeRef</code> は <strong>layout effect で <code>true</code> にするだけで、cleanup で <code>false</code> に戻していない</strong>。コメントの通り「初回レンダー中の呼び出し」を潰すためのもので、unmount 後のガードではない。したがって unmount 後に <code>navigate()</code> を呼ぶと <code>navigator.push</code> / <code>router.navigate</code> がそのまま走る。</p>
+<h3>Next.js App Router も同様</h3>
+<p><code>packages/next/src/client/components/navigation.ts</code>:</p>
+<pre tabindex="0"><code class="language-tsx">export function useRouter(): AppRouterInstance {
+  const router = useContext(AppRouterContext)
+  if (router === null) {
+    throw new Error('invariant expected app router to be mounted')
+  }
+  ...
+  return useMemo(
+    () =&gt; ({
+      back: router.back,
+      push: router.push,
+      replace: router.replace,
+      ...
+    }),
+    [router, bfcacheIdNumber]
+  )
+}
+</code></pre>
+<p>context 上の router インスタンスのメソッドをそのまま返すだけで、呼び出し元のマウント状態は一切見ていない。</p>
+<h3>「React 18 で unmount 後 setState の警告が消えた」は適用できない</h3>
+<p><code>isMounted</code> は長らくアンチパターン扱いで、React 18 では PR facebook/react#22114（Dan Abramov）で unmount 後 setState の警告自体が削除された。ただしその理由は <strong>「setState は no-op なので実害がない」</strong>。</p>
+<p><code>navigate()</code> は React 外部の history に対する副作用であり <strong>no-op ではない</strong>。「React 18 だから気にしなくていい」はここには当てはまらない。</p>
+<h2>解決</h2>
+<h3>ケースA: <code>useEffect</code> 内で GET → 成功で遷移</h3>
+<p>cleanup があるので、React 公式の方法で足りる。GET なら <code>AbortController</code> がリクエスト自体も止まるため上位互換。</p>
+<pre tabindex="0"><code class="language-tsx">// hooks/useCheckoutSessionVerification.ts
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+
+type VerificationState =
+  | { status: "verifying" }
+  | { status: "failed"; reason: string };
+
+export function useCheckoutSessionVerification(sessionId: string) {
+  const navigate = useNavigate();
+  const [state, setState] = useState&lt;VerificationState&gt;({ status: "verifying" });
+
+  useEffect(() =&gt; {
+    const controller = new AbortController();
+
+    async function verify() {
+      try {
+        const response = await fetch(`/api/checkout-sessions/${sessionId}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          setState({ status: "failed", reason: `HTTP ${response.status}` });
+          return;
+        }
+        const { orderId } = (await response.json()) as { orderId: string };
+        navigate(`/orders/${orderId}`, { replace: true });
+      } catch (error) {
+        if (error instanceof DOMException &amp;&amp; error.name === "AbortError") {
+          return; // cleanup で中断済み。遷移も setState もしない
+        }
+        setState({ status: "failed", reason: String(error) });
+      }
+    }
+
+    verify();
+    return () =&gt; controller.abort();
+  }, [sessionId, navigate]);
+
+  return state;
+}
+</code></pre>
+<h4>なぜ ref だと壊れるのか</h4>
+<p><code>isMountedRef</code> は <strong>unmount のときは偶然動くが、依存変更での再実行時に壊れる</strong>。</p>
+<pre tabindex="0"><code class="language-tsx">// ❌ 壊れるパターン
+const isMountedRef = useRef(false);
+
+useEffect(() =&gt; {
+  isMountedRef.current = true;
+
+  fetchCheckoutSession(sessionId).then((session) =&gt; {
+    if (isMountedRef.current) {
+      navigate(`/orders/${session.orderId}`);
+    }
+  });
+
+  return () =&gt; {
+    isMountedRef.current = false;
+  };
+}, [sessionId, navigate]);
+</code></pre>
+<p><code>sessionId</code> が変わったときの実行順:</p>
+<ol>
+<li>cleanup が走る → <code>isMountedRef.current = false</code></li>
+<li><strong>新しい effect body が走る → <code>isMountedRef.current = true</code> に戻る</strong></li>
+<li>古い <code>fetchCheckoutSession</code> が解決する</li>
+<li>ガードを通過してしまい、<strong>古い <code>orderId</code> へ遷移する</strong></li>
+</ol>
+<p>ref は effect の実行インスタンス間で共有されるので「どの実行の結果か」を区別できない。<code>ignore</code> closure 変数や <code>AbortController</code> は effect 実行ごとに新しいインスタンスが作られるため、この区別が構造的に成立する。</p>
+<blockquote>
+<p><strong>補足（<code>navigate</code> を依存配列に入れる件）</strong>
+Declarative mode（<code>&lt;BrowserRouter&gt;</code>）の <code>useNavigateUnstable</code> は内部で <code>useLocation()</code> に依存しており、location 変更のたびに identity が変わる。依存配列に入れると effect が再実行され abort → 再 fetch が起きる。Data/Framework mode（<code>RouterProvider</code>）の <code>useNavigateStable</code> は安定参照なので問題ない。Declarative mode では <code>useEffectEvent</code> に逃がすなどの対処が要る。</p>
+</blockquote>
+<h3>ケースB: ボタン押下 → POST 成功 → 遷移</h3>
+<p>cleanup が無いので<strong>何らかのガードは必要</strong>。ただしケースAと決定的に違う点がある。</p>
+<p><strong>POST を <code>AbortController</code> でキャンセルしてはいけない場合が多い。</strong> abort してもサーバ側の処理は取り消されないので「注文は作られたのに UI 上はキャンセル扱い」になる。ここで欲しいのは <em>リクエストの中断</em> ではなく <em><strong>遷移だけの抑制</strong></em> である。</p>
+<h4>B-1. TanStack Query を使っているなら既に用意されている（推奨）</h4>
+<p>公式ドキュメントに、<code>mutate</code> の第2引数に渡した追加コールバックは mutation 完了前にコンポーネントが unmount すると実行されないと明記されている。mutate 呼び出しのたびに mutation observer が解除・再購読されるためで、逆に <code>useMutation</code> 側のハンドラは常に実行される。</p>
+<p>TkDodo はこれを設計指針として整理している。invalidation のような「必ず実行すべきロジック」は <code>useMutation</code> 側、リダイレクトやトーストのような UI 都合の処理は <code>mutate</code> 側。ユーザーが完了前に離脱していれば後者は<strong>意図的に</strong>発火しない。</p>
+<pre tabindex="0"><code class="language-tsx">// hooks/useSubmitOrder.ts
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { createOrder, type Order, type OrderDraft } from "../api/orders";
+
+export function useSubmitOrder() {
+  const queryClient = useQueryClient();
+
+  return useMutation&lt;Order, Error, OrderDraft&gt;({
+    mutationFn: (draft) =&gt; createOrder(draft),
+    // キャッシュ整合性は「必ず」走らせたいので useMutation 側
+    onSuccess: () =&gt; {
+      queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+    },
+  });
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// pages/OrderConfirmPage.tsx
+import { useNavigate } from "react-router";
+import { useSubmitOrder } from "../hooks/useSubmitOrder";
+import type { OrderDraft } from "../api/orders";
+
+export function OrderConfirmPage({ draft }: { draft: OrderDraft }) {
+  const navigate = useNavigate();
+  const submitOrder = useSubmitOrder();
+
+  const handleConfirm = () =&gt; {
+    submitOrder.mutate(draft, {
+      // UI 都合の副作用は mutate 側。unmount 済みなら呼ばれない
+      onSuccess: (order) =&gt; navigate(`/orders/${order.id}`, { replace: true }),
+    });
+  };
+
+  return (
+    &lt;button type="button" onClick={handleConfirm} disabled={submitOrder.isPending}&gt;
+      {submitOrder.isPending ? "送信中..." : "注文を確定する"}
+    &lt;/button&gt;
+  );
+}
+</code></pre>
+<p>注意点:</p>
+<ul>
+<li>TanStack/query discussion #4804 の指摘によれば、この保証が効くのは unmount 時点で mutation が既に in-flight だった場合で、unmount 直前に開始したケースでは発火しうる。</li>
+<li><code>mutateAsync</code> で promise を直接チェーンすると React のライフサイクルに紐づかないため、この保護は効かない。</li>
+</ul>
+<h4>B-2. 素の fetch の場合（ref が妥当な唯一のケース）</h4>
+<p>「リクエストは完走させ、遷移だけ抑制する」ため、ここでは <code>isMounted</code> ref が適切。</p>
+<pre tabindex="0"><code class="language-tsx">// pages/OrderConfirmPage.tsx
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { createOrder, type OrderDraft } from "../api/orders";
+
+export function OrderConfirmPage({ draft }: { draft: OrderDraft }) {
+  const navigate = useNavigate();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState&lt;string | null&gt;(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() =&gt; {
+    isMountedRef.current = true;
+    return () =&gt; {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const handleConfirm = async () =&gt; {
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const order = await createOrder(draft);
+      if (!isMountedRef.current) return; // 画面を離れていたら遷移しない
+      navigate(`/orders/${order.id}`, { replace: true });
+    } catch (error) {
+      if (!isMountedRef.current) return;
+      setIsSubmitting(false);
+      setErrorMessage(error instanceof Error ? error.message : "注文の確定に失敗しました");
+    }
+  };
+
+  return (
+    &lt;&gt;
+      {errorMessage !== null &amp;&amp; &lt;p role="alert"&gt;{errorMessage}&lt;/p&gt;}
+      &lt;button type="button" onClick={handleConfirm} disabled={isSubmitting}&gt;
+        {isSubmitting ? "送信中..." : "注文を確定する"}
+      &lt;/button&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<p>ここで ref が許容されるのは、<strong>イベントハンドラには「effect 再実行インスタンスの区別」という問題が存在しないから</strong>。ケースAで ref が壊れた理由がここでは発生しない。</p>
+<p>なお、連打による二重遷移（同じ URL を 2 回 push すると history エントリが 2 つ積まれ、戻る 1 回では戻れない）は別問題で、<code>useState</code> + <code>disabled</code> で塞ぐ。ref フラグは不要。</p>
+<h3>ケースC: React Router Data mode に任せる</h3>
+<p><code>packages/react-router/lib/router/router.ts</code> を確認すると、ナビゲーションごとに <code>pendingNavigationController = new AbortController()</code> を生成し、割り込み時に <code>interruptActiveLoads()</code> → <code>pendingNavigationController.abort()</code> で in-flight の loader / action を中断している。</p>
+<pre tabindex="0"><code class="language-tsx">// routes/order-confirm.tsx
+import { Form, redirect, useNavigation, type ActionFunctionArgs } from "react-router";
+import { createOrder } from "../api/orders";
+
+export async function action({ request }: ActionFunctionArgs) {
+  const formData = await request.formData();
+  const order = await createOrder(
+    { cartId: String(formData.get("cartId")) },
+    { signal: request.signal }, // 割り込み時にルーターが abort する
+  );
+  return redirect(`/orders/${order.id}`);
+}
+
+export default function OrderConfirmPage({ cartId }: { cartId: string }) {
+  const navigation = useNavigation();
+  const isSubmitting = navigation.state === "submitting";
+
+  return (
+    &lt;Form method="post"&gt;
+      &lt;input type="hidden" name="cartId" value={cartId} /&gt;
+      &lt;button type="submit" disabled={isSubmitting}&gt;
+        {isSubmitting ? "送信中..." : "注文を確定する"}
+      &lt;/button&gt;
+    &lt;/Form&gt;
+  );
+}
+</code></pre>
+<p>送信中にユーザーが戻ると、ルーターがそのナビゲーションを割り込み扱いにして action を abort し、<code>redirect()</code> の結果は破棄される。<strong>アプリ側のガードコードはゼロ</strong>。</p>
+<h2>まとめ</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状況</th><th>ガードは必要か</th><th>何を使うか</th></tr></thead><tbody><tr><td><code>useEffect</code> 内 GET → 遷移</td><td>必要（ref は不可）</td><td><code>AbortController</code> / <code>ignore</code> closure 変数 + cleanup</td></tr><tr><td>ボタン押下 → POST → 遷移（TanStack Query）</td><td>不要（仕組み済み）</td><td><code>mutate(vars, { onSuccess })</code> に遷移を置く</td></tr><tr><td>ボタン押下 → POST → 遷移（素の fetch）</td><td>必要</td><td><code>isMounted</code> ref は妥当（+ <code>disabled</code> で連打対策）</td></tr><tr><td>React Router Data mode</td><td>不要</td><td><code>&lt;Form&gt;</code> + action で <code>redirect()</code></td></tr></tbody></table></div>
+<p><strong>「ref ガードは必須ではないが、ガード自体は必要」。</strong> <code>useEffect</code> 側では ref は誤りで cleanup による closure / abort が正解、イベントハンドラ側では ref も妥当だが、ライブラリ（TanStack Query の mutate コールバック、React Router の action）が同じ保証を既に提供しているので、まずそちらを使うのが筋。</p>
+<p>判断の軸は「マウント状態を見るかどうか」ではなく、<strong>「キャンセルしたいのか（GET）、結果は活かしたいが遷移だけ抑制したいのか（POST）」</strong>。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/reference/react/useEffect">useEffect – React</a> — <code>ignore</code> 変数を cleanup で <code>true</code> にしてレースコンディションを防ぐ公式パターン</li>
+<li><a href="https://react.dev/learn/you-might-not-need-an-effect">You Might Not Need an Effect – React</a> — Effect でのデータ取得には cleanup が必要</li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/mutations">Mutations | TanStack Query React Docs</a> — <code>mutate</code> に渡したコールバックは unmount 後は実行されない</li>
+<li><a href="https://tkdodo.eu/blog/mastering-mutations-in-react-query#some-callbacks-might-not-fire">Mastering Mutations in React Query – TkDodo</a> — invalidation は <code>useMutation</code> 側、リダイレクト/トーストは <code>mutate</code> 側という分離</li>
+<li><a href="https://github.com/TanStack/query/discussions/4804">TanStack/query discussion #4804</a> — unmount 直前に開始した mutation ではコールバックが発火しうる</li>
+<li><a href="https://github.com/TanStack/query/discussions/5133">TanStack/query discussion #5133</a> — <code>mutateAsync</code> ではライフサイクル連動の保護が効かない</li>
+<li><a href="https://github.com/facebook/react/pull/22114">facebook/react#22114</a> — unmount 後 setState 警告の削除（Dan Abramov）</li>
+<li>react-router <code>packages/react-router/lib/hooks.tsx</code> — <code>useNavigateUnstable</code> / <code>useNavigateStable</code> の <code>activeRef</code></li>
+<li>react-router <code>packages/react-router/lib/router/router.ts</code> — <code>pendingNavigationController</code> と <code>interruptActiveLoads()</code></li>
+<li>next.js <code>packages/next/src/client/components/navigation.ts</code> — <code>useRouter</code> の実装</li>
+</ul>
+</main>
+</body>
+</html>

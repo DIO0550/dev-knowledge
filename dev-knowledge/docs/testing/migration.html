@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データ移行テストは件数に加えて対応関係と業務上の意味を照合する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>データ移行テストは件数に加えて対応関係と業務上の意味を照合する</h1>
+  <figure>
+    <figcaption>移行の前後で総額が一致しても、請求先を取り違えていないか？</figcaption>
+    <div class="map compare">
+      <div><b>移行前</b><span>注文 A は 800 円、注文 B は 200 円。計 1,000 円</span></div>
+      <div><b>誤った移行後</b><span>A は 500 円、B は 300 円と 200 円。計 1,000 円</span></div>
+    </div>
+    <p>A の明細 300 円を B に結び付けてしまうと、全体では差が打ち消される。注文 ID でまとめ直せば A は 300 円不足、B は 300 円超過と分かる。同じ金額の取り違えには商品や明細 ID の照合も必要だ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>データ移行テストは、変換前後の対応ルールを定めて欠損・重複・誤変換を調べる。</li>
+<li>同じ時点のデータを比較する。書き込みが続く移行では未反映の差分と変換ミスを区別する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>旧システムでは注文ごとに合計金額を持ち、新システムでは複数の明細に分ける。旧 2 行が新 5 行になっても正しい場合がある。逆に全体の総額が一致しても注文間で取り違えた可能性がある。</p>
+<h2>仕組み・仕様</h2>
+<p>次は PostgreSQL で注文別に比較する例だ。旧 ID は一意、金額は同一通貨の整数、各注文には最低 1 行の明細が必要とする。</p>
+<pre tabindex="0"><code class="language-sql">WITH totals AS (
+  SELECT order_id, sum(amount) AS total
+  FROM new_lines
+  GROUP BY order_id
+)
+SELECT o.id, t.order_id, o.total, t.total
+FROM old_orders AS o
+FULL OUTER JOIN totals AS t ON o.id = t.order_id
+WHERE o.id IS NULL OR t.order_id IS NULL
+   OR o.total IS DISTINCT FROM t.total;
+</code></pre>
+<p>差分 0 行が期待値だ。片側だけの ID も検出する。さらに明細 ID の重複、通貨、日時変換、利用者とのひも付けを別に検証する。同じ額の商品を入れ替えた誤りは上の比較を通る。</p>
+<h2>使いどころ・注意点</h2>
+<p>移行前の複製でリハーサルし、中断後に再実行して二重取り込みがないかも確認する。切り替え時は比較基準となる時刻や処理済み位置を合わせ、差分の許容条件と切り戻し判断を残す。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/differential">差分テスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/recovery">障害復旧・フェイルオーバーテスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Validating.html">AWS DMS — Data validation</a></li>
+<li><a href="https://www.postgresql.org/docs/current/ddl-alter.html">PostgreSQL — Modifying Tables</a></li>
+</ul>
+</main>
+</body>
+</html>

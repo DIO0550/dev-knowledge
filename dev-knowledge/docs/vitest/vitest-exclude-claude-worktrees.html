@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vitest が .claude/worktrees 配下を拾って偽テスト失敗するのを --exclude で防ぐ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>vitest</header>
+  <h1>Vitest が .claude/worktrees 配下を拾って偽テスト失敗するのを --exclude で防ぐ</h1>
+  <figure>
+    <figcaption>直していないテストが別ブランチのせいで落ちるのはなぜか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>Vitest の探索開始</b><span>リポジトリの下をたどってテストを探す</span></div>
+      <div><b>本体のファイル</b><span><code>src/fee.test.ts</code> は今回も実行する</span></div>
+      <div><b>一時作業用の複製</b><span><code>.claude/worktrees/demo/src/fee.test.ts</code> は探索から外す</span></div>
+    </div>
+    <p>末尾のファイル名だけではどちらが失敗したか区別できない。失敗ログの先頭と、除外後に実行されたファイル一覧を照合し、本体の検査が残ったことを確かめる。設定を保存する場合は既定の除外対象も残す。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Vitest のデフォルト設定は <code>.claude/</code> を除外しないため、<code>.claude/worktrees/</code> 配下に作られた一時ワークツリーのテストまでスキャンして偽失敗する。</li>
+<li>CLI なら <code>--exclude '**/.claude/**'</code> を付け、<code>vitest.config.ts</code> なら <code>configDefaults.exclude</code> に <code>**/.claude/**</code> を追記して除外する。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>Vitest（例：<code>pnpm test:run</code>）を実行すると、<code>.claude/worktrees/</code> 配下の一時的なワークツリー内のファイルまでスキャン対象に入り、テストが偽失敗する。</p>
+<ul>
+<li>本体のテストは壊れていないにもかかわらずテスト実行が失敗する。</li>
+<li>失敗ログに出ているファイルパスが <code>.claude/worktrees/...</code> から始まっている。</li>
+</ul>
+<h2>原因</h2>
+<p>Vitest のデフォルトのファイル探索は <code>.claude/</code> を除外対象に含めていない。</p>
+<p>Claude Code などがリポジトリ直下の <code>.claude/worktrees/</code> に作業用の git worktree を展開すると、別ブランチ・別状態のテストファイルまで Vitest が拾って実行してしまい、本体のコードとは無関係な失敗が発生する。</p>
+<h2>解決</h2>
+<p>Vitest 実行時に <code>--exclude '**/.claude/**'</code> を指定してスキャン対象から外す。</p>
+<pre tabindex="0"><code class="language-bash"># NG: .claude/worktrees 配下まで拾って偽失敗する
+pnpm vitest run
+
+# OK: .claude 配下を除外する
+pnpm vitest run --exclude '**/.claude/**'
+</code></pre>
+<p><code>package.json</code> の scripts に組み込んでおくと毎回指定する手間を省ける。</p>
+<pre tabindex="0"><code class="language-json">{
+  "scripts": {
+    "test:run": "vitest run --exclude '**/.claude/**'"
+  }
+}
+</code></pre>
+<p>設定ファイル側で恒久化する場合は、<code>vitest.config.ts</code> の <code>test.exclude</code> に追加する。<code>exclude</code> を直接配列で上書きすると既定の除外設定が消えるため、<code>configDefaults.exclude</code> を展開したうえで追記する。</p>
+<pre tabindex="0"><code class="language-ts">import { configDefaults, defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    exclude: [...configDefaults.exclude, '**/.claude/**'],
+  },
+});
+</code></pre>
+<ul>
+<li>worktree に限らず、リポジトリ配下に一時的な作業ツリーを展開するツールを併用している場合は、そのディレクトリも同様に除外パターンへ追加しておくと同種の偽失敗を防げる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://vitest.dev/config/#exclude">Configuration - exclude | Vitest</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storybook 9 から 11 で Story の書き方に効く変更点</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>storybook</header>
+  <h1>Storybook 9 から 11 で Story の書き方に効く変更点</h1>
+  <figure>
+    <figcaption>古い送信フォームの Story を移すとき、最初に何を調べる？</figcaption>
+    <div class="map timeline">
+      <div><b>9 系</b><span><code>fn</code> や <code>expect</code> の取り込み元を <code>storybook/test</code> にする</span></div>
+      <div><b>10 系</b><span>設定ファイルに CommonJS の記法が残っていないか確認</span></div>
+      <div><b>11 系</b><span>テスト実行方法と削除された設定項目を確認</span></div>
+    </div>
+    <p>例えば <code>@storybook/test</code> が見つからなければ、まず import 文を見直す。Story の表示には成功して CI のテストだけが失敗するなら、旧ランナーの呼び出しを調べる。CSF 3 の書式を全面的に変える前に、どの段階が止まったかを切り分けられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>9.0（2025-06）：addon-essentials がコアに統合され、<code>@storybook/test</code> は <code>storybook/test</code>、<code>@storybook/addon-actions</code> は <code>storybook/actions</code> になった。addon-docs は別途インストールが必要。</li>
+<li>10.0（2025-10）：ESM のみになった（破壊的変更はこれ 1 つ）。CSF Factories がプレビュー化し、<code>sb.mock</code> によるモジュールモックが入った。</li>
+<li>11.0（2026-12）：CSF Factories は CSF 4 という名前で推奨フォーマットになった（CSF 3 も引き続き動く）。test-runner は廃止、argTypes まわりの API がいくつか削除された。</li>
+<li>ネット上の記事は 7〜8 系の書き方（<code>@storybook/addon-actions</code>、<code>argTypesRegex</code>、test-runner）のままのものが多い。読むときはバージョンを確認する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>Storybook 9.0 から 11.0 までの変更のうち、Story ファイルの書き方とテストに影響するものだけを拾う。ビルダーやフレームワーク個別の変更は省く。2026-12-07 時点の最新は 11.0.2。</p>
+<h2>仕組み・仕様</h2>
+<h3>9.0</h3>
+<ul>
+<li><code>@storybook/addon-essentials</code> を削除し、viewport・controls・interactions・actions をコアへ移動。</li>
+<li>import パスの変更：<code>@storybook/test</code> → <code>storybook/test</code>、<code>@storybook/addon-actions</code> → <code>storybook/actions</code>。controls は個別 import 不要。</li>
+<li>tags によるサイドバーの絞り込み（<code>alpha</code>、<code>stable</code>、<code>deprecated</code> など）、Story 単位の <code>globals</code>（<code>globals: { theme: 'dark' }</code>）。</li>
+<li>Vitest 連携が <code>@storybook/addon-vitest</code> として正式化。</li>
+</ul>
+<h3>10.0〜10.x</h3>
+<ul>
+<li>ESM のみ。Node 20.16 以上などの要件が上がった。</li>
+<li>CSF Factories が Experimental から Preview に。10.0 は React のみで、10.3 で Vue・Angular・Web Components に拡大。</li>
+<li><code>sb.mock()</code>（<code>.storybook/preview.*</code> でのみ登録できる）。大半のケースでは <code>spy: true</code> の spy-only 登録が推奨。</li>
+<li>タグの除外、<code>defaultFilterSelection</code> による既定フィルタ。</li>
+<li>10.3 で React 向け Storybook MCP、10.4 で MCP 向けの React Component Meta 解析（実験的）。</li>
+<li>10.6 で実験的な Playwright CT 連携を削除。</li>
+</ul>
+<h3>11.0</h3>
+<ul>
+<li>CSF 4（旧 CSF Next / CSF Factories）が推奨フォーマットに。<code>npx storybook automigrate csf-factories</code> でファイル単位・プロジェクト全体の移行ができる。</li>
+</ul>
+<pre tabindex="0"><code class="language-tsx">// .storybook/preview.ts
+import { definePreview } from '@storybook/react-vite';
+export default definePreview({ addons: [] });
+
+// Button.stories.tsx
+import preview from '../.storybook/preview';
+import { Button } from './Button';
+
+const meta = preview.meta({ component: Button });
+export const Primary = meta.story({ args: { primary: true, label: '保存' } });
+</code></pre>
+<ul>
+<li>CSF 4 の型まわり：meta の args に <code>as const</code> が不要になった。<code>preview.meta({ args })</code> のキーは実在する arg でなければならず、props にない arg は <code>preview.type&lt;{ args }&gt;()</code> で宣言する。<code>fn()</code> を入れた arg にモック API を使うときは <code>mocked()</code> で包む。</li>
+<li>削除された API：
+<ul>
+<li><code>argTypes.&lt;name&gt;.defaultValue</code>（初期値は <code>args</code>、表示用は <code>table.defaultValue</code>）</li>
+<li>story context の <code>argTypes</code>、<code>kind</code>、<code>story</code>（<code>args</code>、<code>title</code>、<code>name</code> を使う）</li>
+<li><code>parameters.componentSubtitle</code>（<code>parameters.docs.subtitle</code> を使う）</li>
+<li><code>features.disallowImplicitActionsInRenderV8</code>（暗黙アクションをレンダリング中に呼ぶと例外）</li>
+<li><code>@storybook/test-runner</code> のサポート</li>
+</ul>
+</li>
+<li>既定の変更：TypeScript 型からのサーバーサイド docgen が既定で有効（React は <code>propTypes</code> を読まない）、Docs の Code パネルが既定で表示（<code>parameters.docs.codePanel: false</code> で隠す）。</li>
+<li>タグ設定キーの改名：<code>excludeFromSidebar</code> → <code>hideFromSidebar</code>、<code>excludeFromDocsStories</code> → <code>hideFromAutodocs</code>。</li>
+<li>最低要件：Node 22.12、TypeScript 5.9、Vite 6.3、Vitest 4。Yarn PnP は非サポート。</li>
+<li>AI 連携の主経路が MCP から公式スキル（<code>/component-docs</code>、<code>/write-stories</code>、<code>/test-stories</code>、<code>/ui-review</code>）へ。MCP も引き続き使える。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>CSF 4 は推奨だが、OSS での採用はまだ少ない。確認した 13 のデザインシステムのうち CSF 4 を使っていたのは Primer React（11.0 beta）だけで、8 つは CSF 2 系の関数 export ＋ <code>.args</code> のままだった。これは移行コストが理由とみられ、CSF 2 が推奨されているわけではない。</li>
+<li>新規に書くなら CSF 3 か CSF 4。既存プロジェクトでは混在させず、codemod でまとめて移行する。</li>
+<li>ポータブルストーリーで CSF 1〜3 と CSF 4 を混在させる場合は setup ファイルを分ける必要がある。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://storybook.js.org/blog/storybook-9/">Storybook 9（Storybook blog）</a></li>
+<li><a href="https://storybook.js.org/blog/storybook-10/">Storybook 10（Storybook blog）</a></li>
+<li><a href="https://storybook.js.org/blog/storybook-10-3/">Storybook 10.3（Storybook blog）</a></li>
+<li><a href="https://storybook.js.org/blog/storybook-10-4/">Storybook 10.4（Storybook blog）</a></li>
+<li><a href="https://storybook.js.org/blog/storybook-11/">Storybook 11（Storybook blog）</a></li>
+<li><a href="https://storybook.js.org/docs/releases/migration-guide">Migration guide（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/api/csf/csf-next">CSF 4（Storybook docs）</a></li>
+<li><a href="https://storybook.js.org/docs/writing-stories/mocking-data-and-modules/mocking-modules">Mocking modules（Storybook docs）</a></li>
+<li><a href="https://github.com/storybookjs/storybook/blob/main/MIGRATION.md">MIGRATION.md（storybookjs/storybook）</a></li>
+</ul>
+</main>
+</body>
+</html>

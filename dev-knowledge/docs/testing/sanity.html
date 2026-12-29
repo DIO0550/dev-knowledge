@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>サニティテストは変更箇所と周辺の確認範囲を明示する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>サニティテストは変更箇所と周辺の確認範囲を明示する</h1>
+  <figure>
+    <figcaption>送料の修正を短時間で確認するなら、どこまで見るか？</figcaption>
+    <div class="map compare">
+      <div><b>4,999 円</b><span>確認画面も請求明細も送料 500 円</span></div>
+      <div><b>5,000 円</b><span>報告された条件。両方で送料 0 円</span></div>
+      <div><b>5,001 円</b><span>1 円多くても両方で送料 0 円</span></div>
+    </div>
+    <p>ちょうど 5,000 円の表示だけ直しても、実際の請求に送料が残ることがある。金額の前後と画面をまたぐ一致までを今回の範囲に決めれば、どれか一つでも違った時点で配布を保留できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>サニティテスト（sanity testing）を変更周辺に絞った短い確認と呼ぶチームがある。</li>
+<li>用語だけで依頼せず、どの変更をどこまで確かめ、通過後に何を始めるかを共有する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>「送料無料の修正が入ったので sanity をお願い」と言われた。チームがビルドの基本確認全般にこの語を使うか、変更部分に限定するかで、選ぶケースは変わる。ここでは BrowserStack の用例に沿って後者を採用する。</p>
+<h2>仕組み・仕様</h2>
+<p>送料は 5,000 円以上で無料、未満で 500 円。障害は 5,000 円ちょうどで送料が付くことだった。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>目的</th><th>今回の実行内容</th><th>通過後の判断</th></tr></thead><tbody><tr><td>ビルドのスモーク</td><td>定価商品の注文を保存・参照</td><td>検証環境を使える</td></tr><tr><td>修正の確認</td><td>元の注文を再現して送料 0 円</td><td>報告された失敗が消えた</td></tr><tr><td>今回のサニティ</td><td>上記の再現と前後 1 円、確認画面と請求明細</td><td>送料周辺の本検証に進む</td></tr><tr><td>広い回帰</td><td>割引、地域別料金、返金を含む既存シナリオ</td><td>周辺機能への意図しない影響を評価</td></tr></tbody></table></div>
+<p>依頼文なら「通常配送で 4,999 / 5,000 / 5,001 円の送料を確認画面と請求明細で比較。1 件でも不一致なら配布を保留」と書ける。</p>
+<h2>使いどころ・注意点</h2>
+<p>同じケースが確認テストとサニティの両方に含まれてもよい。工程名を増やすために同じ環境で二度走らせる必要はない。</p>
+<p>修正が共通の金額型や税計算に及ぶ場合、画面周辺だけでは影響範囲を代表できない。変更された関数の呼び出し元をたどって回帰対象を広げる。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/smoke">スモークテスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/confirmation">確認テスト（再テスト）</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/regression">回帰テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.browserstack.com/guide/sanity-testing">BrowserStack — What is Sanity Testing with Examples</a></li>
+<li><a href="https://glossary.istqb.org/en_US/term/smoke-testing">ISTQB Glossary — Smoke testing</a></li>
+<li><a href="https://jstqb.jp/dl/JSTQB-SyllabusFoundation_VersionV40.J02.pdf">JSTQB Foundation Level v4.0.J02（第 2〜4 章、テストレベルと技法）</a></li>
+</ul>
+</main>
+</body>
+</html>

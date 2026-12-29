@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TypeScript でエラーをドメイン概念として扱うのは「普通」か</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>TypeScript でエラーをドメイン概念として扱うのは「普通」か</h1>
+  <figure>
+    <figcaption>注文できなかったとき、利用者には何を案内するか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>商品 A を注文</b><span>確定できなかった理由を確認</span></div>
+      <div><b>在庫切れ</b><span><code>OutOfStock</code> と商品 A を返し、数量変更を促す</span></div>
+      <div><b>決済拒否</b><span><code>PaymentDeclined</code> を返し、別の支払方法を案内</span></div>
+      <div><b>DB 接続失敗</b><span>在庫の有無は未判定。障害として記録する</span></div>
+    </div>
+    <p>接続できなかっただけで「在庫切れ」と伝えると、在庫が残っていても利用者が購入を諦めてしまう。業務として判断できたことを区別して返す。クラスを継承するかは、スタックトレースなどが必要かを見て決められる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>エラーをドメインとして扱うのは主流の考え方</strong>。関数型 DDD / Effect 系ではほぼ前提になっている。</li>
+<li>ただし対象は<strong>ドメインエラー（業務上想定される失敗）のみ</strong>。インフラエラー・パニックまで型で表現しようとすると破綻する。</li>
+<li><strong>「Error クラスを継承するか」は直交する別の論点</strong>。継承しないタグ付きユニオンをドメインエラーとするのも十分「普通」。</li>
+<li>判定基準は「ドメインエキスパートがこの失敗に名前を持っているか」「呼び出し側が種類ごとに違う対応をするか」の 2 つ。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「TypeScript で、よくある Error（クラスを継承していないものも含む）をドメインとして考えるのは普通か」という問いに対して、国内外の情報源を調べて整理したもの。</p>
+<p>扱うのは以下 3 点。</p>
+<ol>
+<li>エラーをドメイン概念として扱う考え方の出典と普及度</li>
+<li>「すべてのエラー」を対象にすると何が壊れるか</li>
+<li><code>Error</code> 継承の有無がこの議論とどう関係するか</li>
+</ol>
+<h2>原因（なぜこの問いが生まれるか）</h2>
+<p>TypeScript の <code>try…catch</code> には以下の構造的な問題がある。</p>
+<ul>
+<li>例外を投げうる関数かどうかが<strong>型シグネチャに現れない</strong></li>
+<li><code>catch</code> の変数が <code>unknown</code>（設定次第で <code>any</code>）なので、種類に応じたハンドリングができない</li>
+<li><code>try…catch</code> ブロックが散在して制御フローが不明瞭になる</li>
+</ul>
+<p>この解決策として Result 型が注目され、その延長で「じゃあ Err 側に入れる型は何者なのか？」＝「ドメインなのか」という問いが立つ。</p>
+<h2>解決（調査結果）</h2>
+<h3>1. 出典は Wlaschin の 3 分類</h3>
+<p>『関数型ドメインモデリング』（Scott Wlaschin）がほぼ事実上の出典。エラーを次の 3 つに分類する。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>分類</th><th>内容</th><th>扱い</th></tr></thead><tbody><tr><td><strong>ドメインエラー</strong></td><td>業務プロセスの一部として想定される失敗（請求で却下された注文、不正な商品コード等）。ビジネス側に既に対応手順が存在する</td><td><strong>型で表現してドメインに含める</strong></td></tr><tr><td><strong>パニック</strong></td><td>システムを未知の状態に置くもの</td><td>落とす／握らない</td></tr><tr><td><strong>インフラエラー</strong></td><td>ネットワーク断、DB 接続失敗など</td><td>型では追わず一括で扱う</td></tr></tbody></table></div>
+<p>同書のテイクアウェイは「<strong>エラーをドメインの一部にする</strong>」「シグネチャの正直さ（Signature Honesty）」。例外を投げる代わりに直和型で失敗ケースを列挙する。</p>
+<pre tabindex="0"><code class="language-ts">// Wlaschin の F# 例を TypeScript に置き換えたもの
+type AddressValidationError =
+  | { type: "InvalidFormat"; detail: string }
+  | { type: "AddressNotFound"; detail: string };
+
+type CheckAddressExists =
+  (addr: UnvalidatedAddress) =&gt; Result&lt;CheckedAddress, AddressValidationError&gt;;
+</code></pre>
+<p>ポイントは、<code>AddressValidationError</code> の各ケース名が<strong>ユビキタス言語</strong>であること。これが「エラーがドメイン」の中身。</p>
+<h3>2. Effect 公式も同じ線引きを明文化している</h3>
+<p>Effect のドキュメントは expected errors / unexpected errors（defects）を分け、<strong>expected errors は「プログラムのドメインと制御フローを定義する役割を果たす」もの</strong>として型レベル（Error チャンネル）で追跡すると明記している。defects は unchecked exception 同様、想定された振る舞いの外側。</p>
+<p>ここまで来ると「エラー = ドメイン」はデファクトと言ってよい。</p>
+<h3>3. ただし「全部やる」は非現実的</h3>
+<p>エラー・例外が発生しうる箇所はアプリのいたるところにあり、そのすべてを個別の Result 型に変換するのは開発・保守コスト的に持たない。実務的な落とし所は「<strong>ハンドリングが必要なものだけ個別のエラー型にし、必要ないものは <code>UnexpectedError</code> にまとめる</strong>」。</p>
+<p>判断基準は「呼び出し側でハンドリングしたいかどうか」。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>カスタムエラー</th><th>個別型にするか</th><th>理由</th></tr></thead><tbody><tr><td><code>ValidationError</code></td><td>する</td><td>ユーザーにフィードバックして修正を促す必要がある</td></tr><tr><td><code>HttpError</code></td><td>する</td><td>not found / 認証エラー等でユーザーへの提示が変わる</td></tr><tr><td><code>NetworkError</code></td><td>しない</td><td>具体的内容をユーザーに見せない</td></tr><tr><td><code>ParseJsonError</code></td><td>しない</td><td>同上</td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-ts">type GetPokemonError = ValidationError | HttpError | UnexpectedError;
+
+const getPokemon = async (
+  name: string
+): Promise&lt;Result&lt;Pokemon, GetPokemonError&gt;&gt; =&gt; {
+  try {
+    const v = validateName(name);            // → ValidationError（ドメイン）
+    if (isFailure(v)) return v;
+
+    const res = await fetch(url(v.value));   // → 失敗は UnexpectedError
+    const c = checkHttpStatus(res);          // → HttpError（ドメイン）
+    if (isFailure(c)) return c;
+
+    return succeed(await c.value.json());    // → 失敗は UnexpectedError
+  } catch (error) {
+    return fail(new UnexpectedError({ cause: error }));
+  }
+};
+</code></pre>
+<p>これは実質「ドメインエラーだけドメイン型にする」の言い換えで、Wlaschin の 3 分類と一致する。</p>
+<h3>4. 「全部型にする」の古典的な反論 = 検査例外</h3>
+<p>Result 型でエラーを全部型安全にすると、Java の検査例外とほぼ同じ問題が出る。</p>
+<ul>
+<li>エラー型の変更がコードの互換性を壊す</li>
+<li>OCP（開放閉鎖原則）に違反する</li>
+<li>インターフェース／抽象クラスで指定したエラー型が具象側の発生エラーを制限してしまう</li>
+<li>エラー型が増えすぎてハンドリングしきれなくなる</li>
+</ul>
+<p>→ <strong>対象をドメインエラーに絞ることがそのまま緩和策になっている</strong>。</p>
+<h3>5. <code>Error</code> 継承の有無は直交する別軸</h3>
+<p>「ドメイン概念として扱うか」と「<code>Error</code> クラスを継承するか」は独立した論点。</p>
+<p><strong>継承しない派の根拠</strong></p>
+<ul>
+<li><code>try…catch</code> スタイルはどうしても併用が必要なので、<code>Error</code> はそちら用に取っておいて区別したほうが分かりやすい</li>
+<li>目印用の super class を作ってもいいが、<strong>わざわざ <code>Error</code> を継承する理由もない</strong>（値として合成したいだけなら素のクラス／オブジェクトで足りる）</li>
+</ul>
+<p><strong>継承する派の根拠</strong></p>
+<ul>
+<li><code>obj instanceof Error</code> で識別できる</li>
+<li>Node.js / ブラウザでスタックトレースが取れる（原因特定に効く）</li>
+</ul>
+<p><strong>共通の注意点</strong></p>
+<ul>
+<li>TypeScript では継承前提のコードを書くことは極めてまれ。例外クラスも <code>BaseError</code> の直系の子クラスだけで十分で、Java 的な立派な継承ツリーの設計は不要。</li>
+</ul>
+<p><strong>現実解はハイブリッド</strong>。Effect の <code>Data.TaggedError</code> は「<code>Error</code> のサブクラスでありつつ <code>_tag</code> でタグ付きユニオンとして扱う」形を採っている。</p>
+<pre tabindex="0"><code class="language-ts">// A. 継承しない（値としてのドメインエラー）
+type OrderError =
+  | { readonly _tag: "OutOfStock"; readonly sku: string }
+  | { readonly _tag: "PaymentDeclined"; readonly reason: string };
+
+// B. 継承する（スタックトレース / instanceof が欲しい）
+class OutOfStockError extends Error {
+  readonly _tag = "OutOfStock" as const;
+  constructor(readonly sku: string) {
+    super(`out of stock: ${sku}`);
+    this.name = new.target.name;
+  }
+}
+</code></pre>
+<p>A も B も「ドメインエラーとして扱っている」点は同じ。選択軸は<strong>スタックトレース / <code>instanceof</code> が欲しいか vs 値として合成したいか</strong>であって、ドメインかどうかではない。</p>
+<h3>6. 判定のチェックリスト</h3>
+<p>あるエラーをドメイン型として切り出すべきかは、次の 2 問で判定できる。</p>
+<ol>
+<li><strong>ドメインエキスパートがこの失敗に名前を持っているか？</strong>（「在庫切れ」「与信否決」→ Yes ／「JSON パース失敗」→ No）</li>
+<li><strong>呼び出し側が種類ごとに違う対応をするか？</strong>（Yes なら個別型、No なら <code>UnexpectedError</code> に集約）</li>
+</ol>
+<p>補助的な材料として、<strong>集約の不変条件違反はドメインエラーの典型例</strong>とされる（ビジネスオブジェクトがドメイン視点で不正な状態にあることを意味するため）。</p>
+<h2>まとめ</h2>
+<p>エラーをドメイン概念として扱うのは普通どころか関数型 DDD の前提。ただし「ドメインエラーだけ」が対象で、<code>Error</code> 継承の有無はそれとは別軸の実装判断。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.oreilly.com/library/view/domain-modeling-made/9781680505481/f_0098.xhtml">Scott Wlaschin『Domain Modeling Made Functional』"Working with Domain Errors"</a></li>
+<li><a href="https://canro91.github.io/2021/12/13/DomainModelingMadeFunctional/">Domain Modeling Made Functional: Takeaways（Make errors part of your domain）</a></li>
+<li><a href="https://effect.website/docs/error-management/two-error-types/">Effect Documentation "Two Types of Errors"</a></li>
+<li><a href="https://zenn.dev/praha/articles/2eb151a891be16">ゲントク「TypeScript に Result 型を導入するための妥協点はどこか？」</a></li>
+<li><a href="https://zenn.dev/motojouya/articles/typescript_error_handling">motojouya「TypeScript のエラーハンドリングまとめ」</a></li>
+<li><a href="https://qiita.com/frozenbonito/items/e708dfb3ab7c1fd3824d">frozenbonito「TypeScript のエラーハンドリングを考える」</a></li>
+<li><a href="https://future-architect.github.io/typescript-guide/exception.html">「例外処理」仕事ですぐに使える TypeScript</a></li>
+<li><a href="https://ja.javascript.info/custom-errors">「カスタムエラー, Error の拡張」現代の JavaScript チュートリアル</a></li>
+<li><a href="https://buildersbox.corp-sansan.com/entry/2024/03/26/110000">Sansan Tech Blog「TypeScript 開発に Railway Oriented を持ち込み、より型安全なエラーハンドリングへ」</a></li>
+</ul>
+</main>
+</body>
+</html>

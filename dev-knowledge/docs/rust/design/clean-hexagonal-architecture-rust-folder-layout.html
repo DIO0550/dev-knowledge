@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust のクリーンアーキテクチャやヘキサゴナルは domain に trait を置き外側で実装する同じ形に収束する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust のクリーンアーキテクチャやヘキサゴナルは domain に trait を置き外側で実装する同じ形に収束する</h1>
+  <figure>
+    <figcaption>保存先が SQL でも、ユーザー名の規則を DB から切り離せるか？</figcaption>
+    <div class="map layers">
+      <div><b>外側の入口</b><span>HTTP の文字列を取り出す</span></div>
+      <div><b>アプリケーション</b><span>名前を作り、成功したら保存を依頼する</span></div>
+      <div><b>中心のドメイン</b><span><code>UserName</code> の制約と、保存に必要な操作を定義する</span></div>
+    </div>
+    <p>例えば空の名前を拒む仕様なら、空文字を渡した時点で保存処理には進まない。SQL を実行する側が中心の保存用トレイトを実装し、起動時に組み合わせる。保存先をメモリに替えても、同じ入力は同じ理由で拒まれる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Rust の Web API（axum / actix-web）で見かけるクリーン・ヘキサゴナル・オニオン・レイヤードの構成は、実際のツリーではほぼ同じ形になる。<code>domain</code>（モデル＋port の trait）、<code>service</code>/<code>application</code>、<code>infra</code>/<code>outbound</code>（trait の実装）、<code>api</code>/<code>inbound</code>（HTTP）、そして全部を組み立てる <code>main.rs</code>。</li>
+<li>port（リポジトリなどの trait）は <strong>domain 側</strong> に置き、domain は sqlx や axum を import しない。実装は外側の層に置く。</li>
+<li>値オブジェクトは newtype ＋検証付きコンストラクタ（parse, don't validate）で domain に置く。domain モデルに <code>Deserialize</code> を付けると検証を迂回されるので付けない。ドメインエラーは enum にし、HTTP 層で別のエラー型に変換する。</li>
+<li>流派の名前より「依存は内側にだけ向く」を守るかが本質。規模が小さいうちは単一 crate のレイヤード（またはフラットなモジュール）で十分という意見が主流。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>クリーンアーキテクチャを中心とする層構成を、Rust ではどんなフォルダ構成で表現するのが一般的かを、公開されている解説と OSS から整理する。対象は axum / actix-web のような Web API。層を mod で分けるか crate で分けるかは「<a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/layer-split-module-vs-workspace-crate">層の分割は mod で始め、境界の強制やビルド時間が必要になったら workspace の crate に切り出す</a>」、trait 注入と sans-IO の選び方は「<a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/dependency-substitution-trait-vs-sans-io">Rust で依存を差し替えるには「trait で注入」か「注入せず sans-IO」の2択</a>」で扱う。</p>
+<h2>判断軸・比較</h2>
+<h3>代表的な構成例</h3>
+<p>howtocodeit「Master Hexagonal Architecture in Rust」のサンプル（ports &amp; adapters の命名）は次の形。</p>
+<pre tabindex="0"><code class="language-text">src/
+  main.rs              # 組み立てだけ。axum を import しない
+  lib/
+    config.rs
+    domain/
+      author/          # models / errors / ports（trait）/ service
+    inbound/
+      http/            # axum のサーバ・ハンドラ（driving adapter）
+    outbound/
+      sqlite/          # AuthorRepository の実装（driven adapter）
+      email_client/    # AuthorNotifier の実装
+</code></pre>
+<p>Bulletproof Rust Web（axum 向けの構成ガイド）は層の名前で分ける。</p>
+<pre tabindex="0"><code class="language-text">src/
+  main.rs
+  lib.rs
+  config.rs
+  error.rs
+  domain/              # フレームワーク非依存
+    models/
+    services/
+    ports/             # trait（任意）
+    errors.rs
+  infra/               # sqlx による実装
+    db.rs
+    repositories/
+  api/                 # axum
+    routes.rs
+    state.rs
+    handlers/
+    extractors/
+    dtos/
+</code></pre>
+<p>ほかに、円ごとに crate を分ける例（flosse/clean-architecture-with-rust：<code>domain</code> / <code>application</code> / <code>adapter</code> / <code>infrastructure</code>、2026-11 にアーカイブ）や、repository trait を使わず関数で CRUD する実用寄りの workspace 例（kigawas/clean-axum：<code>api</code> / <code>app</code> / <code>models</code> / <code>migration</code>）もある。</p>
+<h3>各層に置くもの</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>層</th><th>置くもの</th><th>依存してよいもの</th></tr></thead><tbody><tr><td>domain</td><td>エンティティ・集約、値オブジェクト（newtype）、ドメインエラー enum、port の trait（<code>UserRepository</code> など）</td><td>std、エラー用の小さな crate 程度</td></tr><tr><td>application / service</td><td>ユースケース。port を引数やフィールドで受け取って手順を組む</td><td>domain</td></tr><tr><td>infra / outbound</td><td>port の実装（sqlx、HTTP クライアント、メール送信）</td><td>domain、外部 crate</td></tr><tr><td>api / inbound</td><td>ルーティング、ハンドラ、DTO（<code>Deserialize</code> 付き）、<code>ApiError</code> への変換</td><td>application、domain、axum</td></tr><tr><td>main.rs</td><td>設定を読み、実装を生成し、サービスに渡してサーバを起動する（composition root）</td><td>全部</td></tr></tbody></table></div>
+<h3>流派の違いは実質的にない</h3>
+<ul>
+<li>Bulletproof Rust Web は、ヘキサゴナルとオニオンを「同じ根本パターンの別名」と書いている。</li>
+<li>違いは命名（<code>inbound</code> / <code>outbound</code> か <code>api</code> / <code>infra</code> か）と、usecase 層を domain の service から独立させるかどうか程度。</li>
+<li>Rust 固有に意味がある違いは、層を mod で分けるか crate で分けるかの方で、crate に分ければ依存方向を Cargo が強制できる。</li>
+</ul>
+<h3>DDD の要素の置き場所</h3>
+<pre tabindex="0"><code class="language-rust">// domain/user.rs
+pub struct UserName(String);  // フィールドは private
+
+impl UserName {
+    pub fn parse(s: String) -&gt; Result&lt;Self, UserNameError&gt; {
+        if s.trim().is_empty() || s.chars().count() &gt; 256 {
+            return Err(UserNameError::Invalid);
+        }
+        Ok(Self(s))
+    }
+}
+
+impl AsRef&lt;str&gt; for UserName {
+    fn as_ref(&amp;self) -&gt; &amp;str { &amp;self.0 }
+}
+
+pub enum CreateUserError {
+    Duplicate { name: UserName },
+    Unknown(anyhow::Error),
+}
+
+// port：domain に置き、domain の型だけで書く
+pub trait UserRepository: Clone + Send + Sync + 'static {
+    fn create(&amp;self, name: UserName)
+        -&gt; impl Future&lt;Output = Result&lt;User, CreateUserError&gt;&gt; + Send;
+}
+</code></pre>
+<ul>
+<li>値オブジェクトは検証付きコンストラクタでしか作れないようにする（Zero To Production の <code>SubscriberName::parse</code> と同じ考え方）。</li>
+<li>HTTP の入力は api 層の DTO で <code>Deserialize</code> し、そこから <code>UserName::parse</code> を通して domain の型にする。</li>
+<li><code>CreateUserError</code> は api 層で <code>ApiError</code> に <code>From</code> で変換し、ドメインの内部情報をレスポンスにそのまま出さない。</li>
+<li>複数リポジトリにまたがるトランザクション（Unit of Work）をきれいに書く定番はまだない。</li>
+</ul>
+<h2>指針</h2>
+<ul>
+<li>名前の流派は気にせず、「domain は外側を import しない」「port は domain に置く」「組み立ては main だけ」の 3 点を守る。</li>
+<li>規模で段階を分ける（Bulletproof Rust Web の推奨と同じ）。
+<ol>
+<li>プロトタイプや小さな API：<code>routes</code> / <code>domain</code> / <code>startup</code> のようなフラットなモジュール。newtype で不変条件を守れば十分（Zero To Production の構成）。</li>
+<li>本番サービスの多く：単一 crate 内のレイヤード（<code>domain</code> / <code>infra</code> / <code>api</code>）。</li>
+<li>複雑なドメイン、複数チーム、複数の入口（HTTP・gRPC・CLI）：ヘキサゴナルの命名や workspace の crate 分割に進む。</li>
+</ol>
+</li>
+<li>実装が 1 つしかない trait を全部の依存に作ると、テストのための偽物と変換コードが増えるだけになりやすい。差し替えたい境界（DB・外部 API・時刻）だけを port にする。howtocodeit 自身も、ビジネスロジックが薄いアプリやソロの小規模開発ではヘキサゴナルは不要としている。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.howtocodeit.com/articles/master-hexagonal-architecture-rust">Master hexagonal architecture in Rust（howtocodeit）</a></li>
+<li><a href="https://gruberb.github.io/bulletproof-rust-web/architecture.html">Bulletproof Rust Web - Architecture</a></li>
+<li><a href="https://lpalmieri.com/posts/2020-12-11-zero-to-production-6-domain-modelling">Using Types To Guarantee Domain Invariants（Zero To Production, 2020-12）</a></li>
+<li><a href="https://github.com/flosse/clean-architecture-with-rust">flosse/clean-architecture-with-rust</a></li>
+<li><a href="https://github.com/kigawas/clean-axum">kigawas/clean-axum</a></li>
+<li><a href="https://users.rust-lang.org/t/structuring-a-rust-backend-feature-based-architecture-that-scales/137452">Structuring a Rust backend: feature-based architecture that scales（Rust Users Forum）</a></li>
+</ul>
+</main>
+</body>
+</html>

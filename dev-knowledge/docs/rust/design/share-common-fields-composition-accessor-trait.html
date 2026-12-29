@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rustで複数のstructに共通するフィールドを共有する — 合成＋アクセサtrait、Derefで継承を模倣しない</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rustで複数のstructに共通するフィールドを共有する — 合成＋アクセサtrait、Derefで継承を模倣しない</h1>
+  <figure>
+    <figcaption>共通の更新処理は各データの全項目を知る必要がある？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b><code>touch</code></b><span><code>meta_mut()</code> で更新対象を借りる</span></div>
+      <div><b><code>Foo</code> の場合</b><span><code>Foo</code> の中の <code>Meta.e</code> を更新</span></div>
+      <div><b><code>Bar</code> の場合</b><span><code>Bar</code> の中の <code>Meta.e</code> を更新</span></div>
+    </div>
+    <p>例えば <code>e</code> を最終更新時刻として、片方だけを 10 時に更新する。二つの構造体が共有するのはフィールドの定義で、保存される時刻はそれぞれ独立している。新しい型でも同じ窓口を用意すれば、更新関数を増やす必要はない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Rustにフィールドの継承はない。共通フィールドは<strong>共通structに切り出して埋め込む</strong>（合成）。</li>
+<li>共通部分だけを扱う関数を書きたいときは、<code>fn meta(&amp;self) -&gt; &amp;Meta</code> を返す<strong>アクセサtraitを1本</strong>足す。フィールドごとにゲッターを生やさない。</li>
+<li><code>impl Deref for Foo { type Target = Meta }</code> で <code>foo.d</code> と直接触れるようにするのは<strong>アンチパターン</strong>。Derefはスマートポインタ用。</li>
+<li>固有部分が1セットで差し替わるなら <code>struct Entity&lt;T&gt; { meta: Meta, body: T }</code> も選択肢だが、<code>Entity&lt;A&gt;</code> と <code>Entity&lt;B&gt;</code> は別型になる。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>複数のstruct（例：3種類）があり、フィールド D/E/F は全部に共通、A/B/C はそれぞれ違う、という状況の設計。</li>
+<li>対象外：trait objectの性能、GAT、<code>delegate</code> 系マクロの詳細。</li>
+</ul>
+<h2>原因</h2>
+<p>Rustのデータ集約体（struct / enum / タプル）は互いに無関係な型で、サブタイピングもデータの継承もない。型同士の関係はtraitで表現する（<em>A Gentle Introduction to Rust</em>）。</p>
+<p>そのため「共通フィールドを親に置いて子が引き継ぐ」というOOPの形は直接書けず、次のどれかで表現することになる。</p>
+<ul>
+<li><strong>合成</strong>：共通部分を別structにして値として持つ（<code>has-a</code>）。</li>
+<li><strong>trait</strong>：共通部分へのアクセスをtraitメソッドとして宣言する。</li>
+<li><strong>ジェネリクス</strong>：共通部分を固定し、固有部分を型パラメータにする。</li>
+</ul>
+<p>Derefで継承を模倣する手法は <em>Rust Design Patterns</em> が明示的にアンチパターンとしている。理由は、（1）読む側が予期しない驚きのイディオムであること、（2）Derefを本来の用途（ポインタ型から <code>T</code> を得る）と違う目的で濫用していること、（3）機構が完全に暗黙であること、（4）<code>Foo</code> と <code>Meta</code> の間にサブタイピングは生まれず、<code>Meta</code> が実装するtraitが <code>Foo</code> に自動で実装されるわけでもないため、ジェネリクスの境界と相性が悪いこと。Rust API Guidelines も「Derefを実装するのはスマートポインタだけ（C-DEREF）」としている。</p>
+<h2>解決</h2>
+<pre tabindex="0"><code class="language-rust">// ✅ 手1：共通部分を切り出して埋め込む（基本形）
+struct Meta {
+    d: D,
+    e: E,
+    f: F,
+}
+
+struct Foo { a: A,  b: B,  c: C,  meta: Meta }
+struct Bar { a: A2, b: B2, c: C2, meta: Meta }
+struct Baz { a: A3, b: B3, c: C3, meta: Meta }
+
+// アクセスは foo.meta.d — 「どのstructの話か」が明示される
+
+// ✅ 手2：共通部分を使う処理を1本で書きたいときだけ trait を足す
+trait HasMeta {
+    fn meta(&amp;self) -&gt; &amp;Meta;
+    fn meta_mut(&amp;mut self) -&gt; &amp;mut Meta;
+}
+
+impl HasMeta for Foo {
+    fn meta(&amp;self) -&gt; &amp;Meta { &amp;self.meta }
+    fn meta_mut(&amp;mut self) -&gt; &amp;mut Meta { &amp;mut self.meta }
+}
+// Bar, Baz も同様
+
+fn touch&lt;T: HasMeta&gt;(x: &amp;mut T) {
+    x.meta_mut().e = /* ... */;
+}
+// 混在させたいなら Vec&lt;Box&lt;dyn HasMeta&gt;&gt;
+
+// ✅ 手3：固有部分が「1セット」で差し替わるならジェネリクス
+struct Entity&lt;T&gt; {
+    meta: Meta,
+    body: T,
+}
+struct FooBody { a: A, b: B, c: C }
+type Foo2 = Entity&lt;FooBody&gt;;
+// ただし Entity&lt;FooBody&gt; と Entity&lt;BarBody&gt; は別型 → 同じ Vec には入らない
+
+// ❌ Deref で継承を模倣する
+impl std::ops::Deref for Foo {
+    type Target = Meta;
+    fn deref(&amp;self) -&gt; &amp;Meta { &amp;self.meta }
+}
+// foo.d と書けるようになるが、Deref の意味を壊し、trait 境界と噛み合わない
+</code></pre>
+<p><code>HasMeta</code> のポイントは <code>d()</code> <code>e()</code> <code>f()</code> を個別に生やさず <code>meta()</code> 1本にすること。フィールドが増えてもtraitが膨らまない。</p>
+<h2>まとめ</h2>
+<ul>
+<li>共通フィールドは共通structに切り出して埋め込む。<code>.meta.</code> が挟まるのは冗長ではなく明示。</li>
+<li>共通部分だけ触る関数が必要になったら <code>HasMeta</code> を1本。</li>
+<li>Derefで継承の真似はしない。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://rust-unofficial.github.io/patterns/anti_patterns/deref.html">Rust Design Patterns, Anti-patterns: Deref Polymorphism</a></li>
+<li>Rust API Guidelines, Predictability — Only smart pointers implement Deref and DerefMut (C-DEREF)</li>
+<li><a href="https://stevedonovan.github.io/rust-gentle-intro/object-orientation.html">A Gentle Introduction to Rust, Object-Oriented Programming</a></li>
+<li><a href="https://users.rust-lang.org/t/how-to-think-without-field-inheritance/78116">users.rust-lang.org, "How to think without field inheritance?"</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ユーザビリティテストは利用者が目的を達成する過程を観察する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>ユーザビリティテストは利用者が目的を達成する過程を観察する</h1>
+  <figure>
+    <figcaption>取消ボタンを見つけられたか、どう観察するか？</figcaption>
+    <div class="map flow">
+      <div><b>課題</b><span>「明日届く商品が不要になりました。発送を止めてください」</span></div>
+      <div><b>観察</b><span>配送設定を開き、戻ってから注文履歴を探した</span></div>
+      <div><b>判定</b><span>対象の注文だけが取消済みで、本人も結果を説明できたか</span></div>
+    </div>
+    <p>最初に「注文履歴を開いて」と伝えると、利用者が配送設定を手掛かりにした事実が消えてしまう。途中で助言して完了できた場合は、助言が必要だった場面を自力でできた部分と分けて記録する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>ユーザビリティテストでは想定利用者に現実的な課題を依頼し、目的を果たすまでの障壁を観察する。</li>
+<li>操作方法を教えると、どこで迷うかを測れない。成功条件だけを観察者側で具体化する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>予約注文を取り消せる機能は E2E で通っている。しかし、利用者から「取り消す場所が分からない」と連絡が来る。ボタンを見つけられるかが今回の問いになる。</p>
+<h2>仕組み・仕様</h2>
+<h3>課題文と判定を分ける</h3>
+<ul>
+<li>誘導が強い依頼は「注文履歴を開き、右上の取消ボタンを押してください」だ。</li>
+<li>目的を伝える依頼は「明日届く予定の商品が不要になりました。発送されないようにしてください」だ。</li>
+</ul>
+<p>架空の注文を用意して同意を得た上で観察する。どの画面を最初に開いたか、どの言葉を手掛かりにしたか、どこで助言が必要になったかを記録する。成功条件は対象の注文だけが取消済みになり、本人もその結果を把握できたこととする。</p>
+<h2>使いどころ・注意点</h2>
+<p>「3 人が配送設定を先に開いた」は観測、「注文履歴という名前が悪い」は仮説だ。用語を変更して別の参加者で確かめる。少人数で見つかった問題の件数をそのまま利用者全体の失敗率と見なさない。</p>
+<p>支援技術を使う参加者も対象に含め、達成しづらい箇所と技術的な規則違反の両方から改善できる。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/accessibility">アクセシビリティテスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/acceptance">受け入れテスト（UAT など）</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.gov.uk/service-manual/user-research/using-moderated-usability-testing">GOV.UK — Using moderated usability testing</a></li>
+<li><a href="https://www.w3.org/WAI/test-evaluate/">W3C WAI — Evaluating Web Accessibility Overview</a></li>
+</ul>
+</main>
+</body>
+</html>

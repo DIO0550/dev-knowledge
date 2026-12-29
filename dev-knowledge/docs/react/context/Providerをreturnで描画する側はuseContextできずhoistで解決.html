@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provider を return で描画する側は useContext できない — hoist で中間コンポーネントを消す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>react / context</header>
+  <h1>Provider を return で描画する側は useContext できない — hoist で中間コンポーネントを消す</h1>
+  <figure>
+    <figcaption><code>AppShell</code> から値を読むには、Provider をどの高さに置くか？</figcaption>
+    <div class="map layers">
+      <div><b>外側の <code>App</code></b><span>画面全体の構成を決める</span></div>
+      <div><b><code>AppViewProvider</code></b><span>表示モードに「一覧」を渡す</span></div>
+      <div><b>内側の <code>AppShell</code></b><span><code>useAppView()</code> から「一覧」を読む</span></div>
+    </div>
+    <p>一番下から上に向かって同じ Context の Provider を探すと、最初に「一覧」が見つかる。反対に <code>AppShell</code> の戻り値の中に Provider を置くと、それは探索の出発点より下にある。上に別の Provider があればその値が、なければ既定値が返る。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Provider を <strong>自分の return 内で描画している</strong>コンポーネントは、その Provider の子孫ではないので <code>useContext</code> できない。</li>
+<li>そのために「Context を消費するだけの中間コンポーネント」を切り出す羽目になりがち。</li>
+<li>Provider を 1 段上（App 直下など）に <strong>hoist</strong> すれば、元のコンポーネントが Provider の子孫になり直接 <code>useContext</code> できる。中間コンポーネントは不要になる。</li>
+</ul><hr></aside>
+
+
+<h2>1. 問題</h2>
+<p><code>AppShell</code> が <code>&lt;AppViewProvider&gt;</code> を <strong>return 内で描画</strong>していた。</p>
+<pre tabindex="0"><code class="language-tsx">function AppShell() {
+  // ここで useAppView() を呼びたいが呼べない
+  return (
+    &lt;AppViewProvider&gt;
+      {/* ... */}
+    &lt;/AppViewProvider&gt;
+  );
+}
+</code></pre>
+<p><code>AppShell</code> 自身は <code>useAppView()</code> を呼べない。そのため <code>AppShellBody</code> という中間コンポーネントを切り出し、そちらで Context を消費させていた。</p>
+<pre tabindex="0"><code class="language-tsx">function AppShell() {
+  return (
+    &lt;AppViewProvider&gt;
+      &lt;AppShellBody /&gt; {/* ここでなら useAppView() できる */}
+    &lt;/AppViewProvider&gt;
+  );
+}
+</code></pre>
+<h2>2. 原因</h2>
+<p>React の Context 規則上、<code>useContext</code> が値を拾えるのは <strong>その Provider の子孫として描画されたコンポーネント</strong>だけ。</p>
+<p>Provider を return で描画しているコンポーネントは、Provider の<strong>親</strong>であって子孫ではない。よって同じコンポーネント内で <code>useContext</code> してもデフォルト値しか取れない。これは JSX の親子関係がそのまま Context の到達範囲になるという仕様どおりの挙動。</p>
+<h2>3. 解決</h2>
+<p>Provider を <strong>App 直下に hoist</strong> する。</p>
+<pre tabindex="0"><code class="language-tsx">function App() {
+  return (
+    &lt;AppViewProvider&gt;
+      &lt;AppShell /&gt; {/* AppShell は Provider の子孫になった */}
+    &lt;/AppViewProvider&gt;
+  );
+}
+
+function AppShell() {
+  const view = useAppView(); // 直接 useContext できる
+  return &lt;&gt;{/* ... */}&lt;/&gt;;
+}
+</code></pre>
+<p>こうすると <code>AppShell</code> は Provider の子孫になるため、<code>AppShellBody</code> を切り出す理由が消える。結果として中間コンポーネントは完全に不要になり、構成が大きく簡素化される。</p>
+<h2>4. 判断のポイント</h2>
+<ul>
+<li>「Context を消費したいコンポーネント」と「その Provider を置く場所」は<strong>別々に考える</strong>。消費側で Provider を描画すると必ずこのねじれが起きる。</li>
+<li>Provider は<strong>消費者より必ず上</strong>に置く。App 直下やレイアウトの最外周に集約すると、中間ラッパーが増えない。</li>
+<li>「Context を読むためだけの Body コンポーネント」が生まれていたら、それは Provider の配置が一段低いサインであることが多い。</li>
+</ul>
+</main>
+</body>
+</html>

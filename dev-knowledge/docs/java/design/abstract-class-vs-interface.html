@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java では型を interface で定義し、abstract class は状態や骨格実装が要るときの実装補助に使う</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>java / design</header>
+  <h1>Java では型を interface で定義し、abstract class は状態や骨格実装が要るときの実装補助に使う</h1>
+  <figure>
+    <figcaption>CSV と PDF で共通にしたいのは何か？</figcaption>
+    <div class="map layers">
+      <div><b>利用者から見た契約</b><span>出力先を渡すと帳票ができる</span></div>
+      <div><b>任意の共通実装</b><span>見出し、明細、集計の順を定める</span></div>
+      <div><b>個々の実装</b><span>CSV は行を書き、PDF はページに配置する</span></div>
+    </div>
+    <p>新しい帳票が既に別の基底クラスを持つときも、出力の契約だけなら実装できる。描画の順番まで共有したい実装だけが共通の骨格を継承すれば、契約を使う側に継承関係を意識させずに済む。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>型（契約）を定義するのは interface が第一候補だ。Effective Java Item 20 は「複数の実装を許す型を定義するには、一般に interface が最良」とし、sealed を設計した Brian Goetz も「abstract class はモデリングの道具ではなく実装補助のためのもの」と述べている。</li>
+<li>abstract class を選ぶのは、インスタンスフィールド（状態）・コンストラクタでの不変条件・<code>protected</code> / <code>final</code> メソッド・<code>equals</code> などの <code>Object</code> メソッドの共通実装が要るときだ。interface はどれも持てない。</li>
+<li>両方が欲しいときは「interface で型を公開し、<code>AbstractXxx</code> の骨格実装（skeletal implementation）を abstract class で添える」。JDK の <code>List</code> / <code>AbstractList</code>、Spring の <code>ApplicationContext</code> / <code>AbstractApplicationContext</code> がこの形で、Spring の <code>Abstract*</code> クラス 267 個の約 95% が interface の下にいる。</li>
+<li>状態を持たない共通処理や「空実装のアダプタ」は Java 8 以降 default メソッドで足りる。Spring は <code>WebMvcConfigurerAdapter</code> と <code>HandlerInterceptorAdapter</code> を非推奨にし、6.0 で削除した。</li>
+<li>実装の種類が閉じている（自分で全部列挙できる）なら Java 17 以降は sealed interface + record が定石だ。JDK 24 の <code>java.lang.classfile</code> API は sealed interface 196 個・abstract class 0 個で組まれている。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：Java 17〜25（JLS SE 25 で確認）、Spring Framework 7.1 系（main ブランチ）、OpenJDK master（2026-12 時点）。</li>
+<li>Java 8 で interface に default / static メソッド、Java 9 で private メソッドが入り、「interface に実装を書けるなら abstract class は要らないのでは」という疑問が出る。さらに Java 17 で sealed が入り、閉じた階層の表現方法も増えた。</li>
+<li>この記事では、言語仕様上の差・一次資料の指針・JDK と Spring の実態から、どちらを選ぶかの判断軸を整理する。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>言語仕様上の差</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>interface</th><th>abstract class</th></tr></thead><tbody><tr><td>インスタンスフィールド</td><td>持てない（フィールドは暗黙に <code>public static final</code>、JLS §9.3）</td><td>持てる</td></tr><tr><td>コンストラクタ</td><td>持てない（文法上ない、JLS §9.1.5）</td><td>持てる。不変条件をここで強制できる</td></tr><tr><td>メソッドの可視性</td><td><code>public</code> か <code>private</code> のみ（JLS §9.4）</td><td><code>protected</code>・パッケージプライベートも可</td></tr><tr><td><code>final</code> メソッド</td><td>書けない（default は常にオーバーライド可能）</td><td>書ける。テンプレートメソッドの流れを固定できる</td></tr><tr><td><code>equals</code> / <code>hashCode</code> / <code>toString</code></td><td>default で提供できない（Effective Java Item 20）</td><td>実装できる</td></tr><tr><td>多重継承</td><td>型として何個でも実装できる</td><td>1 つしか継承できない</td></tr><tr><td>既存クラスへの後付け</td><td><code>implements</code> を足すだけ</td><td>既に別のクラスを継承していたら不可</td></tr></tbody></table></div>
+<p>Oracle の Java Tutorial も同じ軸で整理しており、abstract class を検討するのは「密接に関係するクラス間でコードを共有したい」「<code>protected</code> / <code>private</code> が要る」「static でも final でもないフィールドを宣言したい」とき、interface を検討するのは「無関係なクラスが実装する」「振る舞いだけを規定したい」「型の多重継承を使いたい」ときとしている。</p>
+<h3>default メソッドは abstract class の代替として作られたわけではない</h3>
+<ul>
+<li>default メソッドの第一の動機は、公開済み interface を互換性を保って拡張することだ（Goetz「State of the Lambda」§10）。<code>Collection</code> に <code>removeIf</code> や <code>stream</code> を足すために入った。</li>
+<li>Goetz は 2012 年の lambda-dev で「traits-lite にはなるが、目標は Java に traits を足すことではない」と述べ、2019 年の jdk-dev では「新しい interface で使う正当な理由もたくさんある」としつつ、default の振る舞いは <code>@implSpec</code> で仕様として書くよう求めている。</li>
+<li>default メソッドは他の interface メソッドの呼び出しでしか実装できない。状態に触れる共通処理は書けない。</li>
+<li>Effective Java Item 21 は、後から default を足すと既存実装の不変条件を壊しうると警告する。実例は <code>removeIf</code> で、ロックを取らない default 実装が Apache Commons の <code>SynchronizedCollection</code> で壊れ、JDK 自身も同期コレクションで <code>removeIf</code> をオーバーライドし直す羽目になった。</li>
+</ul>
+<h3>骨格実装パターン（interface + AbstractXxx）</h3>
+<p>Effective Java Item 20 は、interface と abstract class の長所を両取りする方法として骨格実装を勧めている。interface で型を定義し、その一部を実装した <code>AbstractInterface</code> という名前の abstract class を別に用意する。実装者は骨格を継承してもよいし、他のクラスを継承したいなら interface を直接実装してもよい。</p>
+<pre tabindex="0"><code class="language-java">public interface Shape {
+    double area();
+    String name();
+}
+
+// 骨格実装：共通の状態と、プリミティブなメソッドを使った共通処理を持つ
+public abstract class AbstractShape implements Shape {
+    private final String name;
+
+    protected AbstractShape(String name) {
+        this.name = Objects.requireNonNull(name);
+    }
+
+    @Override
+    public final String name() {
+        return name;
+    }
+
+    @Override
+    public String toString() {
+        return name + "(area=" + area() + ")";
+    }
+}
+</code></pre>
+<p>JDK では <code>AbstractList</code> の Javadoc が「<code>List</code> interface の骨格実装を提供し、実装に必要な労力を最小化する」と明記している。<code>AbstractList</code> は fail-fast イテレータのために <code>protected transient int modCount</code> を、<code>AbstractMap</code> はキャッシュしたビューを <code>transient Set&lt;K&gt; keySet</code> として持つ。interface では持てない状態を持たせるために abstract class になっている。</p>
+<h3>閉じた階層は sealed interface + record</h3>
+<ul>
+<li>JEP 409 は sealed と record の組み合わせを「代数的データ型」と呼び、JEP 441 の switch パターンマッチでは permits を全部覆えば <code>default</code> が不要になる（網羅性チェック）。</li>
+<li>record は暗黙に <code>java.lang.Record</code> を継承するため、abstract class を親にできない。record で閉じた階層を組むと必然的に sealed interface になる。</li>
+<li>Goetz の「Data Oriented Programming in Java」（2022）や inside.java の「DOP v1.1」（2024）はこの形を推している。ただし Goetz は DOP を「オブジェクト指向と対立するものではなく、道具箱への追加」と位置づけている。</li>
+<li>sealed abstract class を選ぶのは、サブクラス間で状態や実装を共有したい場合に限られる。</li>
+</ul>
+<pre tabindex="0"><code class="language-java">public sealed interface PaymentResult permits Succeeded, Declined, Pending {}
+public record Succeeded(String transactionId) implements PaymentResult {}
+public record Declined(String reason) implements PaymentResult {}
+public record Pending() implements PaymentResult {}
+
+static String describe(PaymentResult r) {
+    return switch (r) { // default 不要。permits を増やすとここがコンパイルエラーになる
+        case Succeeded s -&gt; "OK: " + s.transactionId();
+        case Declined d -&gt; "NG: " + d.reason();
+        case Pending p -&gt; "pending";
+    };
+}
+</code></pre>
+<h3>OSS の実態</h3>
+<p>OpenJDK master と Spring Framework main を shallow clone して数えた結果（2026-12-08）。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>対象</th><th>観察</th></tr></thead><tbody><tr><td>JDK <code>java.util</code></td><td><code>AbstractCollection</code> / <code>AbstractList</code> / <code>AbstractMap</code> など 6 個の骨格実装が、必ず対応する interface を実装している</td></tr><tr><td>JDK のコレクション・関数型 interface</td><td><code>Map</code> に default 11 個、<code>List</code> に 10 個、<code>Comparator</code> に 9 個。JDK 26 でも <code>Comparator</code> に default が追加されており、default での拡張は今も続いている</td></tr><tr><td>JDK 24 <code>java.lang.classfile</code></td><td>sealed interface 196 個、abstract class 0 個。利用者が拡張する <code>ClassTransform</code> などの 4 個だけ non-sealed で、実装は内部パッケージに隠している</td></tr><tr><td>JDK の古い abstract class</td><td><code>InputStream</code> / <code>OutputStream</code> / <code>Number</code> はインスタンスフィールドを持たない（Java 8 以前の設計の名残）。<code>Reader</code> / <code>Writer</code> は <code>protected Object lock</code> を持つので class である必然がある</td></tr><tr><td>Spring Framework</td><td><code>public interface</code> 862 個に対し <code>public abstract class</code> 580 個。うち <code>Abstract*</code> 267 個の約 95% が直接・間接に interface を実装している</td></tr><tr><td>Spring のテンプレートメソッド</td><td><code>AbstractApplicationContext</code> は Javadoc で「Template Method パターンを使う」と明言し、<code>refresh()</code> の流れの中で <code>refreshBeanFactory()</code> などの abstract メソッドや空のフックを呼ぶ</td></tr><tr><td>Spring のアダプタ廃止</td><td><code>WebMvcConfigurerAdapter</code> は 5.0 で「<code>WebMvcConfigurer</code> が default メソッドを持つので直接実装できる」として非推奨、<code>HandlerInterceptorAdapter</code> は 5.3 で非推奨、どちらも 6.0 で削除</td></tr></tbody></table></div>
+<p>まとめると、型は interface で公開し、状態を伴う共通実装だけを <code>Abstract*</code> に置くのが JDK・Spring 共通の形だ。状態のない「空実装を並べるだけ」の abstract class は default メソッドに置き換えられて消えた。最新の JDK API は sealed interface で閉じた階層を作り、実装クラスを公開しない方向に進んでいる。</p>
+<h3>世の中の主流</h3>
+<ul>
+<li>英語圏の権威ある資料（Effective Java、Goetz の sealed classes 解説）は interface 優先を明言している。Oracle Tutorial や Baeldung は「状況次第」として判断基準を並べるにとどまり、優先は述べていない。</li>
+<li>日本語圏の解説記事は「abstract class は is-a の未完成な土台、interface は can-do の契約」という教科書的な整理が多い。「継承より委譲」を強く推す記事もあるが、継承と委譲を対立させるべきではないという反論もあり、abstract class を全否定する主張は主流ではない。</li>
+<li>少数派として、default メソッドを trait のように使って abstract class をほぼ置き換えるべきだという主張（2012 年の Stephen Colebourne など）があったが、言語設計者は採らなかった。</li>
+</ul>
+<h2>指針</h2>
+<p>次の順に判断する。</p>
+<ol>
+<li>実装の種類を自分で全部列挙でき、外から増やさせないか → sealed interface + record（状態共有が要るときだけ sealed abstract class）。</li>
+<li>外部から実装を増やせる型を定義したいか → interface。共通処理が他の interface メソッドだけで書けるなら default メソッドにする。</li>
+<li>実装側で状態・コンストラクタでの検証・<code>protected</code> フック・<code>final</code> で固定した処理の流れ・<code>equals</code> などの共通実装が要るか → interface はそのまま残し、<code>AbstractXxx</code> の骨格実装を abstract class で添える。</li>
+<li>利用者に公開しない内部実装で、継承階層がその中で閉じているなら、interface を挟まず abstract class 単体でもよい。</li>
+</ol>
+<p>避けるべきもの。</p>
+<ul>
+<li>定数を置くためだけの interface（Effective Java Item 22 の定数 interface アンチパターン）。enum かインスタンス化できないユーティリティクラスにする。</li>
+<li>空実装を並べただけの「アダプタ」abstract class。default メソッドで置き換えられる。</li>
+<li>公開済み interface へ安易に default メソッドを足すこと。既存実装の不変条件を壊しうる（Item 21）。</li>
+<li>継承向けに設計・文書化していないクラスを継承させること。継承させないなら <code>final</code> にする（Item 19）。</li>
+</ul>
+<h2>まとめ</h2>
+<p>interface は型を定義する道具で、abstract class は状態や処理の骨格を共有する実装補助だ。迷ったら interface を公開し、状態が要るときだけ <code>AbstractXxx</code> を添え、閉じた階層は sealed interface + record で表す。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html">The Java Language Specification, Java SE 25 Edition: Chapter 8. Classes</a></li>
+<li><a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html">The Java Language Specification, Java SE 25 Edition: Chapter 9. Interfaces</a></li>
+<li><a href="https://docs.oracle.com/javase/tutorial/java/IandI/abstract.html">The Java Tutorials: Abstract Methods and Classes</a></li>
+<li><a href="https://docs.oracle.com/javase/tutorial/java/IandI/override.html">The Java Tutorials: Overriding and Hiding Methods</a></li>
+<li><a href="https://cr.openjdk.org/~briangoetz/lambda/lambda-state-final.html">State of the Lambda (Brian Goetz)</a></li>
+<li><a href="https://openjdk.org/jeps/213">JEP 213: Milling Project Coin</a></li>
+<li><a href="https://openjdk.org/jeps/409">JEP 409: Sealed Classes</a></li>
+<li><a href="https://openjdk.org/jeps/441">JEP 441: Pattern Matching for switch</a></li>
+<li><a href="https://mail.openjdk.org/pipermail/lambda-dev/2012-March/004670.html">lambda-dev: What should default interfaces be for? (2012)</a></li>
+<li><a href="https://mail.openjdk.org/pipermail/jdk-dev/2019-February/002659.html">jdk-dev: default methods in new interfaces (Brian Goetz, 2019)</a></li>
+<li><a href="https://www.infoq.com/articles/java-sealed-classes">Java Feature Spotlight: Sealed Classes (Brian Goetz, InfoQ, 2020)</a></li>
+<li><a href="https://www.infoq.com/articles/data-oriented-programming-java">Data Oriented Programming in Java (Brian Goetz, InfoQ, 2022)</a></li>
+<li><a href="https://inside.java/2024/05/23/dop-v1-1-introduction/">Data-Oriented Programming in Java v1.1 (inside.java, 2024)</a></li>
+<li><a href="https://github.com/ylfmsn/Effective-Java-3rd-edition-Chinese-English-bilingual/blob/dev/Chapter-4/Chapter-4-Item-20-Prefer-interfaces-to-abstract-classes.md">Effective Java 3rd Edition Item 20 本文（対訳リポジトリ）</a></li>
+<li><a href="https://blogs.oracle.com/javamagazine/post/java-inheritance-composition">Favor composition over inheritance (Joshua Bloch, Java Magazine)</a></li>
+<li><a href="https://www.baeldung.com/java-interface-vs-abstract-class">Baeldung: Using an Interface vs. Abstract Class in Java</a></li>
+<li><a href="https://zenn.dev/spacehijackle/articles/761525e8b0190e">継承としっかり向き合う（Zenn）</a></li>
+<li><a href="https://github.com/openjdk/jdk">openjdk/jdk</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework">spring-projects/spring-framework</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rc と Arc の違いは参照カウントがアトミックかどうかの一点</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / ownership</header>
+  <h1>Rc と Arc の違いは参照カウントがアトミックかどうかの一点</h1>
+  <figure>
+    <figcaption><code>Arc</code> を複製して別のスレッドに渡すと、中身はいつ消える？</figcaption>
+    <div class="map timeline">
+      <div><b>生成</b><span>設定の強い参照が 1 個</span></div>
+      <div><b>作業を開始</b><span>複製した持ち手を渡し、合計 2 個</span></div>
+      <div><b>元の持ち手を破棄</b><span>残り 1 個なので設定は読める</span></div>
+      <div><b>作業を終了</b><span>最後の持ち手を破棄すると設定も破棄される</span></div>
+    </div>
+    <p>二つのスレッドが同時に持ち手を手放しても、参照数の更新が失われない仕組みが要る。<code>Arc</code> が保護するのはこのカウントだ。設定の中身まで複数スレッドから書き換えるなら、それに適した同期手段も必要になる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>Rc&lt;T&gt;</code> は <code>Arc&lt;T&gt;</code> のシングルスレッド版。共有所有権の挙動は同じで、違いは参照カウントがアトミックかどうかだけ。</li>
+<li><code>Rc</code> は非アトミックなのでオーバーヘッドが非常に小さいが、<code>Send</code> を実装していないためスレッド間で送れない。これはコンパイル時に検査される。</li>
+<li>どちらも不変共有しか与えない。可変性が要るなら <code>Rc&lt;RefCell&lt;T&gt;&gt;</code> / <code>Arc&lt;Mutex&lt;T&gt;&gt;</code>。</li>
+<li>どちらも循環すると leak する。断ち切るには <code>Weak</code>。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p><code>Rc</code> と <code>Arc</code> の違い、および両者に共通する制約（不変性・循環参照）を整理する。どちらを選ぶかの判断は最後にまとめる。</p>
+<h2>原因</h2>
+<p><code>Rc</code> は 'Reference Counted' の略で、ヒープに置かれた <code>T</code> の共有所有権を提供する。<code>Rc</code> に対して <code>clone</code> を呼ぶと同じアロケーションを指す新しいポインタができ、そのアロケーションを指す最後の <code>Rc</code> が破棄されたとき中の値もドロップされる。ここまでは <code>Arc</code> と完全に同じ。</p>
+<p>違いは 1 点。<code>Rc</code> は<strong>非アトミック</strong>な参照カウントを使う。そのためオーバーヘッドは非常に小さいが、スレッド間で送れず <code>Send</code> を実装していない。結果としてコンパイラがコンパイル時に「<code>Rc</code> をスレッド間で送っていないか」を検査する。</p>
+<p><code>Send</code> を実装できない理由は The Book にある。<code>Rc&lt;T&gt;</code> を clone して別スレッドに所有権を移すと、両方のスレッドが同時に参照カウントを更新する可能性があるため。<code>Arc</code> がアトミック命令を使っているのはこの競合を防ぐためである。</p>
+<h2>解決</h2>
+<pre tabindex="0"><code class="language-rust">use std::rc::Rc;
+
+let a = Rc::new(vec![1, 2, 3]);
+let b = Rc::clone(&amp;a);   // ポインタ複製 + カウント++（非アトミック）
+assert_eq!(Rc::strong_count(&amp;a), 2);
+</code></pre>
+<h3>共通する制約 1: 不変共有しか得られない</h3>
+<p>Rust の共有参照はデフォルトで変更を許さず、<code>Rc</code> も例外ではない。可変性が必要なら <code>Cell</code> か <code>RefCell</code> を <code>Rc</code> の中に入れる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>シングルスレッド</th><th>マルチスレッド</th></tr></thead><tbody><tr><td><code>Rc&lt;RefCell&lt;T&gt;&gt;</code></td><td><code>Arc&lt;Mutex&lt;T&gt;&gt;</code> / <code>Arc&lt;RwLock&lt;T&gt;&gt;</code></td></tr></tbody></table></div>
+<p><code>RefCell</code> は借用カウントを非アトミックに追跡するためスレッドセーフではない。したがって <code>Arc</code> と組み合わせるのは <code>std::sync</code> 系になる。</p>
+<h3>共通する制約 2: 循環すると leak する</h3>
+<p><code>Rc</code> どうし（<code>Arc</code> どうし）が循環すると参照カウントが 0 に到達せず、永久に解放されない。断ち切るには <code>Weak</code> を使う。<code>Weak</code> は中の値を生かし続けないが、アロケーション自体は生かし続ける。<code>upgrade()</code> は値がすでにドロップされていれば <code>None</code> を返す。</p>
+<p>典型パターンは木構造で、親から子へは強い <code>Rc</code>、子から親へは <code>Weak</code>。</p>
+<h3>使い分け</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>スレッド間</th><th>カウント</th></tr></thead><tbody><tr><td><code>Rc&lt;T&gt;</code></td><td>不可（<code>!Send</code>）</td><td>非アトミック・安い</td></tr><tr><td><code>Arc&lt;T&gt;</code></td><td>可</td><td>アトミック</td></tr></tbody></table></div>
+<p>マルチスレッドでアトミックな参照カウントが必要なら <code>sync::Arc</code> を使う、というのが公式の指針。</p>
+<p>実務上は「まず <code>Rc</code> で書き、スレッドをまたぐ必要が出たらコンパイラが怒るので <code>Arc</code> に替える」で足りる。型を差し替えるだけで済むので、最初から保険で <code>Arc</code> にする必要はない。GUI、パーサ、シングルスレッドのグラフ構造は <code>Rc</code> で十分。</p>
+<h2>まとめ</h2>
+<p><code>Rc</code> と <code>Arc</code> は挙動が同じで、参照カウントがアトミックか否かだけが違う。<code>Rc</code> が <code>!Send</code> なのはコンパイル時の安全網として機能するので、必要になってから <code>Arc</code> に替えればよい。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/rc/">std::rc - Rust</a></li>
+<li><a href="https://doc.rust-lang.org/std/sync/struct.Arc.html">std::sync::Arc - Rust</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch16-04-extensible-concurrency-sync-and-send.html">Extensible Concurrency with Send and Sync - The Rust Programming Language</a></li>
+</ul>
+</main>
+</body>
+</html>

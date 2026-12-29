@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TanStack Form と React Hook Form は型推論の深さと実績のどちらを取るかで選ぶ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>TanStack Form と React Hook Form は型推論の深さと実績のどちらを取るかで選ぶ</h1>
+  <figure>
+    <figcaption>メール欄に 1 文字入力するとき、値をどう受け渡すか？</figcaption>
+    <div class="map compare">
+      <div><b>React Hook Form</b><span>通常の入力欄に <code>register('email')</code> の戻り値を渡す。値は入力要素が保持する</span></div>
+      <div><b>TanStack Form</b><span><code>form.Field</code> の中で現在値を渡し、変更時は <code>field.handleChange</code> に知らせる</span></div>
+    </div>
+    <p>通常の入力欄では、登録に必要な属性をまとめて渡す方式なら記述が短くなる。独自の入力部品が <code>value</code> と変更関数を要求するなら、React Hook Form でも <code>Controller</code> でその橋渡しが必要になる。実際に使う入力部品を一つつないで比べると差が分かる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>TanStack Form は <code>useForm</code> + <code>form.Field</code>（render props）で各フィールドを制御寄りに配線するフォームライブラリ。<code>validators</code> に <code>onChange</code> / <code>onBlur</code> / <code>onSubmit</code> とその async 版を書け、Zod / Valibot / ArkType などの Standard Schema をアダプタなしで直接渡せる</li>
+<li>React Hook Form（RHF）は <code>register</code> で ref 経由の非制御入力を基本とし、制御コンポーネントは <code>Controller</code> で包む。スキーマは <code>resolver</code> 経由</li>
+<li>型推論の深さ（ネストした名前・値まで推論）、フレームワーク非依存、組み込みの async デバウンスは TanStack Form が強い。成熟度・情報量・周辺エコシステムは RHF が強い</li>
+<li>既存の RHF 資産があるなら乗り換える理由は薄い。新規で型安全を重視する、TanStack Start / Router と揃えたい、React 以外にも展開する、なら TanStack Form</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：<code>@tanstack/react-form</code> v1（確認時点 1.33.5、v1.0.0 は 2025-03 リリース。v2 は alpha）、<code>react-hook-form</code> v7（確認時点 7.92.0、v8 は beta）</li>
+<li>確認日：2026-11-25。公式ドキュメントと npm のパッケージ情報で確認した</li>
+<li>React で中〜大規模フォームを組むときにどちらを選ぶか、の判断材料をまとめる。Formik など他のライブラリは扱わない</li>
+</ul>
+<h3>TanStack Form の基本形</h3>
+<pre tabindex="0"><code class="language-tsx">import { useForm } from '@tanstack/react-form';
+import { z } from 'zod';
+
+export function SignupForm() {
+  const form = useForm({
+    defaultValues: { email: '', age: 0 }, // ここから値の型が推論される
+    onSubmit: async ({ value }) =&gt; {
+      await fetch('/api/signup', { method: 'POST', body: JSON.stringify(value) });
+    },
+  });
+
+  return (
+    &lt;form
+      onSubmit={(e) =&gt; {
+        e.preventDefault();
+        form.handleSubmit();
+      }}
+    &gt;
+      &lt;form.Field
+        name="email" // 存在しないキーは型エラー
+        validators={{
+          onChange: z.string().email('メールアドレスの形式が不正'), // Standard Schema を直接渡せる
+          onChangeAsyncDebounceMs: 500,
+          onChangeAsync: async ({ value }) =&gt;
+            (await isTaken(value)) ? '既に登録済み' : undefined,
+        }}
+        children={(field) =&gt; (
+          &lt;&gt;
+            &lt;input
+              value={field.state.value}
+              onBlur={field.handleBlur}
+              onChange={(e) =&gt; field.handleChange(e.target.value)}
+            /&gt;
+            {!field.state.meta.isValid &amp;&amp; (
+              &lt;em role="alert"&gt;{field.state.meta.errors.join(', ')}&lt;/em&gt;
+            )}
+          &lt;/&gt;
+        )}
+      /&gt;
+      &lt;form.Field
+        name="age"
+        validators={{ onBlur: ({ value }) =&gt; (value &lt; 13 ? '13 歳以上のみ' : undefined) }}
+        children={(field) =&gt; (
+          &lt;input
+            type="number"
+            value={field.state.value}
+            onBlur={field.handleBlur}
+            onChange={(e) =&gt; field.handleChange(e.target.valueAsNumber)}
+          /&gt;
+        )}
+      /&gt;
+      &lt;form.Subscribe
+        selector={(s) =&gt; [s.canSubmit, s.isSubmitting]}
+        children={([canSubmit, isSubmitting]) =&gt; (
+          &lt;button type="submit" disabled={!canSubmit}&gt;
+            {isSubmitting ? '送信中...' : '登録'}
+          &lt;/button&gt;
+        )}
+      /&gt;
+    &lt;/form&gt;
+  );
+}
+</code></pre>
+<ul>
+<li><code>validators</code> はフィールド単位にも <code>useForm</code> のフォーム単位にも書ける。フォーム単位の <code>onChange</code> にスキーマ全体（<code>z.object(...)</code>）を渡す書き方もできる</li>
+<li>イベントは <code>onChange</code> / <code>onBlur</code> / <code>onSubmit</code>（と <code>onMount</code> など）、それぞれに <code>Async</code> 版と <code>AsyncDebounceMs</code> がある。エラーは <code>field.state.meta.errors</code>、どのイベント由来かは <code>errorMap</code> で区別できる</li>
+<li><code>form.Subscribe</code> / <code>useStore</code> で必要な状態だけを購読し、再レンダー範囲を絞る</li>
+<li>繰り返し使う入力部品は <code>createFormHook</code> で <code>useAppForm</code> / <code>form.AppField</code> を作り、型付きの自作フィールドコンポーネントを登録するのが公式推奨のスケール方法</li>
+</ul>
+<h2>判断軸・比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>TanStack Form</th><th>React Hook Form</th></tr></thead><tbody><tr><td>入力との結び付け</td><td><code>field.state.value</code> と <code>field.handleChange</code> を自分で配線する制御寄り。値は TanStack Store に持ち、購読はフィールド単位</td><td><code>register</code> が返す <code>ref</code> / <code>onChange</code> を spread する非制御が基本。DOM が値を持ち、送信時やバリデーション時に読む</td></tr><tr><td>制御コンポーネント（MUI、shadcn/ui の Select 等）</td><td>同じ書き方で扱える（もともと制御寄り）</td><td><code>Controller</code> / <code>useController</code> で包む</td></tr><tr><td>再レンダー</td><td>購読したフィールド・状態だけ再レンダー</td><td>非制御なので入力中の再レンダーが少ない。<code>watch</code> の使い方次第で増える</td></tr><tr><td>型安全性</td><td><code>defaultValues</code> から値の型、<code>name</code> の候補、ネストした配列の要素型まで推論。バリデータの引数も型付き</td><td><code>useForm&lt;FormValues&gt;()</code> のジェネリクスで型付け。<code>name</code> はパス文字列として補完される。ネスト配列の field array では型キャストが要る場面がある</td></tr><tr><td>バリデーション</td><td>フィールド/フォーム単位 × <code>onChange</code>/<code>onBlur</code>/<code>onSubmit</code>/async を宣言的に書ける。async デバウンスが組み込み</td><td><code>register</code> のルール（<code>required</code> 等）か <code>resolver</code>。発火タイミングは <code>mode</code> / <code>reValidateMode</code> でフォーム全体に指定</td></tr><tr><td>スキーマ</td><td>Standard Schema（Zod / Valibot / ArkType 等）をバリデータに直接渡せる</td><td><code>@hookform/resolvers</code> の各 resolver（Standard Schema 用の <code>standardSchemaResolver</code> もある）</td></tr><tr><td>フレームワーク</td><td>React / Vue / Angular / Solid / Lit / Svelte 向けアダプタ（core は非依存）</td><td>React 専用</td></tr><tr><td>SSR・メタフレームワーク連携</td><td><code>@tanstack/react-form-start</code> / <code>-nextjs</code> / <code>-remix</code> でサーバー側検証の統合パッケージがある</td><td>専用の SSR 統合パッケージはない（TanStack 側の比較表でも非対応扱い）</td></tr><tr><td>成熟度・エコシステム</td><td>v1 は 2025-03。情報量は増えているが RHF より少ない</td><td>v7 が長く安定しており、記事・Q&amp;A・UI キットとの統合（shadcn/ui の Form は RHF ベースで普及した）が豊富</td></tr><tr><td>記述量</td><td>render props で入力ごとの配線が多め。<code>createFormHook</code> で抑える前提</td><td><code>{...register('email')}</code> だけで済むシンプルなフォームは最短</td></tr></tbody></table></div>
+<p>公式の比較表（TanStack Form 側のドキュメント）は TanStack 自身が作成したもので、「作成中で完全には正確でない」と注記がある。RHF の評価は RHF 側のドキュメントとあわせて読む。</p>
+<h3>設計思想の違い</h3>
+<ul>
+<li>RHF は「ネイティブ input と非制御を活かして再レンダーを減らす」発想。HTML の <code>&lt;input&gt;</code> 中心のフォームでは記述が最短で速い</li>
+<li>TanStack Form は「フォーム状態をストアに置き、型で全部つなぐ」発想。値を常に state として持つので、カスタム入力部品・計算フィールド・フィールド間の依存（<code>onChangeListenTo</code> 等）を同じ作法で書ける</li>
+</ul>
+<p>どちらも JSX を持たず状態と関数を返す headless な設計で、既存記事「hooks と UI の分離原則 - "headless" の 2 つの実装と英語圏ライブラリの慣行」でいう B 派寄りに当たる（TanStack Form は <code>form.Field</code> というコンポーネント形式も持つ）。</p>
+<h2>指針</h2>
+<ul>
+<li>既存プロジェクトで RHF が動いている → そのまま使う。乗り換えのコストに見合う差は少ない</li>
+<li>shadcn/ui など RHF 前提の UI キットに乗る、ネイティブ input 中心のシンプルなフォーム → RHF</li>
+<li>新規で TypeScript の推論を最大限使いたい、フィールドごとに発火タイミングの違うバリデーションや async 検証（重複チェック等）が多い → TanStack Form</li>
+<li>TanStack Start / Router / Query で揃えている、React 以外のフレームワークにも同じフォームロジックを持っていく → TanStack Form</li>
+<li>どちらを選んでもスキーマは Standard Schema 準拠ライブラリ（Zod など）で書いておけば、後から乗り換えるときにバリデーション定義を流用できる</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/form/latest/docs/overview">TanStack Form Overview</a></li>
+<li><a href="https://tanstack.com/form/latest/docs/framework/react/quick-start">TanStack Form Quick Start (React)</a></li>
+<li><a href="https://tanstack.com/form/latest/docs/framework/react/guides/validation">TanStack Form: Form and Field Validation (React)</a></li>
+<li><a href="https://tanstack.com/form/latest/docs/comparison">TanStack Form: Comparison</a></li>
+<li><a href="https://tanstack.com/blog/announcing-tanstack-form-v1">Announcing TanStack Form v1</a></li>
+<li><a href="https://react-hook-form.com/get-started">React Hook Form: Get Started</a></li>
+<li><a href="https://www.npmjs.com/package/@hookform/resolvers">@hookform/resolvers（npm）</a></li>
+</ul>
+</main>
+</body>
+</html>

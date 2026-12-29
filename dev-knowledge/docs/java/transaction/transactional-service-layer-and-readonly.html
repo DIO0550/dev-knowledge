@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transactional はサービス層の具象クラスに付け、読み取り専用の処理には readOnly を付ける</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / transaction</header>
+  <h1>Transactional はサービス層の具象クラスに付け、読み取り専用の処理には readOnly を付ける</h1>
+  <figure>
+    <figcaption>注文の登録と在庫の減算を一緒に取り消すには？</figcaption>
+    <div class="map flow">
+      <div><b>開始</b><span>注文確定サービスに入る</span></div>
+      <div><b>一つの取引</b><span>注文を追加し、在庫を減らす</span></div>
+      <div><b>終了</b><span>両方成功で確定。対象の例外なら双方を取り消す</span></div>
+    </div>
+    <p>注文を保存した時点で確定してしまうと、次の在庫不足で注文だけが残る。二つの保存先が同じ DB 取引に参加できる前提で、業務上の成功が決まるところまでをサービス側で囲む。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>@Transactional</code> は「1 つのユースケース＝1 つの作業単位」を表すサービス層のメソッドに付ける。コントローラーやドメインオブジェクトには付けない。</li>
+<li>付ける場所はインターフェースではなく具象クラス。公式が推奨しており、AspectJ モードではインターフェース側の宣言が黙って無視される。</li>
+<li>読み取りだけのメソッドは <code>@Transactional(readOnly = true)</code> にする。Hibernate のフラッシュが止まり、JDBC 接続にも read-only が伝わるので、リードレプリカへの振り分けにも使える。</li>
+<li>クラスに既定を書いてメソッドで上書きする書き方は公式例にもあるが、OSS では「クラスに <code>@Transactional</code>、読み取りメソッドだけ <code>readOnly = true</code>」と「メソッドごとに付ける」が混在している。どちらかにチーム内で揃えればよい。</li>
+<li>JPA を使う Web アプリでは <code>spring.jpa.open-in-view=false</code> を明示する。既定の true のままだと、トランザクションの外（ビュー描画中）でも遅延ロードの SQL が走る。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Framework 7.1.0 / Spring Boot 4.2.0 / Spring Data JPA（2026-12 時点の main）。</li>
+<li>「どこに付けるか」「readOnly を付けるか」はトランザクション設計で最初に決める論点で、ここがぶれると自己呼び出しや外部 API 呼び出しなど他の落とし穴を踏みやすくなる。</li>
+<li>ドメインオブジェクトを Spring Bean にしない理由（<code>@Transactional</code> のようなプロキシ前提の挙動に依存させない）は <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/domain-object-new-vs-spring-bean">Spring のドメインオブジェクトは new するか Bean にするかを状態と外部依存の有無で決める</a> で扱っている。</li>
+<li>論点全体の一覧は <a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-best-practices-checklist">Spring の Transactional の定石チェックリスト</a> にまとめている。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>どの層に付けるか</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>付ける場所</th><th>評価</th><th>理由</th></tr></thead><tbody><tr><td>サービス層のメソッド</td><td>推奨</td><td>複数のリポジトリ呼び出しを 1 つの原子的な作業単位にまとめられる。公式の <code>PROPAGATION_REQUIRED</code> の説明も「サービスのファサードが複数のリポジトリメソッドに委譲する」構成を前提にしている</td></tr><tr><td>リポジトリ</td><td>補助</td><td>Spring Data JPA の <code>SimpleJpaRepository</code> はクラスに <code>@Transactional(readOnly = true)</code> が付き、書き込みメソッドだけ <code>@Transactional</code> で上書きしている。サービスから呼べば外側のトランザクションに参加するだけなので、自前で付け直す必要はない</td></tr><tr><td>コントローラー</td><td>避ける</td><td>HTTP の入出力変換や外部 API 呼び出しまでトランザクションに入り、接続を長く握る。JHipster はサービス層を作らない生成コードでだけコントローラーのクラスに付けている</td></tr><tr><td>ドメインオブジェクト</td><td>付けない</td><td>Spring Bean ではないのでプロキシが掛からず、付けても効かない</td></tr></tbody></table></div>
+<p>OSS 8 件（2026-12-08 時点の main）を grep した結果は次のとおり。</p>
+<ul>
+<li>thingsboard はサービスのメソッドに約 135 箇所、DAO・リポジトリのメソッドに約 129 箇所で、コントローラーには 0。</li>
+<li>apache/dolphinscheduler は 69 箇所すべてがメソッド単位で、うち 58 箇所が <code>*ServiceImpl</code>。</li>
+<li>spring-modulith のサンプルはサービスのメソッドに付けている。</li>
+<li>JHipster は生成されたサービスにクラス単位で付けている（<code>UserService</code>）。サービス層がない CRUD のコントローラーにだけ、クラス単位で付いている。</li>
+</ul>
+<p>「サービス層の、外から呼ばれるメソッドに付ける」が実態としても主流だといえる。</p>
+<h3>インターフェースか具象クラスか</h3>
+<p>公式リファレンスは次のように推奨している。</p>
+<blockquote>
+<p>The Spring team recommends that you annotate methods of concrete classes with the <code>@Transactional</code> annotation, rather than relying on annotated methods in interfaces</p>
+</blockquote>
+<p>Java のアノテーションはインターフェースから継承されないので、AspectJ モードでは宣言が無視され、「ロールバックのテストをするまで動いているように見える」と書かれている。プロキシモードでは 5.0 以降インターフェース側でも効くが、モードを変えたときに壊れない書き方を選ぶ。</p>
+<h3>readOnly を付けると何が変わるか</h3>
+<p><code>readOnly</code> はただの目印ではなく、トランザクションマネージャーが実際の振る舞いを変える。</p>
+<ul>
+<li>Hibernate のフラッシュモードが <code>MANUAL</code> になる（<code>HibernateJpaDialect#prepareFlushMode</code>）。ダーティチェックとフラッシュが走らないので、読み取り専用の大量ロードが軽くなる。トランザクションローカルな EntityManager なら <code>session.setDefaultReadOnly(true)</code> も呼ばれ、スナップショットを保持しない。</li>
+<li>JDBC 接続に <code>Connection.setReadOnly(true)</code> が伝わる（Spring 4.1 以降の既定）。DB ドライバーやプロキシ（ProxySQL など）がこれを見て最適化・振り分けする。</li>
+<li>Spring 6.1.2 以降は <code>LazyConnectionDataSourceProxy#setReadOnlyDataSource</code> に読み取り用の DataSource を渡すと、read-only トランザクションの接続だけがリードレプリカ側から取られる。</li>
+</ul>
+<p>注意点もある。</p>
+<ul>
+<li>JPA のトランザクションは既定で開始時に接続を確保する。<code>hibernate.connection.provider_disables_autocommit</code> で遅延取得にしていても、<code>readOnly</code> や <code>isolation</code> を指定すると <code>HibernateJpaDialect</code> が接続を準備するため先に確保される。read-only のメソッドで外部 API を呼ぶと、その間ずっと接続を握る。</li>
+<li><code>readOnly</code> は <code>REQUIRED</code> / <code>REQUIRES_NEW</code> で新しくトランザクションを始めるときにしか効かない。既存のトランザクションに参加する内側のメソッドに書いても黙って無視される（<code>validateExistingTransaction=true</code> にすると不一致を例外にできる）。</li>
+</ul>
+<h3>クラス既定 ＋ メソッド上書きか、メソッドごとか</h3>
+<p>公式例は、クラスに <code>@Transactional(readOnly = true)</code> を書いて、更新メソッドで上書きする形になっている。メソッド側の宣言がクラス側より優先される。</p>
+<pre tabindex="0"><code class="language-java">@Service
+@Transactional(readOnly = true) // 既定は読み取り専用
+public class OrderService {
+
+    public OrderView find(OrderId id) { /* ... */ }
+
+    @Transactional // 書き込みだけ上書き
+    public void cancel(OrderId id) { /* ... */ }
+}
+</code></pre>
+<p>OSS では逆向き（クラスに <code>@Transactional</code>、読み取りに <code>readOnly = true</code>）の JHipster <code>UserService</code> もある。thingsboard と dolphinscheduler は <code>readOnly</code> を 1 箇所も使っていない。</p>
+<ul>
+<li>クラス既定を readOnly にすると、書き込みメソッドに付け忘れたときに更新がフラッシュされず、黙って保存されない。</li>
+<li>クラス既定を読み書きにすると、付け忘れても動くが readOnly の恩恵が得られない。</li>
+</ul>
+<p>更新の付け忘れの方が気づきにくいので、サービスでは「クラスに <code>@Transactional</code>、読み取りメソッドに <code>readOnly = true</code>」か「メソッドごとに明示」が安全側になる。</p>
+<h3>open-in-view</h3>
+<p>Spring Boot は Web アプリで <code>OpenEntityManagerInViewInterceptor</code> を既定で登録し、<code>spring.jpa.open-in-view</code> を設定していないと起動時に警告を出す。</p>
+<pre tabindex="0"><code class="language-text">spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering. Explicitly configure spring.jpa.open-in-view to disable this warning
+</code></pre>
+<p>有効なままだと、トランザクションを抜けた後のコントローラーやシリアライズ中にも遅延ロードの SQL が走り、N+1 や接続の長時間保持が見えにくくなる。調査した OSS のうち JPA を使う 3 件（spring-petclinic、JHipster、thingsboard）はすべて <code>false</code> を明示している。</p>
+<h2>指針</h2>
+<ol>
+<li><code>@Transactional</code> はサービス層の具象クラスの、外から呼ばれるメソッドに付ける。コントローラー・ドメイン・インターフェースには付けない。</li>
+<li>読み取り専用のユースケースは <code>readOnly = true</code> にする。書き込みの付け忘れを防ぐため、クラス既定は読み書きにして読み取りだけ上書きするか、メソッドごとに明示する。</li>
+<li>内側の（既存トランザクションに参加する）メソッドに readOnly や isolation を書いても効かないことを前提に、属性は境界のメソッドにだけ書く。</li>
+<li>JPA の Web アプリでは <code>spring.jpa.open-in-view=false</code> を明示し、必要な関連はサービスの中でフェッチしてから返す。</li>
+</ol>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html">Using @Transactional（Spring Framework Reference）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html">Transaction Propagation（Spring Framework Reference）</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/data/sql.html">SQL Databases: Open EntityManager in View（Spring Boot Reference）</a></li>
+<li><a href="https://github.com/spring-projects/spring-data-jpa/blob/8bfebec9b7d6a8f929c46d49c8cbee864dd0e8ad/spring-data-jpa/src/main/java/org/springframework/data/jpa/repository/support/SimpleJpaRepository.java#L114-L117">SimpleJpaRepository.java（spring-data-jpa）</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/blob/v7.1.0/spring-orm/src/main/java/org/springframework/orm/jpa/vendor/HibernateJpaDialect.java">HibernateJpaDialect.java（spring-framework v7.1.0）</a></li>
+<li><a href="https://github.com/spring-projects/spring-framework/blob/v7.1.0/spring-jdbc/src/main/java/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.java">LazyConnectionDataSourceProxy.java（spring-framework v7.1.0）</a></li>
+<li><a href="https://github.com/jhipster/jhipster-sample-app/blob/cd6f935f6733d51b7051d1f50d418263ebc0dcd2/src/main/java/io/github/jhipster/sample/service/UserService.java#L30">JHipster sample: UserService.java</a></li>
+<li><a href="https://vladmihalcea.com/spring-transaction-best-practices">Spring Transaction Best Practices（Vlad Mihalcea）</a></li>
+</ul>
+</main>
+</body>
+</html>

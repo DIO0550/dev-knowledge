@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>queryKey は依存値をすべて含む階層配列にして queryOptions のファクトリで共有する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>queryKey は依存値をすべて含む階層配列にして queryOptions のファクトリで共有する</h1>
+  <figure>
+    <figcaption>未完了と完了の一覧だけを、詳細に触れずに更新できるか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>タスク全体</b><span>共通の先頭は <code>['todos']</code></span></div>
+      <div><b>未完了一覧</b><span><code>['todos', 'list', { done: false }]</code></span></div>
+      <div><b>完了一覧</b><span><code>['todos', 'list', { done: true }]</code></span></div>
+      <div><b>1 件の詳細</b><span><code>['todos', 'detail', 42]</code></span></div>
+    </div>
+    <p>タスク 42 を完了にすると、未完了側で 1 件減り、完了側で 1 件増える。<code>['todos', 'list']</code> を前方一致で指定すれば、両方の一覧だけを無効化できる。末尾の <code>done</code> を省くと、そもそも 2 種類の一覧を別々に保存できない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>queryKey</code> はトップレベルが配列で、<code>queryFn</code> が依存する値をすべて含める。含め忘れるとキャッシュが混ざり、値が変わっても再取得されない。</li>
+<li>キーは「汎用 → 具体」の順に並べる（<code>['todos', 'list', { filters }]</code>、<code>['todos', 'detail', id]</code>）。<code>invalidateQueries</code> は前方一致なので、階層の途中で切ると関連クエリをまとめて無効化できる。</li>
+<li>キーを手書きで散らばらせず、機能ごとに Query Key Factory を 1 つ置いてそこからだけ生成する。</li>
+<li>v5 では <code>queryOptions</code> でキーと <code>queryFn</code> をセットにしたファクトリにすると、<code>getQueryData</code> / <code>setQueryData</code> の戻り値型まで推論される。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：<code>@tanstack/react-query</code> v5（確認時点の最新は 5.108.x、確認日 2026-11）</li>
+<li><code>queryKey</code> はキャッシュの識別子であり、同時に「何が変わったら取り直すか」の依存配列でもある。さらに <code>invalidateQueries</code> などのフィルタの対象にもなるため、設計次第で後からの無効化のしやすさが大きく変わる。</li>
+<li>ここでは「キーに何を入れるか」「どう並べるか」「どこで定義するか」の 3 点を判断軸として整理する。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>1. 何を入れるか：queryFn の依存値をすべて</h3>
+<pre tabindex="0"><code class="language-ts">// NG: todoId がキーに無い。別の todo でも同じキャッシュを共有し、todoId が変わっても再取得されない
+useQuery({ queryKey: ['todo'], queryFn: () =&gt; getTodo(todoId) });
+
+// OK
+useQuery({ queryKey: ['todo', todoId], queryFn: () =&gt; getTodo(todoId) });
+</code></pre>
+<ul>
+<li><code>useEffect</code> の依存配列と同じ発想で、キーが変わると別クエリとして扱われ、必要に応じて取得される。</li>
+<li>公式の ESLint プラグイン（<code>@tanstack/eslint-plugin-query</code>）の <code>exhaustive-deps</code> ルールで含め忘れを検出できる。</li>
+<li>キーは <code>JSON.stringify</code> 可能な値で構成する。ハッシュは決定的で、オブジェクトのプロパティ順は無視されるが、配列の要素順は区別される。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>キー A</th><th>キー B</th><th>同一か</th></tr></thead><tbody><tr><td><code>['todos', { status, page }]</code></td><td><code>['todos', { page, status }]</code></td><td>同一（オブジェクトの順序は無関係）</td></tr><tr><td><code>['todos', { page, other: undefined }]</code></td><td><code>['todos', { page }]</code></td><td>同一（<code>undefined</code> のプロパティは無視）</td></tr><tr><td><code>['todos', status, page]</code></td><td><code>['todos', page, status]</code></td><td>別物（配列の順序は区別）</td></tr></tbody></table></div>
+<h3>2. どう並べるか：汎用 → 具体の階層</h3>
+<p><code>invalidateQueries</code> / <code>removeQueries</code> / <code>cancelQueries</code> などのフィルタは、デフォルトでキーの前方一致で対象を選ぶ。</p>
+<pre tabindex="0"><code class="language-ts">// ['todos'] で始まるもの全部（一覧・詳細すべて）
+queryClient.invalidateQueries({ queryKey: ['todos'] });
+// 一覧だけ
+queryClient.invalidateQueries({ queryKey: ['todos', 'list'] });
+// 完全一致のみ
+queryClient.invalidateQueries({ queryKey: ['todos'], exact: true });
+// 任意条件
+queryClient.invalidateQueries({ predicate: (q) =&gt; q.queryKey[0] === 'todos' });
+</code></pre>
+<p>フィルタ用の値（<code>filters</code>）は末尾のオブジェクトにまとめると、「一覧系すべて」と「特定の絞り込み」を両方指定できる。並びが <code>['todos', { filters }, 'list']</code> のように具体値が先に来ると、一覧だけをまとめて無効化できなくなる。</p>
+<h3>3. どこで定義するか：手書き vs ファクトリ vs queryOptions ファクトリ</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方式</th><th>キーの整合性</th><th>型安全</th><th>備考</th></tr></thead><tbody><tr><td>呼び出し箇所で手書き</td><td>タイポ・並び違いが起きやすい</td><td><code>getQueryData</code> は <code>unknown</code></td><td>小規模なら可</td></tr><tr><td>Query Key Factory</td><td>生成元が 1 つなので揃う</td><td>キーのみ</td><td>TkDodo 推奨の定番</td></tr><tr><td><code>queryOptions</code> ファクトリ</td><td>揃う</td><td>キーから data 型まで推論</td><td>v5 で推奨される形</td></tr></tbody></table></div>
+<p>Query Key Factory はキーを返す関数群を機能ごとに置く形である。</p>
+<pre tabindex="0"><code class="language-ts">export const todoKeys = {
+  all: ['todos'] as const,
+  lists: () =&gt; [...todoKeys.all, 'list'] as const,
+  list: (filters: string) =&gt; [...todoKeys.lists(), { filters }] as const,
+  details: () =&gt; [...todoKeys.all, 'detail'] as const,
+  detail: (id: number) =&gt; [...todoKeys.details(), id] as const,
+};
+</code></pre>
+<p>v5 の <code>queryOptions</code> は実行時には引数をそのまま返すだけのヘルパだが、型の面で 2 つの効果がある。</p>
+<ul>
+<li><code>stallTime</code> のようなオプション名のタイポが、オブジェクトを定数に切り出しても型エラーになる。</li>
+<li>返された <code>queryKey</code> に <code>queryFn</code> の戻り値型がタグ付けされ、<code>getQueryData</code> / <code>setQueryData</code> が型引数なしで推論される。</li>
+</ul>
+<pre tabindex="0"><code class="language-ts">import { queryOptions } from '@tanstack/react-query';
+
+export const todoQueries = {
+  all: () =&gt; ['todos'] as const,
+  lists: () =&gt; [...todoQueries.all(), 'list'] as const,
+  list: (filters: string) =&gt;
+    queryOptions({
+      queryKey: [...todoQueries.lists(), filters],
+      queryFn: () =&gt; fetchTodos(filters),
+    }),
+  details: () =&gt; [...todoQueries.all(), 'detail'] as const,
+  detail: (id: number) =&gt;
+    queryOptions({
+      queryKey: [...todoQueries.details(), id],
+      queryFn: () =&gt; fetchTodo(id),
+      staleTime: 5000,
+    }),
+};
+
+useQuery(todoQueries.detail(1));
+useSuspenseQuery(todoQueries.detail(1));
+void queryClient.query(todoQueries.list('done')); // 先読み（旧 prefetchQuery 相当）
+
+const todo = queryClient.getQueryData(todoQueries.detail(1).queryKey);
+//    ^? Todo | undefined
+queryClient.invalidateQueries({ queryKey: todoQueries.lists() });
+</code></pre>
+<ul>
+<li>階層の「途中」（<code>all</code> / <code>lists</code> / <code>details</code>）は無効化用なのでキーだけを返し、末端だけを <code>queryOptions</code> にする。</li>
+<li>コンポーネントごとに表示形を変えたいときは <code>useQuery({ ...todoQueries.detail(1), select: (t) =&gt; t.title })</code> のように <code>select</code> を足す。<code>data</code> の型は <code>select</code> の戻り値に推論される。</li>
+<li><code>useInfiniteQuery</code> 用には <code>infiniteQueryOptions</code> を使う。</li>
+<li><code>@tanstack/query-core</code> 5.102.0 で <code>queryClient.query()</code> が追加され、公式ガイドでは <code>prefetchQuery</code> / <code>ensureQueryData</code> が deprecated（次のメジャーで削除予定）とされている。古い記事の <code>prefetchQuery(options)</code> は <code>query(options)</code> に読み替える。どちらも同じ options オブジェクトを受け取るので、<code>queryOptions</code> ファクトリはそのまま使える。</li>
+<li><code>getQueriesData</code>（複数一致）は型が混在しうるため推論されない。</li>
+</ul>
+<h2>指針</h2>
+<ul>
+<li>キーには <code>queryFn</code> の依存値をすべて入れ、ESLint の <code>exhaustive-deps</code> で機械的に担保する。</li>
+<li>キーは「機能名 → 種別（list / detail）→ 具体値」の順に並べ、無効化したい単位が前方一致で切り出せる形にする。</li>
+<li>キーと <code>queryFn</code> は分けずに、機能フォルダ内で <code>queryOptions</code> ファクトリとして同居させる（全機能のキーを 1 ファイルに集約するより、機能ごとに置く方が変更が局所化する）。</li>
+<li>コンポーネントからは生のキー配列を書かず、必ずファクトリ経由で参照する。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/query-keys">Query Keys | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/query-options">Query Options | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/prefetching">Prefetching &amp; Router Integration | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/typescript">TypeScript | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation">Query Invalidation | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/eslint/exhaustive-deps">exhaustive-deps | TanStack Query ESLint Plugin</a></li>
+<li><a href="https://tkdodo.eu/blog/effective-react-query-keys">Effective React Query Keys | TkDodo's blog</a></li>
+<li><a href="https://tkdodo.eu/blog/the-query-options-api">The Query Options API | TkDodo's blog</a></li>
+</ul>
+</main>
+</body>
+</html>

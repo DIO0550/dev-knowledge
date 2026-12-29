@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Propagation は REQUIRED のまま使い、REQUIRES_NEW と NESTED は理由があるときだけ使う</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / transaction</header>
+  <h1>Propagation は REQUIRED のまま使い、REQUIRES_NEW と NESTED は理由があるときだけ使う</h1>
+  <figure>
+    <figcaption>内側の処理に成功し、外側だけを取り消すと何が残るか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>外側</b><span>注文処理が最後に失敗</span></div>
+      <div><b>REQUIRED</b><span>同じ取引に参加した記録も消える</span></div>
+      <div><b>REQUIRES_NEW</b><span>別の取引で確定済みの記録は残る</span></div>
+      <div><b>NESTED</b><span>保存点を使えても外側の取消で記録は消える</span></div>
+    </div>
+    <p>保存点は同じ取引の途中まで戻るための目印だ。内側だけを先に確定する機能はない。外側が失敗しても残す必要がある記録かどうかを先に決めれば、新しい取引を始める意味が見えてくる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>伝播は既定の <code>REQUIRED</code> で足りる。調査した OSS 8 件でも <code>NESTED</code> と <code>MANDATORY</code> は 0 件、<code>REQUIRES_NEW</code> は監査ログではなくイベント処理や outbox の記録で使われていた。</li>
+<li><code>REQUIRES_NEW</code> は外側の接続を握ったまま 2 本目の接続を取る。同時実行スレッド数以上のプール（公式は「スレッド数 ＋ 1 以上」）がないと、プール枯渇のデッドロックを起こす。</li>
+<li><code>NESTED</code> は JDBC のセーブポイントで部分ロールバックする。接続は 1 本のままだが、JDBC のトランザクション（<code>DataSourceTransactionManager</code> など）でしか使えない。</li>
+<li>既存トランザクションに参加する内側のメソッドに書いた <code>isolation</code>・<code>timeout</code>・<code>readOnly</code> は黙って無視される。属性は境界のメソッドにだけ書く。</li>
+<li><code>isolation</code> と <code>timeout</code> をアノテーションで指定している OSS はほぼない。分離レベルを上げる前に、楽観ロック（<code>@Version</code>）や <code>SELECT ... FOR UPDATE</code> を検討する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象: Spring Framework 7.1.0 / Spring Boot 4.2.0。</li>
+<li><code>@Transactional</code> の <code>propagation</code>・<code>isolation</code>・<code>timeout</code> を、どの場面で既定から変えるべきかを整理する。</li>
+<li>OSS の実態は、2026-12-08 時点の spring-petclinic・jhipster-sample-app・spring-modulith・thingsboard・halo・apache/dolphinscheduler・spring-boot-realworld-example-app・ddd-by-examples/library の main を grep して数えた。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>論理トランザクションと物理トランザクション</h3>
+<p>Spring は、メソッドごとの「論理トランザクション」と、DB 接続上の「物理トランザクション」を区別している。伝播の設定は、論理トランザクションをどの物理トランザクションに割り当てるかを決める。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>propagation</th><th>既存の tx があるとき</th><th>既存の tx がないとき</th><th>主な用途</th></tr></thead><tbody><tr><td><code>REQUIRED</code>（既定）</td><td>参加する</td><td>新しく始める</td><td>ほぼすべて</td></tr><tr><td><code>REQUIRES_NEW</code></td><td>一時停止して別の物理 tx を始める</td><td>新しく始める</td><td>外側の成否と独立に記録したいもの</td></tr><tr><td><code>NESTED</code></td><td>同じ物理 tx にセーブポイントを置く</td><td>新しく始める</td><td>一部だけ巻き戻して続ける</td></tr><tr><td><code>SUPPORTS</code></td><td>参加する</td><td>tx なしで実行</td><td>読み取りの補助</td></tr><tr><td><code>NOT_SUPPORTED</code></td><td>一時停止して tx なしで実行</td><td>tx なしで実行</td><td>外側を巻き込みたくない処理</td></tr><tr><td><code>MANDATORY</code></td><td>参加する</td><td>例外</td><td>「必ず外側で開始されていること」の表明</td></tr><tr><td><code>NEVER</code></td><td>例外</td><td>tx なしで実行</td><td>ほぼ使わない</td></tr></tbody></table></div>
+<h3>REQUIRED: 内側の属性は無視される</h3>
+<p>公式リファレンスは次のように書いている。</p>
+<blockquote>
+<p>By default, a participating transaction joins the characteristics of the outer scope, silently ignoring the local isolation level, timeout value, or read-only flag (if any).</p>
+</blockquote>
+<p><code>@Transactional</code> の属性表でも、<code>isolation</code>・<code>timeout</code>・<code>readOnly</code> は「<code>REQUIRED</code> か <code>REQUIRES_NEW</code> で新しく始めるときだけ有効」とされている。トランザクションマネージャーの <code>validateExistingTransaction</code> を <code>true</code> にすると、分離レベルや read-only の不一致を例外にできる。</p>
+<p>内側で実行時例外が起きると、物理トランザクション全体に rollback-only の印が付き、外側が catch しても <code>UnexpectedRollbackException</code> になる（<a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-checked-exception-no-rollback">Spring のトランザクションはチェック例外ではロールバックされない</a> を参照）。</p>
+<h3>REQUIRES_NEW: 接続プールのデッドロック</h3>
+<p><code>REQUIRES_NEW</code> は外側のトランザクションを一時停止するが、外側の接続はプールに返さず握ったままにする。公式リファレンスは次のように警告している。</p>
+<blockquote>
+<p>This may lead to exhaustion of the connection pool and potentially to a deadlock if several threads have an active outer transaction and wait to acquire a new connection for their inner transaction, with the pool not being able to hand out any such inner connection anymore. Do not use <code>PROPAGATION_REQUIRES_NEW</code> unless your connection pool is appropriately sized, exceeding the number of concurrent threads by at least 1.</p>
+</blockquote>
+<p>HikariCP の既定の最大プールサイズは 10 なので、Tomcat のスレッド（既定最大 200）が同時に <code>REQUIRES_NEW</code> を踏むと簡単に詰まる。外側が待っている間は内側が接続を取れず、<code>connectionTimeout</code>（既定 30 秒）まで固まってから失敗する。</p>
+<p>外側と内側で同じ行を更新すると、内側が外側のロック解放を待ち続けるので、こちらも詰まる。</p>
+<p>OSS での <code>REQUIRES_NEW</code> の使い方は次のとおりで、どれも「外側の結果と独立に記録すべきもの」に限られている。</p>
+<ul>
+<li>spring-modulith の <code>@ApplicationModuleListener</code> は <code>@Async</code> ＋ <code>@Transactional(propagation = REQUIRES_NEW)</code> ＋ <code>@TransactionalEventListener</code> のメタアノテーションである。イベント公開レジストリの状態更新（処理中・失敗）にも <code>REQUIRES_NEW</code> を使っている。</li>
+<li>thingsboard は 1 箇所だけで、一意制約違反のあとに upsert をやり直すために <code>TransactionTemplate</code> で使っている。</li>
+<li>「監査ログは本体が失敗しても残したいので <code>REQUIRES_NEW</code>」はよく紹介される例だが、調査した OSS では見つからなかった。</li>
+</ul>
+<h3>NESTED: セーブポイント</h3>
+<p><code>NESTED</code> は 1 つの物理トランザクションの中にセーブポイントを置き、内側の失敗時にはセーブポイントまで戻して外側を続けられる。接続は 1 本なのでプール枯渇は起きないが、公式は「JDBC のリソーストランザクションでしか動かない」としている。JPA の <code>JpaTransactionManager</code> でも JDBC 接続のセーブポイントを使えるが、永続化コンテキストは巻き戻らないので、Hibernate のエンティティの状態と DB がずれる。JPA では、失敗しうる単位ごとに別トランザクションにする方が素直である。</p>
+<p>たとえば取込ジョブの開始を外側で記録し、任意の明細だけ取り消す。JDBC の <code>NESTED</code> で内側だけをロールバックしたときの DB 操作は、次の SQL に相当する。空の <code>import_log(message)</code> テーブルを前提とする。</p>
+<pre tabindex="0"><code class="language-sql">BEGIN;
+INSERT INTO import_log (message) VALUES ('取込開始');
+SAVEPOINT optional_detail;
+INSERT INTO import_log (message) VALUES ('任意の明細');
+ROLLBACK TO SAVEPOINT optional_detail;
+COMMIT;
+
+SELECT message FROM import_log;
+-- 取込開始
+</code></pre>
+<p>Spring 側では外側の <code>@Transactional</code> メソッドから、別 Bean の <code>@Transactional(propagation = Propagation.NESTED)</code> メソッドを呼ぶ。内側から送出された実行時例外を外側で処理して正常終了すると、開始記録だけが残る。逆に内側が成功しても、外側がロールバックすれば両方消える。<code>REQUIRES_NEW</code> で内側がコミット済みなら、その記録は外側を取り消しても残る。</p>
+<h3>NOT_SUPPORTED と MANDATORY</h3>
+<ul>
+<li>thingsboard は、パーティション作成の DDL が失敗しても呼び出し元のトランザクションが中断されないよう、<code>NOT_SUPPORTED</code> を 6 箇所で使っている（コメントに理由が書かれている）。</li>
+<li><code>MANDATORY</code> は「このメソッドは必ず外側のトランザクションの中で呼ぶこと」を表明できるが、調査した OSS では 0 件だった。</li>
+</ul>
+<h3>isolation と timeout</h3>
+<ul>
+<li>既定の <code>Isolation.DEFAULT</code> は DB の既定（PostgreSQL・Oracle・SQL Server は READ COMMITTED、MySQL InnoDB は REPEATABLE READ）を使う。</li>
+<li>READ COMMITTED では「読んでから書く」処理で更新の消失（Lost Update）が起きうる。分離レベルを上げる、<code>@Version</code> で楽観ロックする、<code>SELECT ... FOR UPDATE</code> で悲観ロックする、のいずれかで防ぐ。</li>
+<li>OSS ではアノテーションでの指定は事実上 0 件だった。halo のマイグレーション（<code>ISOLATION_REPEATABLE_READ</code>）や、thingsboard の DB アップグレード（120 分の <code>TransactionTemplate#setTimeout</code>）など、特殊な一括処理でプログラム的に指定しているだけである。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<ol>
+<li>既定の <code>REQUIRED</code> のまま使い、境界はサービスのメソッドで切る。</li>
+<li>「外側が失敗しても残したい／外側を巻き込みたくない」ものだけ <code>REQUIRES_NEW</code> にする。使うならプールサイズとスレッド数を見直し、外側と同じ行を触らない。外側に不要な <code>@Transactional</code> が付いていないかも確認する。</li>
+<li>ループの 1 件ずつを独立させたいなら、ループ側にはトランザクションを付けず、1 件分を別 Bean の <code>@Transactional</code> メソッドにする。<code>REQUIRES_NEW</code> で入れ子にするより接続が 1 本で済む。</li>
+<li><code>isolation</code>・<code>timeout</code>・<code>readOnly</code> は境界のメソッドにだけ書く。並行更新の対策は、まず楽観ロックで考える。</li>
+<li>同じクラス内で <code>REQUIRES_NEW</code> のメソッドを呼んでも効かない（<a href="https://dio0550.github.io/dev-knowledge/docs/java/transaction/transactional-self-invocation-proxy-pitfalls">同じクラス内から呼んだ Transactional メソッドはトランザクションにならない</a>）。</li>
+</ol>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html">Transaction Propagation（Spring Framework Reference）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html#transaction-declarative-attransactional-settings">Using @Transactional: @Transactional Settings（Spring Framework Reference）</a></li>
+<li><a href="https://github.com/spring-projects/spring-modulith/blob/9115f1d89ff292f97c2d5db7f771d3611af9834b/spring-modulith-events/spring-modulith-events-api/src/main/java/org/springframework/modulith/events/ApplicationModuleListener.java#L45-L47">spring-modulith: ApplicationModuleListener.java</a></li>
+<li><a href="https://github.com/thingsboard/thingsboard/blob/f5169f6a7ac4cfffa7eaa530214f19817fdb92e4/dao/src/main/java/org/thingsboard/server/dao/sqlts/insert/sql/SqlPartitioningRepository.java#L44">thingsboard: SqlPartitioningRepository.java（NOT_SUPPORTED の例）</a></li>
+<li><a href="https://github.com/thingsboard/thingsboard/blob/f5169f6a7ac4cfffa7eaa530214f19817fdb92e4/dao/src/main/java/org/thingsboard/server/dao/sql/component/AbstractComponentDescriptorInsertRepository.java#L38">thingsboard: AbstractComponentDescriptorInsertRepository.java（REQUIRES_NEW の例）</a></li>
+<li><a href="https://vladmihalcea.com/spring-transaction-best-practices">Spring Transaction Best Practices（Vlad Mihalcea）</a></li>
+</ul>
+</main>
+</body>
+</html>

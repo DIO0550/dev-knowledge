@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDK の環境ごとの設定は型付きの設定オブジェクトにして bin から props で渡す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>aws-cdk</header>
+  <h1>CDK の環境ごとの設定は型付きの設定オブジェクトにして bin から props で渡す</h1>
+  <figure>
+    <figcaption>同じ Stack を本番用にもう一つ作ったら、どこで値が決まるか？</figcaption>
+    <div class="map flow">
+      <div><b>起動引数</b><span>環境名は prod</span></div>
+      <div><b>bin で選択</b><span>本番設定の台数は 3</span></div>
+      <div><b>Stack に渡す</b><span>受け取った 3 台を定義</span></div>
+    </div>
+    <p>開発環境が 1 台でも、Stack は環境名を解釈しなくてよい。試しにテストから台数 2 の設定を直接渡してみる。ここで 3 台になるなら、内部で本番の設定を読み直している箇所を探せる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>dev・stg・prod の差分は <code>config/</code> に TypeScript の設定オブジェクトとして置き、<code>bin/</code> で選んで Stack の props に渡す。</li>
+<li>Construct や Stack の中で <code>process.env</code> や <code>this.node.tryGetContext()</code> を読まない。設定の読み取りはトップレベル（<code>bin/</code>）だけにする。</li>
+<li>「どの環境か」の切り替えは <code>cdk deploy -c env=prod</code> のような context 1 個で行い、値そのものは型付きファイルに置く。秘密情報は設定ファイルに書かず Secrets Manager・SSM Parameter Store の名前で参照する。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象：AWS CDK v2（TypeScript）で、同じ構成を複数環境（アカウント・リージョン）にデプロイするケース。</li>
+<li>選択肢は主に「環境変数」「<code>cdk.json</code> の context」「TypeScript の設定ファイル」の 3 つ。</li>
+</ul>
+<h2>判断軸・比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方式</th><th>型チェック</th><th>再現性</th><th>欠点</th></tr></thead><tbody><tr><td>環境変数（<code>process.env</code>）</td><td>なし</td><td>実行端末に依存</td><td>CI とローカルで値がずれる。Construct 内で読むと再利用できない</td></tr><tr><td><code>cdk.json</code> の context</td><td>なし（<code>any</code>）</td><td>コミットされるので高い</td><td>値が JSON で型がなく、ネストが深くなると読みにくい</td></tr><tr><td>TypeScript の設定ファイル</td><td>あり</td><td>コミットされるので高い</td><td>環境の選択には別途 context などが必要</td></tr></tbody></table></div>
+<p>公式ベストプラクティスは「環境変数ではなくプロパティとメソッドで設定する」「環境変数の参照はアプリのトップレベルに限定する」とし、また「本番を含む全ステージをコードでモデル化する」ことを求めている。設定値をコードに置けば、どの環境に何がデプロイされるかがレビューで見える。</p>
+<h3>構成例</h3>
+<pre tabindex="0"><code class="language-text">my-app/
+├── bin/
+│   └── app.ts             # 環境を選んで Stack に渡す
+├── config/
+│   ├── types.ts           # AppConfig 型
+│   ├── dev.ts
+│   └── prod.ts
+└── lib/
+    └── backend-stack.ts   # props で AppConfig を受け取るだけ
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// config/types.ts
+export type AppConfig = {
+  env: { account: string; region: string };
+  apiReservedConcurrency: number;
+  tableBillingMode: "PAY_PER_REQUEST" | "PROVISIONED";
+};
+
+// config/prod.ts
+export const prodConfig: AppConfig = {
+  env: { account: "111111111111", region: "ap-northeast-1" },
+  apiReservedConcurrency: 100,
+  tableBillingMode: "PROVISIONED",
+};
+</code></pre>
+<pre tabindex="0"><code class="language-ts">// bin/app.ts — 設定を読むのはここだけ
+const configs = { dev: devConfig, prod: prodConfig } satisfies Record&lt;string, AppConfig&gt;;
+const envName = app.node.tryGetContext("env") ?? "dev";
+const config = configs[envName as keyof typeof configs];
+if (!config) throw new Error(`unknown env: ${envName}`);
+
+new BackendStack(app, `Backend-${envName}`, { env: config.env, config });
+</code></pre>
+<h3>「全環境を一度に定義する」方式</h3>
+<p>環境の選択すら context にせず、<code>bin/</code> で全環境分の Stack（または Stage）を常にインスタンス化し、<code>cdk deploy Backend-prod</code> のように Stack 名でデプロイ先を選ぶ方式もある。CDK Pipelines を使う場合はこちらが自然で、synth 結果に全環境が含まれるので差分の確認もしやすい。</p>
+<h2>指針</h2>
+<ul>
+<li>環境差分は <code>config/&lt;env&gt;.ts</code> に型付きで書き、<code>AppConfig</code> 型で漏れをコンパイル時に検出する。</li>
+<li><code>lib/</code> 以下は props だけで動くようにし、<code>process.env</code>・<code>tryGetContext</code> を書かない。テストでは設定オブジェクトを直接渡せばよい。</li>
+<li>アカウント ID・リージョンは <code>env</code> に明示する（env-agnostic にすると <code>fromLookup</code> が使えず、AZ 数なども決め打ちになる）。</li>
+<li>パスワード・API キーは設定ファイルに置かず、Secrets Manager や SSM Parameter Store の名前・ARN だけを設定に持つ。</li>
+<li>Stack の並べ方は <a href="https://dio0550.github.io/dev-knowledge/docs/aws-cdk/cdk-split-stacks-by-deployment-requirements">デプロイ要件で Stack を分ける</a> の Stage と組み合わせる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/best-practices.html">Best practices for developing and deploying cloud infrastructure with the AWS CDK</a></li>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/context.html">Context values and the AWS CDK</a></li>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/environments.html">Environments for the AWS CDK</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エンティティの同一性は「属性の一致」ではなく「層ごとのルールと振る舞い」で決まる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>エンティティの同一性は「属性の一致」ではなく「層ごとのルールと振る舞い」で決まる</h1>
+  <figure>
+    <figcaption>同じ商品を同額で 2 回買ったら、何が一つで何が二つか？</figcaption>
+    <div class="map compare">
+      <div><b>商品台帳</b><span>同じ商品番号のマグカップが 1 種類</span></div>
+      <div><b>購入履歴</b><span>午前と午後で別々の購入記録が 2 件</span></div>
+    </div>
+    <p>午後の購入だけを返品する場面を考える。商品番号と金額が同じという理由で履歴を一つにすると、どちらの購入を取り消したかを示せない。商品を指す番号は共有し、購入の記録は別々に残すと両方の問いに答えられる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>エンティティの同一性は「属性が似ているか」ではなく「<strong>ルールと振る舞いの単位</strong>」で引く。値が一致しても同じ事実とは限らない。</li>
+<li>関心が複数あるなら<strong>層に分け、層ごとに別々に同一性を問う</strong>。「ID を統一するか分離するか」は、本来別の層に属するものを 1 つの軸で比べているために生まれる<strong>偽の対立</strong>であることが多い。</li>
+<li>不変条件・定義が揺れそうなら、<strong>可逆な側＝情報を捨てない側</strong>に倒す。分離は後から統合できるが、統合してしまったものを分離するのは難しい。</li>
+<li>土台に<strong>イミュータブルデータモデル</strong>（リソース／イベントの分類、1 つの事実は 1 つの場所に、UPDATE を避け INSERT で積む、事実は捨てない）を置くと、上の判断がぶれにくくなる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>「ほぼ同じ設定のレコードを、一部の属性だけ変えて複数登録したい」という要件が来た。
+具体例として、通知ルールを考える（業務固有の情報は抽象化している）。</p>
+<ul>
+<li>ベースとなる設定（条件・しきい値・テンプレート）はほぼ共通。</li>
+<li>適用先や有効期間だけが少しずつ違うものを複数作りたい。</li>
+</ul>
+<p>ここで「これらは<strong>同じエンティティ</strong>として 1 つの ID で束ねるべきか、それとも<strong>別エンティティ</strong>として個別の ID を振るべきか」が決められず手が止まった。</p>
+<p>属性を見比べると 9 割同じなので「同じものに見える」。一方で運用上は別々に有効化・無効化したい。属性の一致を根拠にすると統一したくなり、運用を根拠にすると分離したくなる。判断軸が定まらない。</p>
+<h2>原因（なぜ決められないのか）</h2>
+<p>決められない本当の理由は、<strong>同一性の判定基準を「属性の類似度」に置いてしまっている</strong>こと。</p>
+<p>属性が似ていることと、同じ事実であることは別物である。たとえば住所が同じ 2 人は同居人であって同一人物ではない。属性の一致で束ねると「同じ値だから同じレコード」という<strong>正規化の誤用</strong>に陥る。</p>
+<p>さらに、この要件には<strong>複数の関心が混ざっている</strong>。</p>
+<ul>
+<li>「共有したい意図・テンプレート」という関心（変えると全体に効かせたい）</li>
+<li>「個別に適用した事実」という関心（1 つだけ止めたい）</li>
+</ul>
+<p>この 2 つを 1 枚のテーブル・1 本の ID 軸で扱おうとするから、「統一 vs 分離」という二者択一に見えてしまう。実際には<strong>層が違うものを同じ土俵で比べている</strong>だけで、対立そのものが偽である。</p>
+<h2>解決（層に分けて、層ごとに同一性を問う）</h2>
+<h3>1. 関心を層に分ける</h3>
+<p>混ざっている関心を、別々のエンティティ（層）に分解する。</p>
+<ul>
+<li><strong>テンプレート層</strong>: 共有したい設定の「意図」。これ自体が 1 つの事実で、変更すると参照側に効かせたい。</li>
+<li><strong>適用インスタンス層</strong>: テンプレートを特定の対象・期間に適用した「個別の事実」。独立に有効化・無効化・破棄される。</li>
+</ul>
+<h3>2. 層ごとに同一性を引く</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>BEFORE（1 層で考える）</th><th>AFTER（層を分ける）</th></tr></thead><tbody><tr><td>モデル</td><td>設定レコードを属性ごと複製</td><td>テンプレート 1 件 + 適用インスタンス N 件</td></tr><tr><td>同一性の根拠</td><td>属性が同じ＝同じ</td><td>「独立に作られ・変わり・消えるか」で判定</td></tr><tr><td>共通設定を直したい</td><td>N 件すべてを更新（漏れる）</td><td>テンプレート 1 件を更新（参照側に波及）</td></tr><tr><td>1 件だけ止めたい</td><td>どれが「その 1 件」か曖昧</td><td>適用インスタンス 1 件を無効化</td></tr><tr><td>同じ属性の重複</td><td>バグか仕様か区別できない</td><td>別インスタンスなら正当な事実</td></tr></tbody></table></div>
+<p>「統一か分離か」という 1 つの問いが、層を分けた瞬間に
+「テンプレートは 1 つに<strong>統一</strong>」「適用インスタンスは個別に<strong>分離</strong>」と、<strong>両立する 2 つの答え</strong>に解けるのがポイント。</p>
+<p>たとえば適用 ID 101 と 102 は、同じ通知テンプレート 7 を参照している。101 を停止した事実を 1 行追加したあと、有効な適用先を検索してみる。</p>
+<pre tabindex="0"><code class="language-sql">WITH rule_assignment(id, template_id, target) AS (
+  VALUES (101, 7, 'Tokyo'), (102, 7, 'Osaka')
+),
+stopped_assignment(assignment_id) AS (
+  VALUES (101)
+)
+SELECT a.id, a.template_id, a.target
+FROM rule_assignment AS a
+WHERE NOT EXISTS (
+  SELECT 1 FROM stopped_assignment AS s WHERE s.assignment_id = a.id
+);
+</code></pre>
+<p>残るのは <code>(102, 7, 'Osaka')</code> の 1 行である。停止の記録にテンプレート ID 7 だけを持たせると、東京と大阪のどちらを止めたかを復元できない。</p>
+<h3>3. 同一性の判定テスト</h3>
+<p>ある 2 つのレコードを「同じエンティティにすべきか」迷ったら、属性ではなく次を問う。</p>
+<ol>
+<li><strong>ライフサイクルは独立か</strong> — 片方を作る／消すとき、もう片方も必ず一緒か？ 別々に生き死にするなら別エンティティ。</li>
+<li><strong>不変条件（ルール）は同じか</strong> — 守るべき制約が両者で違うなら、振る舞いの単位が違う＝別エンティティ。</li>
+<li><strong>変更の波及はどちらに効かせたいか</strong> — 片方の変更をもう片方に<strong>自動で</strong>効かせたいなら共有（同一）、効かせたくないなら分離。</li>
+<li><strong>「同じ値の 2 件」は正当か事故か</strong> — 正当な事実として並びうるなら、値の一致で束ねてはいけない（分離）。</li>
+</ol>
+<p>属性ではなく、この「ルールと振る舞い」で線を引く。</p>
+<h3>4. 迷ったら可逆な側へ</h3>
+<p>判定がどうしても割り切れない／要件が固まりきっていないときは、<strong>情報を捨てない側＝分離</strong>に倒す。</p>
+<ul>
+<li>分離しておけば、後で「これは実質同じ」と分かったときに<strong>統合できる</strong>（ビューや集約で束ねられる）。</li>
+<li>先に統合してしまうと、後で「やっぱり別物だった」と分かっても、捨てた区別を<strong>復元できない</strong>。</li>
+</ul>
+<p>不変条件は永遠の真理ではなく、要件が動けば変わる。可逆な選択はその変化を吸収する保険になる。</p>
+<h2>土台：イミュータブルデータモデル</h2>
+<p>上の判断をぶれさせないために、データの持ち方そのものを次の原則で支える。</p>
+<ul>
+<li><strong>リソースとイベントを分類する</strong> — 「状態（リソース）」と「起きたこと（イベント）」を混ぜない。上の例ならテンプレート＝リソース、適用や無効化＝イベント。</li>
+<li><strong>1 つの事実は 1 つの場所に</strong> — 同じ事実を複数箇所に複製しない。複製は更新漏れと不整合の温床。</li>
+<li><strong>UPDATE を避け INSERT で積む</strong> — 状態を上書きせず、変化をイベントとして追記する。履歴がそのまま残る。</li>
+<li><strong>事実は捨てない</strong> — 削除は「削除されたという事実」を積むこと。物理削除で過去を消さない。</li>
+</ul>
+<p>この土台があると、「属性が同じだから 1 行に潰す」という誘惑が自然に弱まり、層と同一性の判断がしやすくなる。</p>
+<h2>落とし穴</h2>
+<ol>
+<li><strong>正規化の誤用</strong> — 値の一致で束ねること（DRY）と、同じ事実を 1 箇所に置くこと（正規化）は別。似た値を機械的にまとめると、本来別の事実を消してしまう。</li>
+<li><strong>不変条件を永遠の真理と思い込む</strong> — 「この属性は必ず一意」「この 2 つは常に一致」といった現時点の前提をスキーマに焼き込むと、前提が動いた瞬間に壊れる。前提は変わりうるものとして扱う。</li>
+<li><strong>未確定の意味をモデルに書く</strong> — 定義がまだ揺れているものを確定したかのように格納すると、定義が変わったときデータに「嘘」が残る。確定していない意味は、確定させてから書く。</li>
+<li><strong>要件の小出しに気づかない</strong> — 「実は一部だけ違って」「実はこれも別管理で」と情報が出るたび、正解の境界が動く。最初の 1 情報で同一性を確定させず、ライフサイクルと振る舞いが見えるまで分離側に倒しておく。</li>
+</ol>
+<h2>まとめ</h2>
+<ul>
+<li>同一性は属性ではなく<strong>ルールと振る舞い</strong>で引く。</li>
+<li>関心が複数あるなら<strong>層に分け、層ごとに同一性を問う</strong>。多くの「統一 vs 分離」はこれで偽の対立だと分かる。</li>
+<li>迷ったら<strong>情報を捨てない＝分離</strong>へ。可逆な選択を選ぶ。</li>
+<li>土台にイミュータブルデータモデルを置き、事実を上書き・複製・消去しない。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li>イミュータブルデータモデル（リソース／イベントの分類、UPDATE を避け事実を積む考え方）</li>
+<li>ドメイン駆動設計におけるエンティティと値オブジェクト（同一性 identity と等価性 equality の区別）</li>
+</ul>
+</main>
+</body>
+</html>

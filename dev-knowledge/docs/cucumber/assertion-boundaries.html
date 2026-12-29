@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Given で準備の成功を確かめ、Then で業務結果を判定する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>cucumber</header>
+  <h1>Given で準備の成功を確かめ、Then で業務結果を判定する</h1>
+  <figure>
+    <figcaption>再送した注文の番号が同じなら成功と言えるか？</figcaption>
+    <div class="map timeline">
+      <div><b>Given</b><span>初回の注文番号は 42</span></div>
+      <div><b>When</b><span>同じキーで再送して 42 が返る</span></div>
+      <div><b>Then</b><span>履歴に 42 が 2 件なら失敗</span></div>
+    </div>
+    <p>返された番号の比較だけなら、この不具合でもテストは通る。履歴を別に読み、対象のキーに対応する行がちょうど 1 件かも確かめる。初回から登録に失敗していたら、再送の結果を比べる前に準備を止める。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Given は前提が成立しなければそこで失敗させる。準備エラーが後続ステップの失敗に見えるのを防げる。</li>
+<li>When は 409 などの業務上あり得る応答を残す。予期しない通信エラーまで握りつぶさない。</li>
+<li>Then は利用者が観測できる結果を照合する。初回と再送の注文番号が同じでも、履歴が 2 件なら二重登録を見逃している。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>同じ API 呼び出しでも、注文済みの状態を作るときと、再送の振る舞いを試すときで失敗の意味が変わる。</p>
+<p>Nextcloud の WebDAV テストでは、<a href="https://github.com/nextcloud/server/blob/61ad1e88e30248db9f46918def8e7c381176be96/build/integration/features/bootstrap/WebDav.php#L92-L98">移動済みという Given</a> は MOVE が 201 を返したことをすぐに確認する。一方、<a href="https://github.com/nextcloud/server/blob/61ad1e88e30248db9f46918def8e7c381176be96/build/integration/features/bootstrap/WebDav.php#L105-L115">移動を試す When</a> は失敗応答も保存する。この違いを注文の API に当てはめる。</p>
+<h2>判断軸・比較</h2>
+<p>ここでは購入者ごとに一意な受付キーを使い、次の契約を仮定する。HTTP 全般の規則ではない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>入力</th><th>期待する応答</th><th>履歴</th></tr></thead><tbody><tr><td>初回、数量 3</td><td>201 と新しい注文番号</td><td>3 個の注文が 1 件</td></tr><tr><td>同じキー、数量 3</td><td>200 と初回の注文番号</td><td>同じ 1 件</td></tr><tr><td>同じキー、数量 5</td><td>409</td><td>元の 3 個のまま 1 件</td></tr></tbody></table></div>
+<h3>再送の成功と拒否の両方を扱う</h3>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/step-dependencies">クライアント</a> と <a href="https://dio0550.github.io/dev-knowledge/docs/cucumber/scenario-world">World</a> を使った抜粋。初回の応答本文は <code>id</code> を持つ JSON とする。</p>
+<pre tabindex="0"><code class="language-typescript">// steps/orders/retry.steps.ts
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { Given, When, Then } from '@cucumber/cucumber'
+import { placeOrder } from '../../clients/orders'
+import type { ShopWorld } from '../../support/world'
+
+Given('購入者が商品を{int}個注文した', async function (this: ShopWorld, quantity: number) {
+  const key = randomUUID()
+  const created = await placeOrder(this.baseURL, { key, quantity })
+  assert.equal(created.status, 201, '前提の注文を作成できない')
+  const { id } = JSON.parse(created.body)
+  assert.ok(typeof id === 'string' &amp;&amp; id.length &gt; 0)
+  this.order.original = { key, quantity, id }
+})
+
+When('同じ受付キーで{int}個の注文を再送する', async function (this: ShopWorld, quantity: number) {
+  const original = this.order.original
+  assert.ok(original, '再送対象の注文が未準備')
+  this.order.retry = await placeOrder(this.baseURL, { key: original.key, quantity })
+})
+
+Then('最初と同じ注文番号が返る', function (this: ShopWorld) {
+  const { original, retry } = this.order
+  assert.ok(original &amp;&amp; retry)
+  assert.equal(retry.status, 200)
+  assert.equal(JSON.parse(retry.body).id, original.id)
+})
+
+Then('注文内容の変更は拒否される', function (this: ShopWorld) {
+  const { retry } = this.order
+  assert.ok(retry)
+  assert.equal(retry.status, 409)
+})
+</code></pre>
+<p>When で確認したのは再送に必要なキーの存在だけだ。ここで <code>response.ok</code> を必須にすると、正しい 409 まで失敗になり、拒否を確かめる Then に到達できない。</p>
+<h2>指針</h2>
+<p>上のコードだけで判定できるのは応答までだ。履歴も保証するなら、別の Then で専用ユーザーの履歴を再取得し、以下のように初回の期待値と配列全体を照合する。同じステップファイルに以下を追加する。履歴 API は注文番号と数量だけの配列を返す例である。</p>
+<pre tabindex="0"><code class="language-typescript">Then('注文履歴には商品{int}個の注文が1件だけ残る', async function (this: ShopWorld, quantity: number) {
+  const original = this.order.original
+  assert.ok(original)
+  const response = await fetch(new URL('/orders', this.baseURL))
+  assert.equal(response.status, 200)
+  const history = await response.json()
+  assert.deepEqual(history, [{ id: original.id, quantity }])
+})
+</code></pre>
+<p>これなら同じ注文番号を返しながら別の行を追加した場合と、元の数量を上書きした場合の両方を検出できる。非同期で履歴に反映される仕様なら、決めた期限内で読み取りを再試行する。再送操作自体を繰り返すと検証条件が変わる。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://cucumber.io/docs/gherkin/reference/#steps">Cucumber の Given・When・Then の役割</a></li>
+<li><a href="https://github.com/nextcloud/server/blob/61ad1e88e30248db9f46918def8e7c381176be96/build/integration/features/bootstrap/WebDav.php#L92-L115">Nextcloud の WebDAV テスト</a></li>
+<li><a href="https://github.com/MTES-MCT/potentiel/blob/c54e75df378cd263cf45ff005ed06ced52d6bc4a/packages/specifications/src/projet/laur%C3%A9at/actionnaire/stepDefinitions/actionnaire.then.ts#L12-L36">Potentiel の照会結果の待機</a></li>
+</ul>
+</main>
+</body>
+</html>

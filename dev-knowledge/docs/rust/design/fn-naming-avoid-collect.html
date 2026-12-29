@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust で自作関数に collect と名付けない（Iterator::collect との衝突）</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust で自作関数に collect と名付けない（Iterator::collect との衝突）</h1>
+  <figure>
+    <figcaption>同じ三つの測定値なのに順序が逆になるのはなぜ？</figcaption>
+    <div class="map compare">
+      <div><b>固有メソッド</b><span><code>metrics.collect()</code> は内部配列 <code>[1, 2, 3]</code> を返す</span></div>
+      <div><b>トレイトを指定</b><span><code>Iterator::collect::&lt;Vec&lt;_&gt;&gt;(metrics)</code> は <code>[3, 2, 1]</code> を返す</span></div>
+    </div>
+    <p>どちらも同じ初期状態の別々の値で試す。本文の <code>next</code> は末尾から一つずつ取り出すが、固有メソッドは一度も <code>next</code> を呼ばない。内部配列を取り出す操作を <code>into_raw_values</code> と名付ければ、この違いを呼び出し時に判別できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Rust における <code>collect</code> は <code>Iterator::collect</code>（<code>FromIterator</code> によるイテレータ終端）を指す語として強く予約された語感を持つ。</li>
+<li>「外部からデータを取得する」処理に無修飾の <code>collect</code> を付けると、読み手の期待と実装がズレる。</li>
+<li><code>Iterator</code> を実装した型に固有メソッド <code>collect(self)</code> を生やすと、<strong>同じレシーバ段階では固有メソッドがトレイトメソッドより先に探索される</strong>ため、<code>Iterator::collect</code> を静かに隠す。</li>
+<li>代替は「何をどこから取るか」を名前に出す（<code>read_</code> / <code>fetch_</code> / <code>load_</code> / <code>list_</code> / <code>query_</code> / <code>walk_</code>）か、名詞ゲッターにする。</li>
+<li>「収集」の語感がどうしても要るときは <code>collect_&lt;目的語&gt;</code> と目的語を付ける。rustc 本体も <code>rustc_hir_analysis::collect</code> としてこの形を使っている。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>Rust のメソッド／関数の命名のうち、「データを集めてくる」処理に <code>collect</code> を使ってよいかという一点に絞る。イテレータの <code>collect</code> の使い方そのもの（ターボフィッシュ、<code>FromIterator</code> 実装）は扱わない。</p>
+<p>他言語（Python / Go など）の「collect data」という一般語の感覚をそのまま Rust に持ち込むと事故る、というのが背景。</p>
+<h2>原因</h2>
+<h3>1. <code>collect</code> は std で「イテレータ → 器」の専用語になっている</h3>
+<p><code>Iterator::collect</code> はイテレータの所有権を奪い、要求した任意のコレクション型を生成するメソッド。コレクションに <code>iter</code> を呼び、変換を重ね、最後に <code>collect()</code> する、という定型の終端に置かれる。</p>
+<p>汎用性が高すぎて型推論が効かない場面が多く、ターボフィッシュ <code>::&lt;&gt;</code> を目にする数少ない場面のひとつでもある。この特異さのおかげで、Rust プログラマにとって <code>collect</code> という単語は反射的に <code>FromIterator</code> を連想させる。</p>
+<h3>2. 固有メソッドがトレイトメソッドを隠す</h3>
+<p>メソッド解決では、同じレシーバ段階において固有メソッド（inherent method）がトレイトメソッドより先に探索される。したがって <code>Iterator</code> を実装した型に同名の固有メソッドを生やすと、コンパイルエラーにならずに呼び先が変わる。</p>
+<pre tabindex="0"><code class="language-rust">struct Metrics {
+    raw: Vec&lt;u32&gt;,
+}
+
+impl Iterator for Metrics {
+    type Item = u32;
+    fn next(&amp;mut self) -&gt; Option&lt;u32&gt; {
+        self.raw.pop()
+    }
+}
+
+impl Metrics {
+    // 「データを集めてくる」つもりで付けた名前
+    fn collect(self) -&gt; Vec&lt;u32&gt; {
+        self.raw
+    }
+}
+
+let m = Metrics { raw: vec![1, 2, 3] };
+let v: Vec&lt;u32&gt; = m.collect(); // ← Iterator::collect ではなく固有メソッドが呼ばれる
+</code></pre>
+<p>読み手は <code>Iterator::collect</code> のつもりで読むのに、実際は別物が走る。エラーが出ないぶん質が悪い。</p>
+<h3>3. Rust API Guidelines の方向性と合わない</h3>
+<p>ガイドラインは「取得する行為」より「取得される物」で名付ける方向を示している。</p>
+<ul>
+<li><strong>C-GETTER</strong>: わずかな例外を除き、ゲッターに <code>get_</code> プレフィックスは使わない。</li>
+<li><strong>C-ITER</strong>: 要素型 <code>U</code> のコンテナには <code>iter</code> / <code>iter_mut</code> / <code>into_iter</code>。</li>
+<li><strong>C-CONV</strong>: 所有権が動くなら <code>as_</code>（無料・借用→借用）/ <code>to_</code>（高コスト）/ <code>into_</code>（所有→所有）。</li>
+<li><strong>C-WORD-ORDER</strong>: 語順はクレート内で一貫させ、std の類似機能と揃える。</li>
+</ul>
+<p>std の実例も名詞寄りに寄っている。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>やりたいこと</th><th>std の実例</th><th>パターン</th></tr></thead><tbody><tr><td>保持している値を返す</td><td><code>Vec::iter</code>, <code>BTreeMap::keys</code>, <code>BTreeMap::values</code></td><td>名詞</td></tr><tr><td>別の見方で列挙</td><td><code>str::chars</code>, <code>str::bytes</code></td><td>名詞（複数形）</td></tr><tr><td>I/O を伴う取得</td><td><code>fs::read_dir</code>, <code>fs::read_to_string</code></td><td><code>read_*</code></td></tr><tr><td>外部プロセスから結果取得</td><td><code>Command::output</code></td><td>名詞</td></tr><tr><td>環境から一覧取得</td><td><code>env::vars</code>, <code>env::args</code></td><td>名詞（複数形）</td></tr></tbody></table></div>
+<h2>解決</h2>
+<h3>「何をどこから」を名前に出す</h3>
+<pre tabindex="0"><code class="language-rust">// ❌ 意味が広すぎ &amp; Iterator::collect と衝突
+fn collect(&amp;self) -&gt; Vec&lt;Metric&gt;;
+
+// ✅ データソースと行為を明示する
+fn read_metrics(&amp;self)  -&gt; io::Result&lt;Vec&lt;Metric&gt;&gt;;              // ファイル / IO から
+fn fetch_metrics(&amp;self) -&gt; Result&lt;Vec&lt;Metric&gt;, ApiError&gt;;        // ネットワーク越し
+fn load_config(&amp;self)   -&gt; Result&lt;Config, ConfigError&gt;;          // 永続化層から読み込み
+fn list_entries(&amp;self)  -&gt; io::Result&lt;Vec&lt;DirEntry&gt;&gt;;            // 一覧取得
+fn query_users(&amp;self, f: &amp;Filter) -&gt; Result&lt;Vec&lt;User&gt;, DbError&gt;; // 問い合わせ
+fn walk_files(&amp;self)    -&gt; impl Iterator&lt;Item = PathBuf&gt;;        // 走査（遅延）
+fn metrics(&amp;self)       -&gt; &amp;[Metric];                            // 単なるゲッター
+</code></pre>
+<h3>どうしても「収集」の語感が要るなら目的語を付ける</h3>
+<p><code>collect</code> という語自体がタブーなわけではない。<strong>rustc 本体には <code>rustc_hir_analysis::collect</code> モジュールが存在し</strong>、HIR から型情報を収集するフェーズを指している（配下に <code>collect::type_of</code>、<code>collect::dump::predicates_and_item_bounds</code> など）。</p>
+<p>問題は無修飾の <code>collect</code> をメソッド名にすることであって、目的語で修飾すれば読み違えられない。</p>
+<pre tabindex="0"><code class="language-rust">fn collect_diagnostics(&amp;self) -&gt; Vec&lt;Diagnostic&gt;;
+fn collect_dependencies(&amp;self) -&gt; BTreeSet&lt;PackageId&gt;;
+</code></pre>
+<p><code>collect_</code> で始めると決めたら、C-WORD-ORDER に従いクレート全体で語順を揃えること。</p>
+<h3>関連: そもそも <code>collect</code> が要るか疑う（<code>clippy::needless_collect</code>）</h3>
+<p>命名とは別軸だが根は同じ。Clippy には <code>collect</code> が不要な場面でイテレータを collect している箇所を検出する <code>needless_collect</code> lint がある。</p>
+<pre tabindex="0"><code class="language-rust">// ❌ 中間 Vec が無駄
+let names: Vec&lt;_&gt; = users.iter().map(|u| &amp;u.name).collect();
+for n in names {
+    println!("{n}");
+}
+
+// ✅ 器が要らないなら collect しない
+for n in users.iter().map(|u| &amp;u.name) {
+    println!("{n}");
+}
+</code></pre>
+<p>「器として保持する必要があるか」を毎回問う。要らないのに collect する癖と、要らないのに <code>collect</code> と名付ける癖は、どちらも「データ処理＝集める」という他言語的な発想から来ている可能性がある。</p>
+<h2>まとめ</h2>
+<p><code>collect</code> は <code>Iterator::collect</code> 専用の予約語のような扱い。自作関数には無修飾で使わず、<code>read_</code> / <code>fetch_</code> / <code>load_</code> / <code>list_</code> / <code>query_</code> のようにデータソースと行為を明示するか名詞ゲッターにする。収集の語感が必要なら <code>collect_metrics</code> のように必ず目的語を付ける。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/iter/trait.Iterator.html">Iterator::collect — std ドキュメント</a></li>
+<li><a href="https://doc.rust-lang.org/std/iter/trait.FromIterator.html">FromIterator — std ドキュメント</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/naming.html">Rust API Guidelines — Naming（C-CONV / C-GETTER / C-ITER / C-WORD-ORDER）</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch13-02-iterators.html">The Rust Programming Language — Processing a Series of Items with Iterators</a></li>
+<li><a href="https://doc.rust-lang.org/nightly/nightly-rustc/rustc_hir_analysis/collect/index.html">rustc_hir_analysis::collect</a></li>
+<li><a href="https://rust-lang.github.io/rust-clippy/master/index.html#needless_collect">Clippy — needless_collect</a></li>
+</ul>
+</main>
+</body>
+</html>

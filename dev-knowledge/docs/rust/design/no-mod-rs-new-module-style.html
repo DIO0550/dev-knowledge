@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mod.rs を使わない Rust 2018+ 新スタイルのモジュール構成</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>mod.rs を使わない Rust 2018+ 新スタイルのモジュール構成</h1>
+  <figure>
+    <figcaption><code>foo/mod.rs</code> を移動すると子のパスも変わる？</figcaption>
+    <div class="map layers">
+      <div><b><code>src/lib.rs</code></b><span>親を <code>mod foo;</code> で宣言</span></div>
+      <div><b><code>src/foo.rs</code></b><span>ここに <code>mod bar;</code> を移す</span></div>
+      <div><b><code>src/foo/bar.rs</code></b><span>子の実装は同じ場所に置く</span></div>
+    </div>
+    <p>親ファイルを一段上へ移しても、子を探す基準は <code>foo</code> モジュールなので、論理的なパスは <code>crate::foo::bar</code> のままだ。旧ファイルを残して複製すると親の定義元が二つになり、コンパイラがどちらを読むか決められない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Rust 2018 以降は <code>foo/mod.rs</code>（旧スタイル）ではなく、<code>foo.rs</code> + <code>foo/bar.rs</code>（新スタイル）を使うのが推奨。</li>
+<li>モジュールパス（<code>crate::foo::bar</code>）や機能は同一だが、ファイル名だけでモジュールが識別でき、エディタのタブが <code>mod.rs</code> だらけになるのを防げる。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>Rust でサブモジュールを持つモジュール構成を作るとき、旧来の <code>foo/mod.rs</code> 形式と Rust 2018 以降の新形式（<code>foo.rs</code> + <code>foo/</code>）のどちらを採用すべきかの整理。</p>
+<h2>比較と理由</h2>
+<p>Rust にはモジュールをファイルに分割する置き方が 2 つある。</p>
+<ul>
+<li>旧スタイル: <code>foo/mod.rs</code></li>
+<li>新スタイル（Rust 2018+）: <code>foo.rs</code>（親）+ <code>foo/bar.rs</code>（子）</li>
+</ul>
+<p>新スタイルの利点は次の通り。</p>
+<ul>
+<li>ファイル名から直接どのモジュールか分かる（<code>foo.rs</code> = <code>foo</code> モジュール）。<code>mod.rs</code> だと、どのモジュールの <code>mod.rs</code> なのかはディレクトリ名を見ないと分からない。</li>
+<li>エディタのタブに <code>mod.rs</code> が並んで重複表示されない（複数モジュールを開くと <code>mod.rs</code> だらけになる問題を避けられる）。</li>
+</ul>
+<pre tabindex="0"><code class="language-text">// 旧スタイル
+src/
+  foo/
+    mod.rs
+    bar.rs
+
+// 新スタイル（Rust 2018+）
+src/
+  foo.rs
+  foo/
+    bar.rs
+</code></pre>
+<p>どちらのスタイルもモジュールパス（<code>crate::foo::bar</code>）は同じで、機能的な差はない。差は「ファイル名から中身が分かるか」「エディタ上の見やすさ」といった可読性の面にある。</p>
+<p>新スタイルでは、親ファイルに子を宣言する。次の 3 ファイルを置いたバイナリ crate で <code>cargo run</code> を実行すると <code>ready</code> と表示される。</p>
+<pre tabindex="0"><code class="language-rust">// src/main.rs
+mod foo;
+
+fn main() {
+    println!("{}", crate::foo::bar::status());
+}
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// src/foo.rs
+pub(crate) mod bar;
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// src/foo/bar.rs
+pub(crate) fn status() -&gt; &amp;'static str {
+    "ready"
+}
+</code></pre>
+<p>旧スタイルへ移すなら、子の宣言を書いた <code>src/foo.rs</code> を <code>src/foo/mod.rs</code> に移す。<code>main.rs</code> の宣言と呼び出し、子の <code>bar.rs</code> はそのままでよい。</p>
+<h2>指針</h2>
+<p>新規・既存を問わず <code>mod.rs</code> を使わず、新スタイル（<code>foo.rs</code> + <code>foo/</code>）に統一する。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/edition-guide/rust-2018/path-changes.html#no-more-modrs">No more mod.rs - The Rust Edition Guide</a></li>
+</ul>
+</main>
+</body>
+</html>

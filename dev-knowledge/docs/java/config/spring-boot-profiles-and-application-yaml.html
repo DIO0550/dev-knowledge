@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot のプロファイルは環境の違いだけに使い値の差し替えは環境変数とシークレットのマウントで外から渡す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>java / config</header>
+  <h1>Spring Boot のプロファイルは環境の違いだけに使い値の差し替えは環境変数とシークレットのマウントで外から渡す</h1>
+  <figure>
+    <figcaption>本番の接続先が増えるたびにプロファイルを増やすか？</figcaption>
+    <div class="map compare">
+      <div><b>構成が違う</b><span>ローカルでは代役、本番では外部サービスを使う</span></div>
+      <div><b>値だけが違う</b><span>本番の東西拠点で接続先だけを変える</span></div>
+    </div>
+    <p>東西とも同じクライアントを使うなら、本番プロファイルを共用して配備時に接続先を渡せる。西拠点だけ接続先が変わっても、東拠点用の設定ファイルを複製し直す必要がない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>application.yml</code> には全環境の共通値と安全なデフォルトを書き、プロファイル（<code>application-prod.yml</code> など）には環境ごとに構成が変わる部分だけを書く。</li>
+<li>アクティブなプロファイルはファイルに書かず、環境変数 <code>SPRING_PROFILES_ACTIVE</code> やシステムプロパティで外から指定する。公式の how-to もこの形である。</li>
+<li>接続先 URL やパスワードのような「値」はプロファイルを増やすのではなく、環境変数や <code>configtree:</code> でマウントしたファイルで上書きする。公式は秘密情報を環境変数に置く欠点も指摘しており、Kubernetes の Secret などはファイルでマウントして <code>spring.config.import</code> で読むのが公式の方法である。</li>
+<li>プロファイルは「環境のため」に使い、機能フラグやモック切り替えに使わない。細かいプロファイルが増えたら <code>spring.profiles.group</code> でまとめる。</li>
+<li><code>.properties</code> と <code>.yml</code> は 1 アプリでどちらかに揃える（同じ場所にあると <code>.properties</code> が勝つ）。<code>spring.profiles.active</code> などはプロファイル固有のファイルには書けない。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Boot 4.2.0（2026-12-08 時点の最新）。</li>
+<li>アプリが読む設定キーの受け取り方は <a href="https://dio0550.github.io/dev-knowledge/docs/java/config/spring-boot-configuration-properties-record">@ConfigurationProperties の record にまとめる</a>、テスト用プロファイルの扱いは <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-test-properties-and-profiles">テスト用のプロパティとプロファイル</a> を参照。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>プロパティソースの優先順位</h3>
+<p>後に挙げたものほど優先される（抜粋）。</p>
+<pre tabindex="0"><code class="language-text">1. SpringApplication のデフォルトプロパティ
+2. @Configuration に付けた @PropertySource
+3. 設定ファイル（application.yml など）
+4. OS の環境変数
+5. Java システムプロパティ
+6. SPRING_APPLICATION_JSON
+7. コマンドライン引数
+8. テスト用プロパティ（@TestPropertySource、@DynamicPropertySource など）
+</code></pre>
+<p>設定ファイルの中では「jar 内の <code>application.yml</code> → jar 内のプロファイル固有ファイル → jar 外の <code>application.yml</code> → jar 外のプロファイル固有ファイル」の順に優先度が上がる。つまり、ファイルに書いたデフォルトを環境変数やコマンドライン引数で上書きできる。同じ成果物をどの環境にも配り、値だけ外から渡す、という運用がこの順序で成り立つ。</p>
+<h3>差分の置き場所</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>差分の種類</th><th>置き場所</th><th>例</th></tr></thead><tbody><tr><td>全環境で同じ値・安全なデフォルト</td><td><code>application.yml</code></td><td>Jackson の設定、タイムアウトの既定値</td></tr><tr><td>環境によって構成そのものが変わる</td><td>プロファイル固有のファイル / <code>on-profile</code> のドキュメント</td><td>本番だけキャッシュを有効化、開発だけ SQL ログ</td></tr><tr><td>環境ごとに違う値（接続先・ポート）</td><td>環境変数・コマンドライン引数</td><td><code>SPRING_DATASOURCE_URL</code></td></tr><tr><td>秘密情報</td><td><code>configtree:</code> でマウントしたファイル、Vault など</td><td>Kubernetes Secret、Docker secrets</td></tr><tr><td>どのプロファイルを使うか</td><td>環境変数 <code>SPRING_PROFILES_ACTIVE</code></td><td><code>SPRING_PROFILES_ACTIVE=prod</code></td></tr></tbody></table></div>
+<h3>プロファイルを何に使うか</h3>
+<ul>
+<li>reflectoring.io（Tom Hombergs）は「プロファイルは環境のために使い、それ以外に使う前によく考えること」と述べ、機能フラグやモックと本物の切り替えにプロファイルを使うことを避けるよう勧めている。</li>
+<li>公式ドキュメントにはプロファイルの数や使い方の指針は無い。ただし、細かいプロファイルを多数有効にする運用は「扱いにくくなる」として、まとめるための <code>spring.profiles.group</code> を用意している。</li>
+</ul>
+<h3>OSS の実態（2026-12 時点、shallow clone して集計）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>形式</th><th>プロファイル</th></tr></thead><tbody><tr><td>spring-petclinic</td><td>properties</td><td>mysql、postgres（DB の種類）</td></tr><tr><td>spring-petclinic-microservices</td><td>yml</td><td>docker、kubernetes（1 ファイル内の <code>on-profile</code>）</td></tr><tr><td>jhipster-sample-app</td><td>yml</td><td>dev、prod、tls ほか（<code>dev</code> はグループ）</td></tr><tr><td>halo</td><td>yaml</td><td>dev、mysql、postgresql ほか</td></tr><tr><td>apollo</td><td>主に properties</td><td>github、mysql、h2、kubernetes ほか（<code>github</code> はグループ）</td></tr><tr><td>thingsboard</td><td>yml</td><td>プロファイルなし。<code>${ENV:default}</code> で環境変数から値を受ける</td></tr><tr><td>conductor</td><td>properties</td><td>プロファイルなし</td></tr></tbody></table></div>
+<ul>
+<li>プロファイルは環境（dev / prod / docker / kubernetes）か DB の種類に使われており、機能フラグ的な用途はほぼ見られなかった。</li>
+<li><code>spring.profiles.group</code> を使うのは 10 リポジトリ中 3 つ、<code>spring.config.import</code> は Spring Cloud Config か Kubernetes のファイルマウントが主な用途だった。</li>
+<li>形式は yml が 6、properties が 4 で、Spring 公式サンプル（petclinic、Modulith）は properties を使う。どちらが主流とは言い切れない。</li>
+</ul>
+<h2>指針</h2>
+<h3>1. 共通値と環境差分を分ける</h3>
+<pre tabindex="0"><code class="language-yaml"># application.yml（共通・安全なデフォルト）
+spring:
+  application:
+    name: order-service
+  profiles:
+    group:
+      prod: ["prod-db", "prod-cache"]
+server:
+  shutdown: graceful
+---
+spring:
+  config:
+    activate:
+      on-profile: "prod-cache"
+  cache:
+    type: redis
+</code></pre>
+<ul>
+<li>1 ファイル内で <code>---</code> 区切りにして <code>spring.config.activate.on-profile</code> で有効化する書き方と、<code>application-prod.yml</code> に分ける書き方はどちらも公式の機能である。差分が小さければ 1 ファイル、大きければファイルを分ける。</li>
+<li><code>on-profile</code> には <code>"prod | staging"</code> のような式や、<code>on-cloud-platform: kubernetes</code> のような条件も書ける。</li>
+<li><code>spring.profiles.active</code>・<code>include</code>・<code>group</code>・<code>default</code> はプロファイル固有のファイルや <code>on-profile</code> のドキュメントには書けない。</li>
+<li>複数ドキュメントのファイルは <code>@PropertySource</code> や <code>@TestPropertySource</code> では読めない。</li>
+</ul>
+<h3>2. どのプロファイルを使うかは外から渡す</h3>
+<pre tabindex="0"><code class="language-bash">SPRING_PROFILES_ACTIVE=prod java -jar app.jar
+</code></pre>
+<ul>
+<li><code>application.yml</code> に <code>spring.profiles.active: dev</code> を書くと、本番で上書きし忘れたときに開発設定で動く。何も指定しないときは <code>default</code> プロファイルになるので、ローカル開発用の値は <code>application-default.yml</code>（または <code>spring.profiles.default</code> で名前を変えたもの）に置く方法もある。</li>
+</ul>
+<h3>3. 値は環境変数で上書きする</h3>
+<ul>
+<li>環境変数名は「<code>.</code> を <code>_</code> に、<code>-</code> を削除、大文字化」で決まる。<code>spring.datasource.url</code> は <code>SPRING_DATASOURCE_URL</code> になる。</li>
+<li>公式リファレンスには twelve-factor への直接の言及は無いが、「同じアプリケーションコードを異なる環境で動かせる」ことを外部化設定の目的に挙げており、上の優先順位はこの運用を前提にしている。</li>
+</ul>
+<h3>4. 秘密情報はファイルでマウントして読む</h3>
+<p>公式は「環境変数に設定値を置くことには、特に値が秘密である場合に欠点がある」と述べ、Kubernetes の ConfigMap / Secret をボリュームとしてマウントし、ディレクトリ構造をキーとして読む <code>configtree:</code> を案内している。</p>
+<pre tabindex="0"><code class="language-yaml">spring:
+  config:
+    import: "optional:configtree:/etc/config/*/"
+</code></pre>
+<ul>
+<li>Docker secrets なら <code>optional:configtree:/run/secrets/</code> で同じように読める。</li>
+<li><code>optional:</code> を付けるとファイルが無い環境（ローカル開発）でも起動できる。</li>
+<li>Spring Boot には設定値を暗号化する仕組みは無い。暗号化が要るなら Spring Cloud Vault などを使う。</li>
+<li>4.1 から <code>spring.config.import</code> に <code>[encoding=utf-8]</code> を指定できる（<code>.properties</code> は指定しないと ISO-8859-1 で読まれる）。</li>
+</ul>
+<h3>5. 形式は 1 つに揃える</h3>
+<p>公式は「アプリ全体で 1 つの形式に揃えることを推奨する」としている。同じ場所に <code>.properties</code> と <code>.yml</code> があると <code>.properties</code> が優先されるので、混在は事故のもとになる。</p>
+<h2>まとめ</h2>
+<p><code>application.yml</code> は共通値、プロファイルは環境ごとの構成差分、値と秘密情報は環境変数やファイルマウントで外から渡す。プロファイルを値の差し替えや機能フラグに使い始めると組み合わせが爆発するので、環境の数だけに抑える。</p>
+<h2>参考（参照日: 2026-12-08。Spring Boot 4.2.0 のドキュメントソースで確認）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot Reference — Externalized Configuration</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/features/profiles.html">Spring Boot Reference — Profiles</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/how-to/properties-and-configuration.html">Spring Boot Reference — How-to: Properties and Configuration</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.1-Release-Notes">Spring Boot 4.1 Release Notes</a></li>
+<li><a href="https://reflectoring.io/spring-boot-profiles/">reflectoring.io — One-Stop Guide to Profiles with Spring Boot</a></li>
+<li>OSS 実態の集計対象: <a href="https://github.com/spring-projects/spring-petclinic">spring-petclinic</a>、<a href="https://github.com/spring-petclinic/spring-petclinic-microservices">spring-petclinic-microservices</a>、<a href="https://github.com/jhipster/jhipster-sample-app">jhipster-sample-app</a>、<a href="https://github.com/halo-dev/halo">halo</a>、<a href="https://github.com/apolloconfig/apollo">apollo</a>、<a href="https://github.com/thingsboard/thingsboard">thingsboard</a>、<a href="https://github.com/conductor-oss/conductor">conductor</a></li>
+</ul>
+</main>
+</body>
+</html>

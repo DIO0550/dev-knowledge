@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expression Problem — 「種類の追加」と「操作の追加」はトレードオフになる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>Expression Problem — 「種類の追加」と「操作の追加」はトレードオフになる</h1>
+  <figure>
+    <figcaption>円と長方形の面積を計算するコードに、何を追加したいか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>現在</b><span>円と長方形の面積を求める</span></div>
+      <div><b>三角形を増やす</b><span>面積を実装した型を一つ追加</span></div>
+      <div><b>周長を求める</b><span>両方の図形を扱う関数を一つ追加</span></div>
+    </div>
+    <p>三角形を増やすなら、各図形が面積を計算できる設計では呼び出し元を変えずに済む。一方、図形を列挙して関数で分岐する設計なら、既存の面積計算に触れずに周長を足せる。増えそうな方向が逆になると、変更が集まる場所も逆になる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><strong>Expression Problem</strong> は Philip Wadler が 1998 年に Java Genericity メーリングリストで命名した問題。問題自体は Reynolds（1975）まで遡る古いもの。</li>
+<li>定義: 「ケース（種類）」と「関数（操作）」の<strong>両方を</strong>、既存コードを変更・再コンパイルせず、型安全（キャスト無し）のまま追加できるか。</li>
+<li>ケース × 操作の<strong>表</strong>で考えると分かりやすい。
+<ul>
+<li><strong>選択型（判別共用体 / ADT）</strong>: 行（ケース）が固定。<strong>操作の追加に強い</strong>、種類の追加に弱い。</li>
+<li><strong>インターフェース（サブタイプ多相）</strong>: 列（メソッド）が固定。<strong>種類の追加に強い</strong>、操作の追加に弱い。</li>
+</ul>
+</li>
+<li>両立させる解法（Visitor の拡張、Object Algebras、Tagless Final、型クラス等）はあるが、どれも複雑さを払う。実務では「<strong>どちらの軸が将来増えるか</strong>」で選ぶのが基本。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>TypeScript でドメインをモデリングするとき、「判別共用体で書くか、interface + 実装クラスで書くか」の判断根拠を整理する。</li>
+<li>最小例は Wadler の原典に倣い「式（数値リテラル・加算）」と「操作（評価・文字列化）」を使う。</li>
+</ul>
+<h2>原因（なぜトレードオフになるのか）</h2>
+<p>ケースを行、操作を列にした表を考える。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>eval</th><th>show</th><th>← 操作（列）</th></tr></thead><tbody><tr><td>Lit</td><td>✓</td><td>✓</td><td></td></tr><tr><td>Add</td><td>✓</td><td>✓</td><td></td></tr><tr><td>↑ ケース（行）</td><td></td><td></td><td></td></tr></tbody></table></div>
+<p>コードを<strong>どちらの軸で束ねるか</strong>で、追加が局所的に済む方向が決まる。</p>
+<ul>
+<li><strong>選択型</strong>: コードを「操作ごと」に束ねる（1 関数の中に全ケースの <code>switch</code>）。
+<ul>
+<li>列（操作）の追加 → 新しい関数を 1 つ書くだけ。既存コード無変更。</li>
+<li>行（ケース）の追加 → 型定義 + <strong>全操作関数</strong>の <code>switch</code> を修正。</li>
+</ul>
+</li>
+<li><strong>インターフェース</strong>: コードを「ケースごと」に束ねる（1 クラスの中に全操作のメソッド）。
+<ul>
+<li>行（ケース）の追加 → 新しいクラスを 1 つ書くだけ。既存コード無変更。</li>
+<li>列（操作）の追加 → interface + <strong>全実装クラス</strong>を修正。</li>
+</ul>
+</li>
+</ul>
+<p>片方の軸で束ねれば、もう片方の軸の追加は必ず「散らばった修正」になる。これが構造的なトレードオフの正体。</p>
+<h3>コードで見る「束ね方」の違い</h3>
+<p>同じ 2×2 の表を、それぞれの書き方で並べると、コードの塊が表のどちらの向きに対応しているかが見える。</p>
+<pre tabindex="0"><code class="language-ts">// ── 選択型: 1 関数 = 表の「列」1 本 ────────────────────
+const evaluate = (e: Expr) =&gt; {   // eval 列
+  switch (e.kind) {
+    case "lit": /* Lit × eval */
+    case "add": /* Add × eval */
+  }
+};
+const show = (e: Expr) =&gt; {       // show 列
+  switch (e.kind) {
+    case "lit": /* Lit × show */
+    case "add": /* Add × show */
+  }
+};
+
+// ── インターフェース: 1 クラス = 表の「行」1 本 ──────────
+class Lit implements Expr {       // Lit 行
+  evaluate() { /* Lit × eval */ }
+  show()     { /* Lit × show */ }
+}
+class Add implements Expr {       // Add 行
+  evaluate() { /* Add × eval */ }
+  show()     { /* Add × show */ }
+}
+</code></pre>
+<h3>弱い方向に追加すると修正が散らばる</h3>
+<p><strong>選択型に「種類（Mul）」を足す</strong> → 型定義と、<strong>すべての操作関数</strong>に手が入る。</p>
+<pre tabindex="0"><code class="language-diff"> type Expr =
+   | { kind: "lit"; value: number }
+   | { kind: "add"; left: Expr; right: Expr }
++  | { kind: "mul"; left: Expr; right: Expr };
+
+ const evaluate = (e: Expr): number =&gt; {
+   switch (e.kind) {
+     case "lit": return e.value;
+     case "add": return evaluate(e.left) + evaluate(e.right);
++    case "mul": return evaluate(e.left) * evaluate(e.right);
+     default: { const _: never = e; return _; } // ← 追加しないとここでエラー
+   }
+ };
+
+ const show = (e: Expr): string =&gt; {
+   switch (e.kind) {
+     case "lit": return String(e.value);
+     case "add": return `(${show(e.left)} + ${show(e.right)})`;
++    case "mul": return `(${show(e.left)} * ${show(e.right)})`;
+     default: { const _: never = e; return _; } // ← ここでもエラー
+   }
+ };
+ // 操作関数が N 個あれば N 箇所の修正
+</code></pre>
+<p><strong>インターフェースに「操作（simplify）」を足す</strong> → interface と、<strong>すべての実装クラス</strong>に手が入る。</p>
+<pre tabindex="0"><code class="language-diff"> interface Expr {
+   evaluate(): number;
+   show(): string;
++  simplify(): Expr;
+ }
+
+ class Lit implements Expr {  // ← 実装しないと implements でエラー
+   ...
++  simplify() { return this; }
+ }
+
+ class Add implements Expr {  // ← ここでもエラー
+   ...
++  simplify() { /* 0 + x → x など */ }
+ }
+ // 実装クラスが N 個あれば N 箇所の修正
+ // しかも実装が別パッケージにあると、そもそも修正できない
+</code></pre>
+<p>逆向き（選択型に操作を足す／インターフェースに種類を足す）は、新しい関数 or 新しいクラスを <strong>1 つ足すだけ</strong>で済む（下の「解決」参照）。</p>
+<h2>解決（どう設計するか）</h2>
+<h3>選択型（判別共用体）: 操作の追加に強い</h3>
+<pre tabindex="0"><code class="language-ts">type Expr =
+  | { kind: "lit"; value: number }
+  | { kind: "add"; left: Expr; right: Expr };
+
+const evaluate = (e: Expr): number =&gt; {
+  switch (e.kind) {
+    case "lit": return e.value;
+    case "add": return evaluate(e.left) + evaluate(e.right);
+    default: { const _: never = e; return _; } // 網羅性チェック
+  }
+};
+
+// ✅ 操作の追加: 新しい関数を書くだけ。既存コードは触らない
+const show = (e: Expr): string =&gt; {
+  switch (e.kind) {
+    case "lit": return String(e.value);
+    case "add": return `(${show(e.left)} + ${show(e.right)})`;
+    default: { const _: never = e; return _; }
+  }
+};
+
+// ❌ ケースの追加（mul）: Expr を変更 → evaluate / show の両方が修正対象
+//    ただし never チェックがコンパイルエラーで漏れを全部教えてくれる
+</code></pre>
+<h3>インターフェース: 種類の追加に強い</h3>
+<pre tabindex="0"><code class="language-ts">interface Expr {
+  evaluate(): number;
+  show(): string;
+}
+
+class Lit implements Expr {
+  constructor(private value: number) {}
+  evaluate() { return this.value; }
+  show() { return String(this.value); }
+}
+
+class Add implements Expr {
+  constructor(private left: Expr, private right: Expr) {}
+  evaluate() { return this.left.evaluate() + this.right.evaluate(); }
+  show() { return `(${this.left.show()} + ${this.right.show()})`; }
+}
+
+// ✅ ケースの追加: 新しいクラスを書くだけ。既存コードは触らない
+class Mul implements Expr {
+  constructor(private left: Expr, private right: Expr) {}
+  evaluate() { return this.left.evaluate() * this.right.evaluate(); }
+  show() { return `(${this.left.show()} * ${this.right.show()})`; }
+}
+
+// ❌ 操作の追加（simplify など）: interface を変更 → Lit / Add / Mul 全部修正
+</code></pre>
+<h3>両方の拡張を許す例: Object Algebras（TypeScript 版）</h3>
+<p>Oliveira &amp; Cook（ECOOP 2012）の手法。「ケースの集合」をジェネリックな interface にし、「操作」をその実装にする。</p>
+<pre tabindex="0"><code class="language-ts">// ケースの集合 = 代数のシグネチャ
+interface ExpAlg&lt;E&gt; {
+  lit(n: number): E;
+  add(l: E, r: E): E;
+}
+
+// 操作 = 代数の実装
+const evalAlg: ExpAlg&lt;number&gt; = { lit: n =&gt; n, add: (l, r) =&gt; l + r };
+
+// ✅ 操作の追加: 新しい実装を書くだけ
+const showAlg: ExpAlg&lt;string&gt; = { lit: n =&gt; `${n}`, add: (l, r) =&gt; `(${l} + ${r})` };
+
+// ✅ ケースの追加: interface を継承し、既存実装はスプレッドで再利用
+interface MulAlg&lt;E&gt; extends ExpAlg&lt;E&gt; { mul(l: E, r: E): E; }
+const evalMul: MulAlg&lt;number&gt; = { ...evalAlg, mul: (l, r) =&gt; l * r };
+
+// 式は「代数に対して多相な関数」として構築する
+const expr = &lt;E&gt;(a: MulAlg&lt;E&gt;) =&gt; a.mul(a.lit(2), a.add(a.lit(3), a.lit(4)));
+expr(evalMul); // 14
+</code></pre>
+<ul>
+<li>両軸の拡張が既存コード無変更で可能になる代わりに、「式が値（データ）ではなく関数になる」ためパターンマッチ・シリアライズ・デバッグがしにくい。</li>
+<li>FP 側の同系統の解法が Tagless Final、Haskell では型クラスや Data types à la carte（Swierstra 2008）。</li>
+</ul>
+<h3>実務での選び方</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>将来増えるのは？</th><th>選ぶもの</th><th>典型例</th></tr></thead><tbody><tr><td><strong>操作</strong>（ケースは閉じている）</td><td>選択型（判別共用体）</td><td>ドメイン状態（<code>Draft | Published | Archived</code>）、通信状態、コマンド/イベント、AST</td></tr><tr><td><strong>種類</strong>（操作は安定している）</td><td>インターフェース</td><td>プラグイン、ストレージアダプタ、決済手段プロバイダ、外部から実装が差し込まれる拡張点</td></tr><tr><td>両方</td><td>Object Algebras 等を検討（まずは本当に両方必要か疑う）</td><td>DSL・言語処理系</td></tr></tbody></table></div>
+<p>判断の手がかり:</p>
+<ul>
+<li><strong>閉じた世界（closed world）か開いた世界（open world）か</strong>。ケースを自分が全部知っていて、業務ルール上有限なら選択型。第三者が種類を追加する前提ならインターフェース。</li>
+<li>選択型の「種類の追加に弱い」は、TypeScript では <code>never</code> による網羅性チェックで<strong>コンパイラが修正箇所を全部列挙してくれる</strong>ため、自分のコードベース内なら実害は小さい。弱いのは「追加できない」ことではなく「既存コードの変更が必要」な点。</li>
+<li>逆にインターフェースの「操作の追加に弱い」は、実装が別パッケージ・別チームにあると変更自体ができない（公開 API の破壊的変更）。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>ケース × 操作の表を「どちらの軸で束ねるか」の選択。束ねた軸の反対側の追加が散らばる。</li>
+<li>選択型 = 操作の追加に強い（閉じた世界向き）、インターフェース = 種類の追加に強い（開いた世界向き）。</li>
+<li>両立の解法はあるがコストが高い。まず「将来どちらが増えるか」を問う。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://homepages.inf.ed.ac.uk/wadler/papers/expression/expression.txt">Philip Wadler, "The Expression Problem"（1998-11-12, Java Genericity メーリングリスト）</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Expression_problem">Wikipedia, "Expression problem"</a></li>
+<li><a href="https://eli.thegreenplace.net/2016/the-expression-problem-and-its-solutions/">Eli Bendersky, "The Expression Problem and its solutions"（2016）</a></li>
+<li>J. C. Reynolds, "User-defined types and procedural data structures as complementary approaches to type abstraction"（1975）</li>
+<li>S. Krishnamurthi, M. Felleisen, D. P. Friedman, "Synthesizing Object-Oriented and Functional Design to Promote Re-Use"（ECOOP '98）</li>
+<li>B. C. d. S. Oliveira, W. R. Cook, "Extensibility for the Masses: Practical Extensibility with Object Algebras"（ECOOP 2012） / <a href="http://ropas.snu.ac.kr/~bruno/oa/">解説ページ</a></li>
+<li><a href="https://dl.acm.org/doi/10.1145/2889443.2889448">Y. Wang, B. C. d. S. Oliveira, "The Expression Problem, Trivially!"（Modularity 2016）</a></li>
+<li>W. Swierstra, "Data types à la carte"（JFP 2008）</li>
+<li>Scott Wlaschin『関数型ドメインモデリング』— 「選択型（choice type）」の用語</li>
+</ul>
+</main>
+</body>
+</html>

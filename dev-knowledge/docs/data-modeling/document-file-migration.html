@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旧形式の文書を読み込み時に移行し、保存時のバージョンを明示する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>data-modeling</header>
+  <h1>旧形式の文書を読み込み時に移行し、保存時のバージョンを明示する</h1>
+  <figure>
+    <figcaption>旧ファイルを開くだけでディスクの name も変わるのか？</figcaption>
+    <div class="map timeline">
+      <div><b>開く前</b><span>ディスクは V1 の name。メモリに文書はない</span></div>
+      <div><b>開いた直後</b><span>ディスクは V1 の name。メモリでは V2 の title に移行済み</span></div>
+      <div><b>上書き保存後</b><span>ディスクも V2 の title。編集した表題が残る</span></div>
+    </div>
+    <p>途中で閉じて保存を取り消せば、旧アプリは元の name を読める。上書き保存した後は旧アプリが title を理解できないことがある。両方で開きたい場合は V2 の保存先を別にし、どちらのファイルを更新したかを区別する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>旧ファイルを開くときは、ファイル形式のバージョンとデータ構造を確かめ、メモリ上で現行形式に変換してから編集ルールを適用する。ディスク上のファイルを更新するタイミングは別に決める。</li>
+<li>マイグレーションがあっても、現行の保存型と編集用の型は兼用できる。両者の変更理由が違うなら、現行の保存型も独立させる。</li>
+<li>未対応のバージョンのファイルを既知の形式として保存すると情報を失い得る。読み込みを止めるか、読み取り専用にする。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>仕様書エディタで、タイトルの保存キーを <code>name</code> から <code>title</code> に変更する。ここではファイル形式のバージョン（<code>version</code>）とタイトルだけを保存する小さなファイルを使う。章などを含む実ファイルでは、それらも検証と変換の対象になる。</p>
+<pre tabindex="0"><code class="language-yaml"># 旧アプリが保存した V1
+version: 1
+name: ログイン機能
+</code></pre>
+<pre tabindex="0"><code class="language-yaml"># 新アプリが保存する V2
+version: 2
+title: ログイン機能
+</code></pre>
+<p>アプリのバージョンとファイル形式のバージョンは独立している。編集画面の表示名を変更するだけなら、ファイル側は <code>name</code> のままでもよい。V1 しか配布していない段階で、仮の V2 や V3 を定義する必要もない。</p>
+<h2>判断軸・比較</h2>
+<h3>「開く」処理はどこで何を呼ぶか</h3>
+<p>保存を担当するモジュールに「ファイルを読み、編集できる文書を返す」入口を用意する。ここではその入口を <code>openDocument</code> と呼ぶ。YAML を解析した後、どの順で処理を呼び出すかを追ってみる。</p>
+<pre tabindex="0"><code class="language-text">YAML を解析した値（未検証）
+  ↓
+decodeFile（V1 または V2 を検査）
+  ↓
+toCurrent
+  ├─ V1 なら migrateV1ToV2 を呼ぶ
+  └─ V2 ならそのまま返す
+  ↓
+DocumentMapper.toDomain
+  ├─ V2 の title を取り出す
+  └─ Document.create(title) を呼ぶ
+  ↓
+文書、または生成エラー
+</code></pre>
+<p><code>toCurrent</code> までの処理は、ファイルの仕様だけで書ける。<code>DocumentMapper.toDomain</code> が保存用の値とドメインの間をつなぎ、<code>Document.create</code> が今のルールで文書を作れるか判定する。呼び出す順番を管理する <code>openDocument</code> が、タイトルの条件をもう一度検査する必要はない。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>処理</th><th>知っていること</th><th>知らずに済むこと</th></tr></thead><tbody><tr><td>構造を検査する <code>decodeFile</code></td><td>対応するバージョン、必須のキーと値の型</td><td>タイトルが業務上有効か</td></tr><tr><td>V1 を V2 に移行する <code>migrateV1ToV2</code></td><td>V1 の <code>name</code> と V2 の <code>title</code> が対応すること</td><td>文書の作り方、ファイルのパス</td></tr><tr><td>変換する <code>DocumentMapper</code></td><td>V2 のどの値を文書の生成処理に渡すか</td><td>V1 の読み方</td></tr><tr><td>文書を作る <code>Document.create</code></td><td>タイトルが空白だけなら拒否すること</td><td>YAML の構文、ファイル形式のバージョン、旧キー</td></tr></tbody></table></div>
+<h3>V1 のドメインモデルも用意するのか</h3>
+<p><code>name</code> が <code>title</code> に変わっても、利用者にとっては同じ表題だ。このため、V1 のファイル仕様を <code>DocumentFileV1</code> として残しても、編集用の <code>DocumentV1</code> を再現する必要はない。V1 と V2 の違いを保存側で吸収すれば、新規作成と読み込みで一つの <code>Document</code> を使える。</p>
+<p>ただし、V1 には承認記録がなく、V2 では承認状態が必須なら、項目名の置き換えだけでは決まらない。次のように判断を分ける。</p>
+<ol>
+<li>読み込み側が旧ファイルから「承認記録なし」という事実を取り出す。</li>
+<li>ドメイン側が「記録なしで承認済みと扱えるか」を判定する。例えば業務規則に従い「要確認」を返す。</li>
+<li>読み込み側がその結果を反映する。判断材料が足りなければ、変換を止めて利用者に確認する。</li>
+</ol>
+<p>このとき、ドメインの判定に渡すのは承認の根拠になる情報だ。<code>version === 1</code> という判定をドメインの承認ルールに含めずに済む。</p>
+<h2>指針</h2>
+<h3>バージョンごとの構造の検査と文書の検証を分ける</h3>
+<p>V1 の <code>name</code> が空白だけの文字列だった場合を考える。文字列なので V1 の検査を通り、V2 の <code>title</code> にもそのまま移せる。しかし、現在のアプリが空白だけのタイトルを禁止していれば、文書を作る段階で失敗する。</p>
+<p>どの段階で失敗したかが分かれば、利用者に案内する内容も変わる。例えば、解析できないファイルなら形式の確認を促す。タイトルだけが問題なら、読み込んだ値を保持したまま新しいタイトルの入力を求め、もう一度文書を作ればよい。</p>
+<details>
+<summary>TypeScript の実装例を開く（V1・V2 の検証、移行、編集用の型への変換）</summary>
+<p>以下のコードは TypeScript 5.6（ES2022）を想定し、順に一つのモジュールとして読める。ファイル I/O と YAML の構文解析は省き、パーサーから受け取った値を <code>openDocument</code> に渡す。<code>as DocumentFileV1</code> と書くだけでは実行時の検査にならない。</p>
+<pre tabindex="0"><code class="language-ts">type DocumentFileV1 = Readonly&lt;{ version: 1; name: string }&gt;;
+type DocumentFileV2 = Readonly&lt;{ version: 2; title: string }&gt;;
+
+export function migrateV1ToV2(file: DocumentFileV1): DocumentFileV2 {
+  return { version: 2, title: file.name };
+}
+
+function hasOnlyKeys(raw: object, field: string) {
+  const keys = Object.keys(raw);
+  if (keys.length !== 2) {
+    return false;
+  }
+  return keys.includes("version") &amp;&amp; keys.includes(field);
+}
+
+type FileData = DocumentFileV1 | DocumentFileV2;
+type ReadError = "InvalidFile" | "UnexpectedField" | "UnsupportedVersion";
+
+export function decodeFile(raw: unknown): FileData | ReadError {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return "InvalidFile";
+  }
+  if (!("version" in raw) || !Number.isInteger(raw.version)) {
+    return "InvalidFile";
+  }
+
+  switch (raw.version) {
+    case 1:
+      if (!("name" in raw) || typeof raw.name !== "string") {
+        return "InvalidFile";
+      }
+      if (!hasOnlyKeys(raw, "name")) {
+        return "UnexpectedField";
+      }
+      return { version: 1, name: raw.name };
+    case 2:
+      if (!("title" in raw) || typeof raw.title !== "string") {
+        return "InvalidFile";
+      }
+      if (!hasOnlyKeys(raw, "title")) {
+        return "UnexpectedField";
+      }
+      return { version: 2, title: raw.title };
+    default:
+      return "UnsupportedVersion";
+  }
+}
+
+export function toCurrent(file: FileData): DocumentFileV2 {
+  if (file.version === 1) {
+    return migrateV1ToV2(file);
+  }
+  return file;
+}
+</code></pre>
+<p>この例では許可するキーを二つに限定し、未知の項目を黙って捨てない。</p>
+<p>次に現行形式から文書を作る。TypeScript は型の構造で代入の可否を判断するため、<code>title</code> がどちらも単なる文字列なら、V2 の値をそのまま <code>Document</code> として使えてしまう。ここでは検査を通った文字列だけに <a href="https://dio0550.github.io/dev-knowledge/docs/typescript/Brand%E5%9E%8B%E3%81%AFunique-symbol%E3%81%A8MappedType%E3%81%A7%E4%BB%A3%E5%85%A5%E4%B8%8D%E5%8F%AF%E3%82%92%E4%BF%9D%E8%A8%BC%E3%81%99%E3%82%8B">Brand 型</a> の印を付け、変換を飛ばすとコンパイルエラーになるようにした。</p>
+<pre tabindex="0"><code class="language-ts">declare const validTitle: unique symbol;
+type DocumentTitle = string &amp; { readonly [validTitle]: true };
+type Document = Readonly&lt;{ title: DocumentTitle }&gt;;
+
+export const Document = {
+  create(title: string): Document | "BlankTitle" {
+    if (title.trim().length === 0) {
+      return "BlankTitle";
+    }
+    return { title: title as DocumentTitle };
+  },
+};
+
+export const DocumentMapper = {
+  toDomain(file: DocumentFileV2) {
+    return Document.create(file.title);
+  },
+  toFile(doc: Document): DocumentFileV2 {
+    return { version: 2, title: doc.title };
+  },
+};
+
+export function openDocument(raw: unknown) {
+  const file = decodeFile(raw);
+  if (typeof file === "string") {
+    return { ok: false, error: file } as const;
+  }
+
+  const current = toCurrent(file);
+  const doc = DocumentMapper.toDomain(current);
+  if (typeof doc === "string") {
+    return { ok: false, error: doc } as const;
+  }
+  return { ok: true, value: doc } as const;
+}
+</code></pre>
+<p><code>migrateV1ToV2</code> は旧形式と新形式だけを知る。<code>Document.create</code> は入力が V1、V2、新規作成のどれかを知らずに同じ判断をする。<code>DocumentMapper.toFile</code> で項目を列挙すれば、後で編集用の索引を追加しても保存されない。</p>
+</details>
+<h3>開く操作と上書きする操作を分ける</h3>
+<p>ここでは V1 を開いても元のファイルは書き換えず、保存時に V2 を出力する。旧アプリでも開く必要があるなら、初回は「V2 として別名で保存」を提示する。V1 への書き戻しも保証するなら、逆変換できない編集をどう伝えるかまで決める。単に <code>version</code> を 1 に戻すだけでは V1 の読込処理は <code>name</code> を見つけられない。</p>
+<p>保存するときは、未知の項目やコメントを残す必要も確認する。拡張項目を許す仕様なら、編集しなかった項目も読み戻して保存できる仕組みが要る。YAML のコメントや書式を維持したい場合、値だけを取り出して新しいファイルを組み立てると、その情報が失われる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>確かめる入力・操作</th><th>期待する結果</th></tr></thead><tbody><tr><td>V1 の <code>name: ログイン機能</code> と V2 の <code>title: ログイン機能</code> を開く</td><td>同じ編集用の値になる。V2 に V1 用の改名は適用しない</td></tr><tr><td>V1 で <code>name</code> が数値、または <code>version</code> が欠落</td><td><code>InvalidFile</code>。V1 と推測して読み進めない</td></tr><tr><td>V1 の <code>name</code> が空白だけの文字列</td><td>形式の変換は成功し、文書の生成時に <code>BlankTitle</code> になる</td></tr><tr><td>未対応の <code>version: 3</code>、または対応するバージョンに未知の項目がある</td><td><code>UnsupportedVersion</code> または <code>UnexpectedField</code>。保存へ進まない</td></tr><tr><td>V1 を開いて閉じる</td><td>元ファイルの内容が変わらない</td></tr><tr><td>V1 を開き、V2 として保存して再度開く</td><td>編集内容が同じで、保存データに旧キー <code>name</code> が残らない</td></tr></tbody></table></div>
+<p>将来 V3 が必要になったら、V1 → V2 の入力例と期待値を残し、V2 → V3 を追加する。各段階のテストに加え、対応する最も古いバージョンのファイルを現行アプリで読み込めることもテストする。過去の型を現行型から <code>Pick</code> などで導出すると、現行型を変えた瞬間に過去の契約まで変わり得る。</p>
+<h3>現行の保存型を独立させるかは実装によって異なる</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>実装</th><th>旧形式をどう扱うか</th><th>変換後に何を使うか</th></tr></thead><tbody><tr><td>tldraw</td><td>テキスト図形の <code>align</code> を <code>textAlign</code> に改名し、別の移行で <code>text</code> を <code>richText</code> に変換する</td><td>保存用の <code>SerializedStore&lt;R&gt;</code> は編集用ストアとレコード型 <code>R</code> を共有する。スナップショットにはスキーマ情報も加わる</td></tr><tr><td>Jupyter</td><td><code>nbformat</code> の V3 → V4 変換で複数のワークシートを一つのセル列にまとめ、見出しセルを Markdown セルに変える</td><td>JupyterLab の編集用 <code>NotebookModel</code> は <code>fromJSON</code> と <code>toJSON</code> で入出力用の <code>INotebookContent</code> と変換する</td></tr></tbody></table></div>
+<p>tldraw が共有するのは個々のレコード型だ。ストア全体が保存ファイルと同じ型という意味ではない。JupyterLab では、旧形式のファイルを変換したことと、次回の保存に使うファイル形式のバージョンを利用者に知らせる処理も確認できる。</p>
+<p>自分のアプリでも、現行の保存形式を <code>{ version: 2, data: Document }</code> と定めれば、外側でファイル形式のバージョンを管理しながら中身の型を兼用できる。この場合、<code>Document</code> に必須項目を足すと既存の V2 にその項目がない問題が生じる。互換性のために既定値を決めるか、保存仕様を変えるかを検討する。</p>
+<h2>まとめ</h2>
+<p>「旧形式のファイルを読める」「現行のルールで編集できる」「旧アプリで再び開ける」は別々の保証だ。必要な保証を決めてから、保存型の共有範囲と書き込み方を選ぶ。</p>
+<h2>続けて読む</h2>
+<ul>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/document-domain-and-file-model">マイグレーションで得た保存型からドメインモデルを作る理由</a></li>
+<li><a href="https://dio0550.github.io/dev-knowledge/docs/data-modeling/document-model-folders">domain と models の分け方と移行処理の置き場所</a></li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li>tldraw <a href="https://github.com/tldraw/tldraw/blob/4ef85f2787670b6eaaf5e4f94786dac1bac9bd93/packages/store/src/lib/Store.ts">Store の保存型と読み込み処理</a> ／ <a href="https://github.com/tldraw/tldraw/blob/4ef85f2787670b6eaaf5e4f94786dac1bac9bd93/packages/tlschema/src/shapes/TLTextShape.ts">テキスト図形の移行処理</a></li>
+<li>Jupyter <a href="https://nbformat.readthedocs.io/en/latest/api.html">nbformat の変換 API</a> ／ <a href="https://github.com/jupyter/nbformat/blob/cfb73afdd2a7f358953f2a34f747fd0d0e9d6288/nbformat/v4/convert.py">V3 から V4 への変換</a></li>
+<li>JupyterLab <a href="https://github.com/jupyterlab/jupyterlab/blob/88e8203f85997960fa3f6f0a20b7eb7e6921bf49/packages/notebook/src/model.ts">NotebookModel の入出力と保存時のバージョンの案内</a></li>
+<li>TypeScript <a href="https://www.typescriptlang.org/docs/handbook/type-compatibility.html">Type Compatibility</a> ／ <a href="https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#type-assertions">Everyday Types — Type Assertions</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フック出力の素通し props を getInputProps() で束ねる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / pattern</header>
+  <h1>フック出力の素通し props を getInputProps() で束ねる</h1>
+  <figure>
+    <figcaption>列名を編集できるのに、Enter で確定できないのはなぜか？</figcaption>
+    <div class="map flow">
+      <div><b>編集フック</b><span>値の変更とキー操作の両方を用意する</span></div>
+      <div><b><code>getInputProps()</code></b><span><code>value</code>、<code>onChange</code>、<code>onKeyDown</code> などをひと組にする</span></div>
+      <div><b>入力欄</b><span>受け取った一式を同じ <code>input</code> に渡す</span></div>
+    </div>
+    <p>値と変更処理だけを手でつなぐと、文字は打てるのでキー操作の配線漏れに気付きにくい。ひと組にした後も、展開した属性の後ろで別の <code>onKeyDown</code> を指定すると元の処理が上書きされる。確定とキャンセルの両方を実際に操作して確かめる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>フックがバラバラの値を返し、親コンポーネントが個別に props として受け渡すと、素通し props が増えて Props 過多になる</li>
+<li>フック側で <code>getInputProps()</code> を返し、<code>value</code> / <code>onChange</code> / <code>onKeyDown</code> / <code>onBlur</code> / <code>ref</code> / <code>aria-*</code> を 1 オブジェクトに束ねる</li>
+<li>コンポーネントは <code>{...getInputProps()}</code> で spread するだけ。Downshift / React Hook Form と同じアプローチ</li>
+</ul></aside>
+
+<h2>問題</h2>
+<p><code>ColumnNameInput</code> が props を 13 個（<code>value</code> / <code>onChange</code> / <code>onKeyDown</code> / <code>onBlur</code> / <code>disabled</code> / <code>aria-*</code> / <code>inputRef</code> / <code>errorId</code> …）持ち、そのほぼ全部がフック出力の素通しだった。</p>
+<p>Props 過多を解消しようとして、フックの戻り値を個別に受け渡す形にした結果、コンポーネント側で別の props 過多を作ってしまう。本末転倒。</p>
+<h2>原因</h2>
+<p>フックがバラバラの値を返し、親コンポーネントがそれを個別に受け取って子へ渡す、という手続き的なパターンになっていた。</p>
+<p>フックの出力とコンポーネントの入力が 1:1 で対応しているのに、その対応を「個別の props」という粒度で毎回手で繋いでいるのが無駄。フックの内部関心（どの属性を input に渡すべきか）がコンポーネント側に漏れている。</p>
+<h2>解決</h2>
+<p>フック側で <code>getInputProps()</code> メソッドを返し、input に渡すべき属性（<code>value</code> / <code>onChange</code> / <code>onKeyDown</code> / <code>onBlur</code> / <code>ref</code> / <code>aria-*</code>）を 1 オブジェクトに束ねる。コンポーネント側は spread するだけ。</p>
+<h3>Before（素通し props が並ぶ）</h3>
+<pre tabindex="0"><code class="language-tsx">function useColumnNameInput(/* ... */) {
+  // ...
+  return { value, onChange, onKeyDown, onBlur, disabled, ref, ariaInvalid, errorId /* ... */ };
+}
+
+function ColumnNameInput() {
+  const {
+    value, onChange, onKeyDown, onBlur, disabled, ref, ariaInvalid, errorId,
+  } = useColumnNameInput(/* ... */);
+
+  return (
+    &lt;input
+      value={value}
+      onChange={onChange}
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
+      disabled={disabled}
+      ref={ref}
+      aria-invalid={ariaInvalid}
+      aria-describedby={errorId}
+    /&gt;
+  );
+}
+</code></pre>
+<h3>After（getInputProps で束ねる）</h3>
+<pre tabindex="0"><code class="language-tsx">function useColumnNameInput(/* ... */) {
+  // ...
+  const getInputProps = () =&gt; ({
+    value,
+    onChange,
+    onKeyDown,
+    onBlur,
+    ref,
+    "aria-invalid": ariaInvalid,
+    "aria-describedby": errorId,
+  });
+
+  return { getInputProps /* 表示用の値など、束ねられないものだけ個別に */ };
+}
+
+function ColumnNameInput() {
+  const { getInputProps } = useColumnNameInput(/* ... */);
+  return &lt;input {...getInputProps()} /&gt;;
+}
+</code></pre>
+<p>Props は 13 → 5 に削減。フックの内部関心（どの属性を input に渡すか）がフック側に閉じ、コンポーネントは spread するだけになる。</p>
+<h2>補足</h2>
+<ul>
+<li>これは Downshift（<code>getInputProps</code> / <code>getMenuProps</code> …）や React Hook Form（<code>register</code> の返り値 spread）と同じアプローチ。「props 返し hook」の慣行に沿っている。</li>
+<li>束ねるのは「そのまま同じ要素に渡る属性群」だけ。表示ロジックや条件分岐が必要な値まで無理に束ねない。</li>
+<li><code>getInputProps({ onChange: myHandler })</code> のように呼び出し側の値をマージできる形にしておくと、イベントハンドラの合成にも対応できる。</li>
+</ul>
+</main>
+</body>
+</html>

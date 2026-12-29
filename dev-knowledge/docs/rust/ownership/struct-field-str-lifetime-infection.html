@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>構造体フィールドに &amp;'a str を持つとライフタイムが感染する — clone ではなく所有させる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / ownership</header>
+  <h1>構造体フィールドに &amp;'a str を持つとライフタイムが感染する — clone ではなく所有させる</h1>
+  <figure>
+    <figcaption>設定を読み終えた後、ファイル名を保持できるか？</figcaption>
+    <div class="map compare">
+      <div><b><code>name: &amp;str</code></b><span>元の文字列を借りるため、その有効期間が設定にも及ぶ</span></div>
+      <div><b><code>name: String</code></b><span>読み取った文字列の所有権を設定へ移せる</span></div>
+    </div>
+    <p>関数内で作った <code>String</code> から借りたまま設定だけを返すと、関数の終了時に借り先が失われる。元の文字列をもう使わないなら、設定のフィールドへそのまま移せば複製は要らない。入力全体を保持して一時的に切り出す用途なら借用でも足りる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>構造体に <code>&amp;'a str</code> を入れると、<strong>構造体のほうが</strong>元データより長生きできなくなる。データが死ぬのではなく、構造体の置き場所が狭まる。</li>
+<li><code>'a</code> は型パラメータなので、それを含む型すべてに伝播する。これが「感染」の正体。</li>
+<li>対処は「clone しろ」ではなく「<strong>所有型にしろ</strong>」。所有型にすれば呼び出し側が move で渡せるのでコピーは起きない。</li>
+<li><code>&amp;'static str</code> は例外で、構造体に入れても実質的な制約にならない。</li>
+<li>逆に zero-copy パーサでは、ライフタイム付き構造体が正解。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>関数引数では <code>&amp;str</code> が定石なのに、同じ感覚で構造体フィールドに <code>&amp;str</code> を置くと詰む。この非対称性の理由と、所有型に切り替えるときの選択肢を扱う。</p>
+<h2>原因</h2>
+<p><code>&amp;str</code> はデータを所有しておらず、そのライフタイムは元の所有者より長くなってはいけない。ここで重要なのは<strong>制約の向き</strong>で、データ側が死ぬのではなく、借りている構造体のほうが短命に強制される。</p>
+<p>Rust には GC がないので構造体の中身を延命することはできず、構造体のほうを短命にするしかない。この「感染性」は安全性のために必要なものである。</p>
+<p>結果として起きる典型的な事故:</p>
+<ul>
+<li>構造体を関数から返せない</li>
+<li><code>Vec</code> に貯められない</li>
+<li><code>'static</code> を要求する <code>thread::spawn</code> / <code>tokio::spawn</code> に渡せない</li>
+</ul>
+<h3>感染は型パラメータとして起きる</h3>
+<p><code>'a</code> は構造体の型パラメータなので、ジェネリクスの <code>T</code> と同じように上へ伝播する。</p>
+<pre tabindex="0"><code class="language-rust">struct Excerpt&lt;'a&gt; { part: &amp;'a str }
+
+// これを持つ側も 'a を持たされる
+struct Document&lt;'a&gt; { excerpts: Vec&lt;Excerpt&lt;'a&gt;&gt; }
+
+// さらにその上も
+struct App&lt;'a&gt; { doc: Document&lt;'a&gt; }
+</code></pre>
+<p><code>&amp;str</code> を 1 個フィールドに入れただけで、それを含む型が全部ライフタイム付きになる。</p>
+<p>これは Rust チームも罠として認識しており、rust-lang/rust#104979 では、データを「参照で」構造体に持つことと Rust の参照を混同するのは初学者に非常に多く、本来持つべきでない構造体にライフタイムを導入すると深刻な結果を招き、ライフタイム注釈と制約がプログラム全体にウイルス的に波及して借用チェッカとの不必要な戦いを引き起こす、と指摘されている。そのため <code>&amp;'a T</code> ではなく <code>Box&lt;T&gt;</code>（さらに <code>String</code> / <code>Vec&lt;T&gt;</code>）を提案すべきだという議論になっている。つまり<strong>コンパイラが出す「<code>&lt;'a&gt;</code> を付けろ」という修正提案自体が初心者にとっては罠</strong>である。</p>
+<h3>関数引数が軽い理由</h3>
+<p>関数呼び出しは終われば <code>'a</code> も終わる。構造体はインスタンスが 1 個の <code>'a</code> を背負ったまま動き、フィールドが生きている間ずっと元データが借用されたままになる。NLL の「最後の使用で借用が切れる」も効きにくい。</p>
+<h2>解決</h2>
+<p>「参照が使えない → clone」ではなく、「<strong>参照が使えない → 所有型にして、コピーの要否は呼び出し側が決める</strong>」が正しい順序。所有型にすること = clone が発生すること、ではない。</p>
+<pre tabindex="0"><code class="language-rust">// これは clone ではない。呼び出し側が move してくるだけ（コスト 0）
+struct Config { name: String }
+
+impl Config {
+    fn new(name: String) -&gt; Self { Self { name } }
+}
+</code></pre>
+<p>Rust API Guidelines の C-CALLER-CONTROL どおり、所有権が必要なら所有権を受け取り、内部で clone しない。</p>
+<h3>「呼び出し側が選べる」とはどういうことか</h3>
+<p>「関数内で clone するかを外側が決める」という意味ではない。<strong>関数が所有型を受け取れば関数はもう clone せず、コピーが必要かどうかは呼び出し側の事情で決まり、呼び出し側のコードにそれが現れる</strong>、ということ。</p>
+<pre tabindex="0"><code class="language-rust">// A: &amp;str を受け取り、関数の中で clone する
+fn set_name_a(&amp;mut self, name: &amp;str) {
+    self.name = name.to_string();  // 必ずアロケーションが起きる
+}
+
+// B: String を受け取る
+fn set_name_b(&amp;mut self, name: String) {
+    self.name = name;  // 関数はコピーしない。受け取って置くだけ
+}
+</code></pre>
+<pre tabindex="0"><code class="language-rust">let s = String::from("hello");
+
+// A: s をもう使わないつもりでも必ずコピーされる。避ける手段がない
+obj.set_name_a(&amp;s);
+
+// B: 呼び出し側の状況で選べる
+obj.set_name_b(s);          // s を手放す → move だけ。コピー 0
+obj.set_name_b(s.clone());  // s を残したい → 明示的に clone。コストが見える
+</code></pre>
+<p>A の問題は 2 つ。</p>
+<ol>
+<li><strong>コピーを避けるルートが存在しない。</strong> 呼び出し側が「この <code>String</code> はもう要らない」と思っていても、<code>&amp;s</code> で渡した時点で関数が必ず新しく確保する。</li>
+<li><strong>コストがシグネチャに現れない。</strong> <code>set_name_a(&amp;s)</code> は借りているように見えるのに裏でヒープ確保している。C-CALLER-CONTROL が「借用してから clone するな」と言うのはこれが理由。</li>
+</ol>
+<p>B の代償はリテラルを渡すときの冗長さ（<code>obj.set_name_b("hello".to_string())</code>）。気になるなら <code>impl Into&lt;String&gt;</code> で折衷できる。</p>
+<pre tabindex="0"><code class="language-rust">fn set_name(&amp;mut self, name: impl Into&lt;String&gt;) {
+    self.name = name.into();
+}
+
+obj.set_name("hello");   // &amp;str → 内部で確保
+obj.set_name(s);         // String → into() は no-op。コピー 0
+</code></pre>
+<p>前提として、これは<strong>関数が所有権を必要とする場合</strong>の話。読むだけなら <code>&amp;str</code> を取るのが正解でそもそも誰も clone しない。避けるべきなのは「所有権が要るのに <code>&amp;str</code> を取って中で <code>to_string()</code> する」という組み合わせ。</p>
+<h3>所有のさせ方は一択ではない</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>選択肢</th><th>使いどころ</th></tr></thead><tbody><tr><td><code>String</code></td><td>標準。変更もする</td></tr><tr><td><code>Box&lt;str&gt;</code></td><td>所有するが不変。<code>String</code> より 1 ワード小さい（capacity なし）</td></tr><tr><td><code>Rc&lt;str&gt;</code> / <code>Arc&lt;str&gt;</code></td><td>同じ不変文字列を多数の箇所が共有する</td></tr><tr><td><code>Cow&lt;'a, str&gt;</code></td><td>借りられるときは借り、必要なときだけ確保</td></tr><tr><td><code>&amp;'static str</code></td><td><strong>例外。構造体に入れて問題ない</strong></td></tr></tbody></table></div>
+<p>文字列リテラルは <code>&amp;'static str</code> なのでプログラムの最後まで生きている。固定のエラーメッセージやトークンのように <code>'static</code> と確定している場合は、構造体に持たせても実質的な制約にならない。</p>
+<p><code>Cow&lt;'static, str&gt;</code> にしておくと、静的な文字列は <code>Cow::Borrowed</code> でアロケーションゼロ、動的な値のときだけ <code>Cow::Owned</code> に落ちる、という使い分けができる。</p>
+<h3>ライフタイム付き構造体が正解の場面</h3>
+<p>zero-copy パーサはこれが本命。AST 型に <code>String</code> ではなく <code>&amp;str</code> スライスを使い、借用チェッカが「パース結果が元データより長生きしない」ことをコンパイル時に保証する。</p>
+<p>ただし <code>'a</code> はパーサ全体に感染するので、長生きさせたい構造体では<strong>参照の代わりにインデックス（span）を持つ</strong>回避策がある。</p>
+<pre tabindex="0"><code class="language-rust">// 借用を持たないので 'static。バッファごと所有して位置だけ覚える
+struct ParserOwned {
+    input: String,
+    token_spans: Vec&lt;(usize, usize)&gt;,
+}
+</code></pre>
+<h3>落とし穴: 自己参照構造体</h3>
+<p>同じ構造体の中に <code>String</code> フィールドと、それを指す <code>&amp;str</code> フィールドを同時に持つことはできない。自己参照構造体になるため。これをやりたくなったら、上の span 方式か <code>Arc&lt;str&gt;</code> を各所に配る方式に切り替える。</p>
+<h2>まとめ</h2>
+<p>判断は「clone するかどうか」ではなく「<strong>この構造体は元データと寿命を共にしていいか</strong>」。共にしていいなら借用（zero-copy が効く）、独立させたいなら所有型、独立かつ複製もしたくないなら <code>Rc</code> / <code>Arc</code>。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://github.com/rust-lang/rust/issues/104979">Do not suggest introducing lifetime parameters in structs · rust-lang/rust#104979</a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/flexibility.html">Flexibility - Rust API Guidelines（C-CALLER-CONTROL）</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html">Validating References with Lifetimes - The Rust Programming Language</a></li>
+<li><a href="https://doc.rust-lang.org/std/borrow/enum.Cow.html">std::borrow::Cow - Rust</a></li>
+</ul>
+</main>
+</body>
+</html>

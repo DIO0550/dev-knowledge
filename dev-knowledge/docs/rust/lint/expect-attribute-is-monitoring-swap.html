@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust の</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / lint</header>
+  <h1>Rust の</h1>
+  <figure>
+    <figcaption>未使用の関数を呼び始めたら、なぜ警告が増えた？</figcaption>
+    <div class="map timeline">
+      <div><b>先行して定義</b><span><code>delete_task</code> に <code>#[expect(dead_code)]</code> を付ける</span></div>
+      <div><b>画面にボタンを追加</b><span>関数が使われ、未使用の警告が発生しなくなる</span></div>
+      <div><b>次のビルド</b><span>期待した警告が出ないことが報告される</span></div>
+    </div>
+    <p>この時点で取り除く候補は関数に付けた属性だ。テストからしか呼ばない段階なら、通常ビルドでは依然として未使用になり得る。どちらの構成で呼び出しが増えたかを見れば、属性を消すか適用範囲を絞るか判断できる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>#[expect(lint)]</code> は Rust 1.81.0（2024-09）で安定化された lint レベル。</li>
+<li><code>#[allow(lint)]</code> と違い、<strong>期待した lint が発生しなくなった瞬間に <code>unfulfilled_lint_expectations</code> 警告を出す</strong>。</li>
+<li>つまり「lint を黙らせる」と同時に「黙らせる必要がなくなったら教えてくれ」という監視を仕込む属性。</li>
+<li>一時的な抑制（リファクタ中・呼び出し元が後から追加される予定・段階的な lint 導入）に使い、消し忘れを防げる。</li>
+<li><code>#[cfg_attr(not(test), expect(...))]</code> のように <code>cfg_attr</code> と組み合わせると、特定ビルド構成だけに expect を効かせられる。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>未使用予定のメソッドに <code>#[allow(dead_code)]</code> を貼ると、後から呼び出し元を追加しても属性が残ったまま腐る。これを防ぐための <code>#[expect(...)]</code> 属性の挙動と、<code>cfg_attr</code> と組み合わせたときの意味を整理する。</p>
+<p>対象: Rust 1.81.0 以降。</p>
+<h2>原因（なぜ <code>allow</code> だと困るのか）</h2>
+<p><code>#[allow(dead_code)]</code> は対象 lint を<strong>恒久的に</strong>抑制する。</p>
+<ul>
+<li>後でメソッドが呼ばれるようになっても警告は出ない。</li>
+<li>属性自体が陳腐化したことを誰も検知しない。</li>
+<li>「Issue が解消されたら外す」というコメントは grep でしか拾えず、抜ける。</li>
+</ul>
+<p>つまり「一時的な抑制」を<strong>人間の善意とコメント</strong>だけで管理することになる。</p>
+<h2>解決（<code>#[expect(lint)]</code> で監視に切り替える）</h2>
+<p><code>#[expect(lint)]</code> は <code>allow</code> と同様に lint を抑制するが、<strong><code>expect</code> 属性によって実際に抑制された lint 警告の発火（lint emission）がなければ、その期待は満たされていない</strong>と判定される（Rust Reference）。</p>
+<p>期待が満たされない場合は <code>unfulfilled_lint_expectations</code> lint が <code>expect</code> 属性側に発火する。結果として:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>状態</th><th><code>#[allow]</code></th><th><code>#[expect]</code></th></tr></thead><tbody><tr><td>対象 lint が発生する</td><td>抑制（何も起きない）</td><td>抑制（何も起きない）</td></tr><tr><td>対象 lint が発生しない</td><td>何も起きない</td><td><strong>警告: この expect は不要</strong></td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-rust">// 問題のある例（呼び出し元が後で追加されたとき allow は腐る）
+#[allow(dead_code)]
+fn delete_task() { /* ... */ }
+// → 後で呼び出されても allow は黙って残り続ける
+
+// 推奨例（呼び出し元が追加されたら警告が出る）
+#[expect(
+    dead_code,
+    reason = "後続のタスク削除ハンドラから呼び出す予定"
+)]
+fn delete_task() { /* ... */ }
+// → 呼び出されるようになった瞬間に unfulfilled_lint_expectations が発火
+</code></pre>
+<h3><code>cfg_attr</code> との組み合わせ</h3>
+<pre tabindex="0"><code class="language-rust">#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "後続のタスク削除ハンドラから呼び出す予定"
+    )
+)]
+fn delete_task() { /* ... */ }
+</code></pre>
+<p><code>cfg_attr(条件, 属性)</code> は条件が真のときだけ属性を付ける構文。上記は「<strong>テストビルドでないとき</strong>だけ <code>expect(dead_code)</code> を効かせる」という意味になる。</p>
+<p>なぜ <code>not(test)</code> で限定するか:</p>
+<ul>
+<li>テストビルドではメソッドがテストから既に呼ばれており、<code>dead_code</code> が発生しない可能性がある。</li>
+<li>そのまま <code>#[expect(dead_code)]</code> だけだと、テストビルド時に「期待した dead_code が出ないぞ」と <code>unfulfilled_lint_expectations</code> が逆に発火してしまう。</li>
+<li>ビルド構成によって lint の発生有無が変わる場合は、<code>cfg_attr</code> で expect の適用範囲を絞る必要がある。</li>
+</ul>
+<h3><code>reason</code> パラメータ</h3>
+<p><code>expect</code> / <code>allow</code> / <code>warn</code> / <code>deny</code> / <code>forbid</code> すべての lint 属性は <code>reason = "..."</code> を受け取れる（RFC 2383 で導入）。</p>
+<ul>
+<li>人間向けのドキュメント。</li>
+<li>lint が定義レベルで発火したとき、メッセージの一部として表示される。</li>
+<li><code>#[expect]</code> の場合、外し忘れ警告が出たときに「なぜ付けたか」を即座に思い出せる。</li>
+</ul>
+<h2>関連 Clippy lint</h2>
+<p><code>expect</code> 移行を促す Clippy lint がある:</p>
+<ul>
+<li><code>clippy::allow_attributes</code>: <code>#[allow]</code> を禁止して <code>#[expect]</code> への移行を促す。</li>
+<li><code>clippy::allow_attributes_without_reason</code>: <code>#[allow]</code> に <code>reason</code> を必須化する。</li>
+</ul>
+<h2>まとめ</h2>
+<p><code>#[expect(lint)]</code> は「lint を黙らせる」属性ではなく、「黙らせる必要がなくなったら教えてくれ」という<strong>監視の入れ替え</strong>。一時的な抑制を<strong>コンパイラに管理させる</strong>ための仕組みであり、<code>#[allow]</code> の消し忘れ問題を構造的に解決する。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/reference/attributes/diagnostics.html#lint-check-attributes">The Rust Reference - Diagnostic attributes (Lint check attributes)</a></li>
+<li><a href="https://doc.rust-lang.org/rustc/lints/levels.html">The rustc book - Lint Levels</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2383-lint-reasons.html">RFC 2383 - Lint Reasons (<code>expect</code>)</a></li>
+<li><a href="https://blog.rust-lang.org/2024/09/05/Rust-1.81.0.html">Announcing Rust 1.81.0</a></li>
+<li><a href="https://rust-lang.github.io/rust-clippy/master/index.html#allow_attributes">Clippy <code>allow_attributes</code></a></li>
+</ul>
+</main>
+</body>
+</html>

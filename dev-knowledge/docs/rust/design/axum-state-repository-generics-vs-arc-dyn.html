@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>axum の State にリポジトリを持たせるときはジェネリクスを基本にし、dyn が要るなら async-trait を使う</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>axum の State にリポジトリを持たせるときはジェネリクスを基本にし、dyn が要るなら async-trait を使う</h1>
+  <figure>
+    <figcaption>テストで DB を差し替えるだけでも <code>dyn</code> が要る？</figcaption>
+    <div class="map compare">
+      <div><b>テストと本番が別</b><span>各ルーターに <code>AppState&lt;Fake&gt;</code> と <code>AppState&lt;Db&gt;</code> を渡す</span></div>
+      <div><b>同じ状態型で切り替える</b><span>起動設定で実装を選び <code>Arc&lt;dyn UserRepository&gt;</code> に入れる</span></div>
+    </div>
+    <p>テスト用のルーターを別に組み立てられるなら、それぞれの呼び出しで型を決められる。異なる実装を一つの状態型で扱う場合は、非同期メソッドの戻り値も統一する必要がある。本文の <code>async-trait</code> はそのために Future を箱に入れる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>リポジトリなどの port を axum の <code>State</code> に持たせる方法は、ジェネリクス（<code>AppState&lt;R: UserRepository&gt;</code>）か <code>Arc&lt;dyn UserRepository&gt;</code> の 2 つ。</li>
+<li>Rust 1.75 で trait 内の <code>async fn</code> が安定化したが、<code>async fn</code> を持つ trait は <strong><code>dyn</code> にできない</strong>（dyn compatible ではない）。そのまま <code>Arc&lt;dyn Trait&gt;</code> にはできない。</li>
+<li>ジェネリクスで行くなら、trait に <code>Clone + Send + Sync + 'static</code> を付け、メソッドを <code>fn ... -&gt; impl Future&lt;Output = ...&gt; + Send</code> と書く。素の <code>async fn</code> では返す Future に <code>Send</code> 境界を付けられず、axum のハンドラで使えないことがある。</li>
+<li>実行時に実装を切り替えたいなど <code>dyn</code> が必要なら、<code>async-trait</code> クレートで Future を <code>Box</code> 化する。動的ディスパッチのコストは DB 往復に比べて無視できる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>axum（0.7 / 0.8 系）で、domain に置いたリポジトリ trait の実装をハンドラに渡す方法。Rust 1.75 以降（async fn in trait / RPITIT の安定版）を前提にする。</p>
+<h2>仕組み・仕様</h2>
+<h3>パターン A：ジェネリクス（静的ディスパッチ）</h3>
+<pre tabindex="0"><code class="language-rust">// domain
+pub trait UserRepository: Clone + Send + Sync + 'static {
+    fn find(&amp;self, id: UserId)
+        -&gt; impl Future&lt;Output = Result&lt;Option&lt;User&gt;, RepoError&gt;&gt; + Send;
+}
+
+// api
+#[derive(Clone)]
+pub struct AppState&lt;R: UserRepository&gt; {
+    repo: Arc&lt;R&gt;,
+}
+
+async fn get_user&lt;R: UserRepository&gt;(
+    State(state): State&lt;AppState&lt;R&gt;&gt;,
+    Path(id): Path&lt;UserId&gt;,
+) -&gt; Result&lt;Json&lt;UserDto&gt;, ApiError&gt; {
+    let user = state.repo.find(id).await?.ok_or(ApiError::NotFound)?;
+    Ok(Json(user.into()))
+}
+
+pub fn router&lt;R: UserRepository&gt;(state: AppState&lt;R&gt;) -&gt; Router {
+    Router::new()
+        .route("/users/{id}", get(get_user::&lt;R&gt;))
+        .with_state(state)
+}
+</code></pre>
+<ul>
+<li><code>Clone + Send + Sync + 'static</code> は axum の <code>State</code> と tokio のタスクが要求する。</li>
+<li><code>async fn find(&amp;self, ...)</code> と書くと、返る Future が <code>Send</code> かどうかを trait の利用側で保証できない。<code>-&gt; impl Future&lt;Output = ...&gt; + Send</code> と書けば、実装側の <code>async fn</code> が <code>Send</code> であることが要求される。<code>trait-variant</code> クレートの <code>#[trait_variant::make(UserRepository: Send)]</code> で Send 版の trait を生成する方法もある。</li>
+<li>型パラメータはハンドラ・ルータ・<code>AppState</code> に伝染する。テストではフェイク実装を <code>R</code> に入れるだけで済む。</li>
+</ul>
+<h3>パターン B：<code>Arc&lt;dyn Trait&gt;</code>（動的ディスパッチ）</h3>
+<pre tabindex="0"><code class="language-rust">// domain
+#[async_trait::async_trait]
+pub trait UserRepository: Send + Sync {
+    async fn find(&amp;self, id: UserId) -&gt; Result&lt;Option&lt;User&gt;, RepoError&gt;;
+}
+
+// api
+#[derive(Clone)]
+pub struct AppState {
+    repo: Arc&lt;dyn UserRepository&gt;,
+}
+
+async fn get_user(
+    State(state): State&lt;AppState&gt;,
+    Path(id): Path&lt;UserId&gt;,
+) -&gt; Result&lt;Json&lt;UserDto&gt;, ApiError&gt; { /* 同じ */ }
+</code></pre>
+<ul>
+<li><code>async-trait</code> は各メソッドを <code>Pin&lt;Box&lt;dyn Future&lt;Output = ...&gt; + Send + 'async_trait&gt;&gt;</code> を返す形に書き換えるので、trait が dyn compatible になる。<code>Send</code> が不要なら <code>#[async_trait(?Send)]</code>。</li>
+<li>型パラメータが消え、ハンドラとルータがすっきりする。代わりに呼び出しごとに Future のヒープ確保と vtable 経由の呼び出しが入る。</li>
+<li><code>async-trait</code> を使わず、<code>fn find(&amp;self, id: UserId) -&gt; Pin&lt;Box&lt;dyn Future&lt;Output = ...&gt; + Send + '_&gt;&gt;</code> を手で書いてもよい。</li>
+</ul>
+<h3>比較</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>ジェネリクス</th><th><code>Arc&lt;dyn Trait&gt;</code></th></tr></thead><tbody><tr><td>実行時の切り替え</td><td>できない（型がコンパイル時に決まる）</td><td>できる（設定でバックエンドを選ぶなど）</td></tr><tr><td>型の伝染</td><td>ハンドラ・ルータ・State に型パラメータが付く</td><td>付かない</td></tr><tr><td>trait の書き方</td><td><code>impl Future + Send</code> を返す形</td><td><code>async-trait</code> か <code>Pin&lt;Box&lt;dyn Future&gt;&gt;</code></td></tr><tr><td>実行コスト</td><td>単相化されてオーバーヘッドなし</td><td>Box 確保と動的ディスパッチ（DB 往復に比べて無視できる）</td></tr><tr><td>ビルド</td><td>実装ごとに単相化される</td><td>1 つのコードで済む</td></tr></tbody></table></div>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>既定はジェネリクス。howtocodeit のヘキサゴナル解説も Bulletproof Rust Web もこの形を採る。</li>
+<li>起動時の設定で実装を選ぶ、プラグイン的に実装を並べる、型パラメータの伝染がハンドラ数に比べて重い、のどれかなら <code>Arc&lt;dyn Trait&gt;</code> にする。</li>
+<li>実装が本番とテスト用の 2 つだけなら、<code>enum Repo { Real(PgRepo), Fake(FakeRepo) }</code> にして <code>match</code> で振り分ける方法もある。trait も dyn も要らない。</li>
+<li>依存を差し替える方法そのもの（trait 注入か sans-IO か）は「<a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/dependency-substitution-trait-vs-sans-io">Rust で依存を差し替えるには「trait で注入」か「注入せず sans-IO」の2択</a>」を参照。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://blog.rust-lang.org/2023/12/28/Rust-1.75.0/">Announcing Rust 1.75.0（async fn in traits の安定化）</a></li>
+<li><a href="https://blog.rust-lang.org/2023/12/21/async-fn-rpit-in-traits/">Announcing <code>async fn</code> and return-position <code>impl Trait</code> in traits（Rust Blog, 2023-12-21）</a></li>
+<li><a href="https://docs.rs/async-trait">async-trait（docs.rs）</a></li>
+<li><a href="https://internals.rust-lang.org/t/trait-variant-crate-now-available-for-afit-and-rpitit/20050">Trait-variant crate now available for AFIT and RPITIT（Rust Internals, 2023-12）</a></li>
+<li><a href="https://www.howtocodeit.com/articles/master-hexagonal-architecture-rust">Master hexagonal architecture in Rust（howtocodeit）</a></li>
+<li><a href="https://gruberb.github.io/bulletproof-rust-web/architecture.html">Bulletproof Rust Web - Architecture</a></li>
+</ul>
+</main>
+</body>
+</html>

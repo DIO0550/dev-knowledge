@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>親リンクだけのデータから木を組むときの隣接リスト — 正体はグラフの転置</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>algorithm</header>
+  <h1>親リンクだけのデータから木を組むときの隣接リスト — 正体はグラフの転置</h1>
+  <figure>
+    <figcaption>子が親より先に届いても木を作れるのか？</figcaption>
+    <div class="map flow">
+      <div><b>受け取った順</b><span>B → A、C → A、A は根</span></div>
+      <div><b>矢印を反転</b><span>A → B と A → C を記録</span></div>
+      <div><b>根からたどる</b><span>A の欄に B と C が並ぶ</span></div>
+    </div>
+    <p>B を読んだ時点で分かるのは親の名前 A だけだ。この名前で子の一覧を先に作れば、A の本体が届くまで B を保留する必要がない。A の次に B の子を探すときも、全件を読み直さず B の欄を引けばよい。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「各要素が親への 1 本のリンクだけを持つ」データから木を組む操作の正体は、<strong>グラフの転置（transpose, Gᵀ）</strong>。CLRS の演習 22.1-3 がそのもので、隣接リスト表現なら O(V+E)、隣接行列表現なら O(V²) と明記されている。</li>
+<li>したがって隣接リストを 1 周で組み立てるのは<strong>定石</strong>。<code>HashMap&lt;親, Vec&lt;子&gt;&gt;</code> は独自の工夫ではなく、MIT 6.006 が明示する「頂点が連番でないときのハッシュテーブル版隣接リスト」そのもの。</li>
+<li>木は常に E = V−1 の<strong>疎グラフ</strong>なので、「疎なら隣接リスト」という一般則がそのまま効く。隣接行列を選ぶ余地は原理的にない。</li>
+<li>ただし <strong>「naive な O(N²) だと必ず困る」は言い過ぎ</strong>。実測では Rust の N≤3,000 で naive でも 6ms 以下。正しい主張は「<strong>同じ実装コストで線形に書けるので O(N²) を選ぶ理由がない</strong>」＋「N が 1 桁増えたときの悪化が非対称」。</li>
+<li>入力順序（親が子より後に現れる）への非依存は、<strong>2 パス方式</strong>（パス1: id だけで隣接リストを作る → パス2: root から辿る）で担保する。木を組むだけならトポロジカルソートは不要。</li>
+<li>循環参照は、パス2 の<strong>訪問ノード数が全件に満たないか</strong>を見るのが最も安く済む（追加メモリ O(1)）。</li>
+<li><code>adjacency</code> はグラフ理論の用語であって特定言語の機能名ではない。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>各要素が <code>parent</code> への 1 本のリンクだけを持つデータ（frontmatter、DB の自己参照テーブル、ファイルの親子メタデータなど）から親子ツリーを組み立てる場面。</li>
+<li>「隣接リストを毎回作り直すのは定石か」「naive 実装で本当に困るのか」「入力順序と循環参照をどう扱うか」という設計判断。</li>
+<li>言語非依存の一般論を主軸にする。Rust 固有の実装イディオムは別記事（<code>rust/design/parent-child-graph-index-arena</code>）に分ける。</li>
+</ul>
+<h2>遭遇した問題</h2>
+<p>親リンクだけを持つデータからツリーを描くには、親 → 子の逆引きが要る。</p>
+<pre tabindex="0"><code class="language-yaml"># b.md
+parent: tasks/a.md    # 上向きの情報しかない
+</code></pre>
+<p>「全件を 1 周して隣接リストを組み立てる」という設計を採ったが、その前提を裏取りしていなかった。業務コード（アルゴリズム専門ではない場面）でこの組み立て方が妥当なのか、もっと素直な方法があるのか。</p>
+<h2>原因（なぜ逆引きが必要になるのか）</h2>
+<p>「親リンクだけを持つ木」は <strong>parent pointer tree</strong> という正式に名前のついた表現形式で、その定義からして子方向に辿れない。</p>
+<blockquote>
+<p>A parent pointer tree ... is an N-ary tree data structure in which <strong>each node has a pointer to its parent node, but no pointers to child nodes</strong>.
+From any node, one can traverse to ancestors of the node, <strong>but not to any other node</strong>.</p>
+</blockquote>
+<p>つまり「子リストが欲しい」は表現形式を変換する話であり、その変換が<strong>グラフの転置</strong>にあたる。親リンクは「子 → 親」の有向辺（各頂点の出次数 ≤ 1）なので、子リストが欲しいというのは Gᵀ の隣接リストが欲しい、ということに等しい。</p>
+<h2>解決</h2>
+<h3>1. 隣接リストが定石であることの根拠</h3>
+<p><strong>根拠 1: 転置の計算量が教科書に書いてある。</strong> CLRS 演習 22.1-3（第 4 版では第 20 章）が、まさに転置グラフの構築を扱っている。隣接行列表現では行列を転置するので O(V²)。隣接リスト表現では「元のグラフの全リストを走査し、頂点 v のリストに u があれば転置側の u のリストに v を追加する」だけなので <strong>O(V + E)</strong>。</p>
+<p><strong>根拠 2: 木は常に疎グラフ。</strong> 木の同値な特徴づけの 1 つが「連結かつ辺が n−1 本」。したがって E = V−1 で、密度は (V−1)/V² ≈ 1/V。疎グラフには隣接リスト、という一般則（CLRS / CMU 15-122 / Cornell CS2112 / MIT 6.006 が一致）がそのまま適用される。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>操作</th><th>隣接リスト</th><th>隣接行列</th></tr></thead><tbody><tr><td>空間</td><td>Θ(V + E)</td><td>Θ(V²)</td></tr><tr><td>隣接判定 <code>hasEdge(u,v)</code></td><td>O(deg(u))、ハッシュ化すれば期待 O(1)</td><td><strong>O(1)</strong></td></tr><tr><td>近傍列挙 <code>neighbors(u)</code></td><td><strong>O(deg(u))</strong></td><td>O(V)</td></tr><tr><td>全辺の走査</td><td>Θ(V + E)</td><td>Θ(V²)</td></tr></tbody></table></div>
+<p>木を組む処理でやりたいのは一貫して「近傍列挙」であり、隣接行列が唯一有利な「隣接判定」は使わない。選択の余地がないのはこのため。</p>
+<p><strong>根拠 3: <code>HashMap&lt;親, Vec&lt;子&gt;&gt;</code> は標準的な実装バリアント。</strong> MIT 6.006 は隣接リストの実装をこう説明している。</p>
+<blockquote>
+<p>When vertices are uniquely labeled from 0 to |V|−1, it is common to store the top-level Set Adj within a <strong>direct access array</strong> of length |V| ... Otherwise, if the vertices are not labeled in this way, <strong>it is also common to use a hash table</strong> to map each u to Adj(u).</p>
+</blockquote>
+<p>つまり id が連番なら <code>Vec&lt;Vec&lt;Id&gt;&gt;</code>、そうでなければハッシュマップ。どちらも「隣接リスト」の範囲内で、後者を選ぶのは奇をてらった選択ではない。</p>
+<p>この「(key, value) の列を dict of lists にまとめる」操作は、言語を問わず標準ライブラリに畳み込まれている定番イディオム（group-by / bucketing）でもある。Python の <code>collections.defaultdict</code> 公式ドキュメントはまさにこの用例を掲載しており、Rust の itertools には <code>into_group_map</code> が、Java には <code>Collectors.groupingBy</code> がある。</p>
+<h3>2. コード: 2 パス方式（入力順序に依存しない）</h3>
+<p>パス1 で <strong>id しか触らない</strong>のが要点。親ノードの実体が既出かどうかを問わないので、親が子より後に現れても壊れない。</p>
+<pre tabindex="0"><code class="language-python"># パス1: 親 -&gt; 子 の隣接リストを作る。各要素を1回だけ見る -&gt; O(N)
+children = {}            # 親id -&gt; 子idの配列
+roots    = []
+for item in items:
+    if item.parent exists and item.parent in known_ids:
+        children[item.parent].append(item.id)
+    else:
+        roots.append(item.id)   # 親なし = root
+
+# パス2: root から隣接リストを辿って木にする。各ノードを1回だけ訪問 -&gt; O(N)
+def build(id):
+    return Node(id, [build(c) for c in children.get(id, [])])
+
+forest = [build(r) for r in roots]
+</code></pre>
+<p>逆に、1 パスで「親ノードのオブジェクトを探して子を突っ込む」実装は、親が未出現だと破綻するので入力順序に依存する。</p>
+<p>避けるべき naive 版（動かないわけではないが Θ(N²)）:</p>
+<pre tabindex="0"><code class="language-rust">// アンチパターン: 親ごとに全件走査 -&gt; Θ(N^2)
+for p in items {
+    let kids: Vec&lt;_&gt; = items.iter().filter(|c| c.parent == Some(p.id)).collect();
+    // ...
+}
+</code></pre>
+<h3>3. 実測: N が数百〜数千で本当に困るのか</h3>
+<p>ノード <code>i</code> の親を <code>[0, i)</code> から一様ランダムに選んだ木を生成し、<strong>入力順序をシャッフル</strong>（親が子より後に来る現実的な条件）して計測した。環境は Linux 6.18.5 / rustc 1.94.1（<code>-O</code>）/ Python 3.11.15。単位はマイクロ秒（構築 1 回あたり）。</p>
+<p>Rust:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th align="right">N</th><th align="right">naive O(N²)</th><th align="right">HashMap O(N)</th><th align="right"><code>Vec&lt;Vec&lt;_&gt;&gt;</code> O(N)</th><th align="right">CSR O(N)</th><th align="right">naive/HashMap</th></tr></thead><tbody><tr><td align="right">100</td><td align="right">8.2</td><td align="right">5.2</td><td align="right">2.5</td><td align="right">0.4</td><td align="right">1.6x</td></tr><tr><td align="right">1,000</td><td align="right">680.9</td><td align="right">63.9</td><td align="right">24.2</td><td align="right">2.5</td><td align="right">10.7x</td></tr><tr><td align="right">3,000</td><td align="right">5,986.5</td><td align="right">169.0</td><td align="right">93.9</td><td align="right">7.7</td><td align="right">35x</td></tr><tr><td align="right">10,000</td><td align="right">63,044.1</td><td align="right">575.7</td><td align="right">349.1</td><td align="right">37.1</td><td align="right">109x</td></tr><tr><td align="right">30,000</td><td align="right">570,201.9</td><td align="right">2,079.3</td><td align="right">1,160.2</td><td align="right">138.1</td><td align="right">274x</td></tr></tbody></table></div>
+<p>Python:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th align="right">N</th><th align="right">naive O(N²)</th><th align="right">defaultdict O(N)</th><th align="right">比</th></tr></thead><tbody><tr><td align="right">1,000</td><td align="right">18,616.0</td><td align="right">92.5</td><td align="right">201x</td></tr><tr><td align="right">3,000</td><td align="right">171,539.4</td><td align="right">361.0</td><td align="right">475x</td></tr><tr><td align="right">10,000</td><td align="right">2,486,624.9</td><td align="right">1,577.3</td><td align="right">1,577x</td></tr></tbody></table></div>
+<p>読み取れること:</p>
+<ul>
+<li><strong>絶対時間で見れば、数百〜数千規模では naive でも実務上問題にならないことが多い。</strong> Rust なら N=1,000 で 0.68ms、N=3,000 で 6ms。</li>
+<li><strong>ただし言語の定数倍で結論が変わる。</strong> 同じ N=3,000 が Python では 0.17 秒、N=10,000 で 2.5 秒。スクリプト言語では破綻ラインが 1 桁以上手前に来る。</li>
+<li><strong>小 N では naive が意外と健闘する。</strong> Rust の N=100 では naive が HashMap の 1.6 倍にすぎない。naive の内側ループは連続メモリの線形走査で分岐予測もプリフェッチも効くのに対し、ハッシュマップは 1 要素あたりの定数が重い。「漸近計算量が良い＝常に速い」ではない実例。</li>
+<li><strong>悪化の仕方が非対称。</strong> naive は N が 4 倍で時間 16 倍、線形版は 4 倍。Rust ですら N=30,000 で naive は 0.57 秒。データ量が想定より 1 桁増えたときに静かに死ぬのは常に O(N²) の側。</li>
+</ul>
+<p><strong>落としどころ</strong>: 線形版の実装コストは naive とほぼ同じ（むしろコードは短い）。だから「N が小さいから O(N²) でよい」ではなく「<strong>同じ手間で線形に書けるから線形で書く</strong>」が妥当な結論になる。</p>
+<p>なお、隣接リストの構築コストは O(N+E) なので、1 リクエスト内で 2 回程度構築しても実測上は十分高速（N=10,000 でも 1 回 0.58ms）。ただし本当に複数本持つ必要があるか（1 本＋ソートで済むか）は別途検討の余地がある（Rust での具体的な比較は <a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/parent-child-graph-index-arena">index ベース arena での親子グラフ表現</a> を参照）。</p>
+<h3>4. 入力順序・トポロジカルソート・循環参照</h3>
+<p><strong>トポロジカルソートは不要。</strong> 「親が子より先に来る」という入力順序の仮定は、実質トポロジカル順序を入力に要求していることに等しい。2 パス方式はこの前提を外す仕掛けなので、Kahn 法を明示的に走らせる必要はない。トポロジカルソートが要るのは「親が先」に並べ替えた配列そのものが欲しい場合だけ。</p>
+<p><strong>循環参照の検出。</strong> 親リンクのみのデータは、各頂点の出次数がちょうど 1 以下の <strong>functional graph</strong> で、構造が強い分だけ検出が単純になる。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方法</th><th>計算量</th><th>備考</th></tr></thead><tbody><tr><td><strong>到達ノード数のカウント</strong>（推奨）</td><td>O(N)、追加メモリ O(1)</td><td>root から辿った訪問数が N 未満なら、到達不能なノード群＝閉路が存在。パス2 のついでに数えるだけ</td></tr><tr><td>各ノードから親を辿り visited セットで検出</td><td>最悪 O(N²)、メモ化で O(N α(N))</td><td>union-find 併用</td></tr><tr><td>Kahn 法（入次数 0 から剥がす）</td><td>O(V+E)</td><td>剥がし終えて辺が残れば閉路あり</td></tr></tbody></table></div>
+<p>DFS ベースなら back edge の存在が閉路の証拠になるが、親リンク由来の functional graph では「到達ノード数カウント」が最も実装が軽く、追加コードがほぼゼロで済む。</p>
+<pre tabindex="0"><code class="language-rust">// パス2 で訪問数を数えるだけで循環参照が検出できる
+let mut visited = 0usize;
+let forest: Vec&lt;TreeNode&gt; =
+    roots.iter().map(|&amp;r| build_subtree(r, &amp;children, &amp;mut visited)).collect();
+if visited != items.len() {
+    return Err(format!("到達できないノードがある（循環参照の可能性）: {}/{}",
+                       visited, items.len()));
+}
+</code></pre>
+<h3>5. さらに詰めるなら CSR</h3>
+<p>id が 0..N の密な整数なら <code>Vec&lt;Vec&lt;_&gt;&gt;</code> すら不要で、2 本のフラット配列に詰められる。疎行列・グラフの世界で <strong>CSR（Compressed Sparse Row、Yale 形式）</strong> と呼ばれる標準形式で、構築は「度数を数える → 累積和でオフセット → 詰める」の 2 パス、O(N+E)（本質的に counting sort）。実測では HashMap 比で 8〜15 倍速い。</p>
+<p>ただし可読性と引き換えなので、ボトルネックだと計測できてから入れれば十分。</p>
+<h2>まとめ</h2>
+<ul>
+<li>「親リンクのみ → 木」の変換はグラフの転置であり、隣接リストを 1 周で組むのが教科書どおりの定石。木は常に疎なので隣接行列を選ぶ余地はない。<code>HashMap&lt;親, Vec&lt;子&gt;&gt;</code> は標準的な実装バリアント。</li>
+<li>naive な O(N²) は数千規模なら絶対時間では耐えることが多い。それでも線形版を選ぶ理由は「実装コストが同じ」ことと「1 桁増えたときの壊れ方が非対称」なこと。</li>
+<li>入力順序への非依存は 2 パス方式で、循環参照は到達ノード数のカウントで、それぞれ追加コストほぼゼロで担保できる。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/6afd7e9a85d7d36e204533569f9fccf6_MIT6_006S20_r09.pdf">MIT 6.006 Recitation 9: Graphs（グラフ・隣接の定義、隣接リストの実装バリアント、Θ(|V|+|E|)）</a></li>
+<li><a href="https://www.cs.cmu.edu/~rjsimmon/15122-s16/lec/23-graphs.pdf">CMU 15-122 Lecture 23: Representing Graphs（dense / sparse の定義と表現の選択）</a></li>
+<li><a href="https://www.cs.cornell.edu/courses/cs2112/2021fa/lectures/graphs/">Cornell CS2112: Graphs and graph representations（O(V+E) vs O(V²)、各操作の計算量）</a></li>
+<li><a href="https://sites.math.rutgers.edu/~ajl213/CLRS/Ch22.pdf">CLRS 第 22 章（第 4 版では第 20 章）"Representations of graphs" および演習 22.1-3（グラフの転置）。演習解答（Rutgers 大ホスト）</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Parent_pointer_tree">Wikipedia: Parent pointer tree（親リンクのみの表現の定義）</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Tree_(graph_theory)">Wikipedia: Tree (graph theory)（E = V−1、親の一意性）</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Adjacency_list">Wikipedia: Adjacency list（隣接リストの定義、密度の境界）</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Sparse_matrix">Wikipedia: Sparse matrix — CSR</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Cycle_detection">Wikipedia: Cycle detection（functional graph の ρ 形状）</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Topological_sorting">Wikipedia: Topological sorting（Kahn 法。原典: Kahn, A. B. (1962), CACM 5(11): 558–562）</a></li>
+<li><a href="https://algs4.cs.princeton.edu/42digraph/">Princeton algs4 §4.2 Directed Graphs（トポロジカル順序が存在するのは DAG のときに限る）</a></li>
+<li><a href="https://docs.python.org/3/library/collections.html#collections.defaultdict">Python 公式: collections.defaultdict（dict of lists へのグルーピング）</a></li>
+<li><a href="https://www.boost.org/doc/libs/release/libs/graph/doc/adjacency_list.html">Boost Graph Library: adjacency_list（用語が言語非依存であることの傍証）</a></li>
+</ul>
+<h3>計測条件</h3>
+<ul>
+<li>Linux 6.18.5 / rustc 1.94.1（<code>-O</code>）/ Python 3.11.15。各方式を最低 0.2 秒以上ループして 1 回あたりの時間を算出。小さい N では naive 版と線形版の結果一致を assert で検証済み。</li>
+</ul>
+</main>
+</body>
+</html>

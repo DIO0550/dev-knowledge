@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context の循環参照は context.ts への切り出しで回避する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / context</header>
+  <h1>Context の循環参照は context.ts への切り出しで回避する</h1>
+  <figure>
+    <figcaption>通知を表示するだけなのに、なぜ読み込みが一周するのか？</figcaption>
+    <div class="map flow">
+      <div><b><code>ToastProvider.tsx</code></b><span>通知欄を描画したい</span></div>
+      <div><b><code>ToastContainer.tsx</code></b><span>通知を読むための Context が欲しい</span></div>
+      <div><b>再び <code>ToastProvider.tsx</code></b><span>Context の定義もここにある</span></div>
+    </div>
+    <p>矢印をファイルの読み込み方向として追うと、最後に出発点に戻る。最後の行き先を <code>context.ts</code> に変え、そこからは表示用ファイルを読み込まないようにする。Provider と通知欄の両方で同じ Context を使いながら、依存の輪だけを切れる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>Provider ファイルに <strong>Context 定義と Provider コンポーネントを同居</strong>させると、Provider が描画する Container が Context を import した瞬間に循環参照になる。</li>
+<li><code>context.ts</code> に <strong>Context オブジェクト + <code>useXxx</code> hook だけ</strong>を切り出し、Provider と Container の両方がその共通モジュールを import する構造にすれば循環が切れる。</li>
+<li>ポイントは「<strong>Context 定義（データ）</strong>」と「<strong>Provider コンポーネント（描画）</strong>」を別ファイルに分けること。</li>
+</ul><hr></aside>
+
+
+<h2>1. 問題</h2>
+<p><code>ToastProvider</code> が <code>ToastContainer</code> を内蔵描画したい。だが以下の import 経路で循環参照が起きる。</p>
+<pre tabindex="0"><code class="language-text">ToastProvider.tsx  ──import──▶  ToastContainer.tsx
+      ▲                                │
+      └──────────import───────────────┘
+   (Container が ToastContext を import するため)
+</code></pre>
+<ul>
+<li><code>ToastContainer</code> は通知を読むため <code>ToastContext</code>（= <code>ToastProvider.tsx</code> に定義）を import する。</li>
+<li><code>ToastProvider</code> は Container を内蔵描画するため <code>ToastContainer</code> を import する。</li>
+<li>結果、<code>ToastProvider.tsx</code> ⇄ <code>ToastContainer.tsx</code> の<strong>相互 import</strong> で循環参照になる。</li>
+</ul>
+<p>循環参照は、バンドラやモジュール評価順によって <strong>import が <code>undefined</code> になる</strong>などの実行時バグを招く。</p>
+<h2>2. 原因</h2>
+<p><code>ToastProvider.tsx</code> の中に、</p>
+<ul>
+<li><code>ToastContext</code>（<code>createContext</code> の結果）と</li>
+<li><code>ToastProvider</code>（それを描画するコンポーネント）</li>
+</ul>
+<p>が<strong>同居</strong>していること。Container が欲しいのは前者（Context だけ）なのに、import すると後者を含むファイル全体（= Container を import している Provider ファイル）に依存してしまう。<strong>データ定義と描画コンポーネントが同じファイルにある</strong>のが循環の根本原因。</p>
+<h2>3. 解決</h2>
+<p>Context 定義と hook を <code>context.ts</code> に切り出し、Provider・Container の両方がそこを import する。</p>
+<pre tabindex="0"><code class="language-ts">// context.ts — 定義だけ。誰も Container/Provider を import しない
+import { createContext, useContext } from "react";
+
+export const ToastContext = createContext&lt;ToastValue | null&gt;(null);
+
+export function useToasts() {
+  const ctx = useContext(ToastContext);
+  if (ctx == null) throw new Error("useToasts must be used within ToastProvider");
+  return ctx;
+}
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// ToastProvider.tsx — Container を描画し、context.ts の Context を提供
+import { ToastContext } from "./context";
+import { ToastContainer } from "./ToastContainer";
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// ToastContainer.tsx — 通知を読むだけ。Provider は import しない
+import { useToasts } from "./context";
+</code></pre>
+<p>この構造では import の向きが <code>Provider → context ← Container</code> の <strong>一方向（共通の下位モジュールへ集約）</strong> になり、Provider ⇄ Container の相互依存が消える。</p>
+<h2>4. 判断のポイント</h2>
+<ul>
+<li><strong>循環の見分け方</strong>: 「A が B を描画するために import」かつ「B が A の定義した Context を import」なら循環候補。</li>
+<li>切り出す単位は「<strong>その Context を使う側が本当に必要とするもの</strong>」= Context オブジェクトと hook だけ。Provider コンポーネント（描画・state）は持ち込まない。</li>
+<li><code>context.ts</code> は「<strong>誰にも依存しない葉</strong>」にするのが理想。ここが他のコンポーネントを import し始めると、また循環の芽になる。</li>
+<li>一般化すると <strong>「データ定義」と「それを描画するコンポーネント」を同居させない</strong>。Provider が子（Container）を内蔵描画するパターンでは特に踏みやすい。</li>
+</ul>
+</main>
+</body>
+</html>

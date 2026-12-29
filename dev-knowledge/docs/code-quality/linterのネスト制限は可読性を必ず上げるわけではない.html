@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linterのネスト制限は可読性を「必ず」上げるわけではない</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>code-quality</header>
+  <h1>Linterのネスト制限は可読性を「必ず」上げるわけではない</h1>
+  <figure>
+    <figcaption>ネストが一段浅くなったら、何を読みやすくできたか？</figcaption>
+    <div class="map compare">
+      <div><b>条件を隠す</b><span>処理 A の中で処理 B がさらに条件を判定</span></div>
+      <div><b>終了条件を示す</b><span>空の注文なら終了し、残りで合計を計算</span></div>
+    </div>
+    <p>空の注文が来たとき、請求処理まで進むかをコードから追ってみる。関数名が処理内容を伝えなければ、深さの警告が消えても別のファイルを開く手間が増える。この問いに答えるまでにどこを読んだかが、レビューの材料になる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>「深いネスト → 読みにくい」は実証研究で概ね支持されている（読解時間・主観評価）。</li>
+<li>ただし「正しく理解できたか（正答率）」ベースでは効果が揺れ、関数分解の効果は「決定的でない」とする直近の否定的結果もある。</li>
+<li>Linterのネスト制限が保証するのは「深いネストの検知」だけで、修正の質は保証しない。機械的な関数抽出や条件反転は複雑さを移動・隠蔽するだけの場合がある。</li>
+<li>結論: 制限は「レビューすべき箇所を光らせるシグナル」として運用し、違反時の書き換え方針をチーム規約で補うのがエビデンスと整合的。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li>問い: Linter（ESLint <code>max-depth</code>、SonarQube Cognitive Complexity 等）でネスト深度に上限を設けると、コードの可読性は必ず上がるのか。</li>
+<li>「状態の比較」（浅いネスト vs 深いネストの読みやすさ）と「介入の効果」（Linterで制限を課したときに開発者が書くコードの質）を区別して整理する。</li>
+</ul>
+<h2>ネスト削減を支持するエビデンス</h2>
+<ul>
+<li>Johnson et al. (ICSME 2019): 32個のJavaメソッド・275名の統制実験。ネスト最小化は読解・理解時間を短縮し、理解への自信を高め、バグ発見能力の向上も示唆。アイトラッキングによるラボ追試でも「自信が高くなる」点は一致。</li>
+<li>Muñoz Barón et al. (ESEM 2020): Cognitive Complexity（ネスト深度に重み付けするメトリクス）のメタ分析。427スニペット・約24,000件の理解度評価で、理解時間・主観的理解しやすさと正の相関（複合変数で r ≈ 0.40）。</li>
+<li>PR分析研究 (arXiv:2309.02594): 実務の可読性改善PRで「ネスト深度3→1に削減」が典型パターンとして観測される。</li>
+</ul>
+<h2>「必ず」とは言えない理由</h2>
+<ol>
+<li><strong>正答率では効果が揺れる</strong>: Cognitive Complexityと理解タスクの正答率の相関は -0.52〜+0.57 とばらつき、加重平均は小さな負の相関（-0.13）。「速く・楽に読める」と「正しく理解できる」は別の変数。Scalabrino et al. は121メトリクスを調べ、どれも理解しやすさを正確に表現できないと結論。</li>
+<li><strong>関数抽出は可読性を上げるとは限らない</strong>: ICPC 2024の統制実験で、機能分解（単一関数 vs 複数関数）のコード理解への影響は inconclusive。ジャンプ先が増え文脈が分断されると逆効果になり得る。「最適な関数サイズ」の実証研究はほぼ無く、Goldilocks仮説自体に反論あり（Fenton &amp; Neil）。</li>
+<li><strong>早期リターンにも構造的反論がある</strong>: ネスト（インデント）を浅くしてもif自体は減らず条件の追跡量は不変。暗黙のelseを反転しながら読む必要があり「精神的スタック」の負担が増えるとの指摘（アンチ早期リターン派）。早期リターン派 vs 単一出口派で可読性・保守性・安全性の評価は割れている。</li>
+<li><strong>可読性は文脈依存</strong>: 静的メトリクスは命名の明確さ・構造の組織化・説明的意図といった開発者が実際に重視する基準を捉えられない。可読性は開発者の経験・チーム規約・タスク文脈で変わる。</li>
+</ol>
+<h2>解決（実務での落とし所）</h2>
+<ul>
+<li>Linterのネスト制限は<strong>修正方向を指定しない</strong>。開発者は (a) ガード節への整理、(b) 条件の統合・宣言的書き換え、(c) 機械的な関数抽出、(d) 条件を <code>&amp;&amp;</code> で潰す、のどれでも通過できる。(a)(b) は本質的複雑さを下げやすいが、(c)(d) は複雑さを移動させるだけ（Goodhartの法則の典型例）。</li>
+</ul>
+<pre tabindex="0"><code class="language-ts">// Linterは通るが複雑さが移動しただけの例（機械的抽出）
+function process(order: Order) {
+  if (!isValid(order)) return;
+  handleValidOrder(order); // 実体はここに深いネストが引っ越しただけ
+}
+
+// 本質的複雑さを下げる例（型で分岐自体を消す）
+type OrderState =
+  | { kind: "draft" }
+  | { kind: "confirmed"; paymentId: PaymentId }
+  | { kind: "shipped"; paymentId: PaymentId; trackingId: TrackingId };
+// 判別可能ユニオン + パースによる絞り込みで、
+// 「ネストの見た目」ではなく「条件の組み合わせ数」を減らす
+</code></pre>
+<ul>
+<li>運用指針:
+<ul>
+<li>ネスト制限は「議論すべき箇所を光らせるスモークテスト」として使う（自動修正の指示ではない）。</li>
+<li>違反時の書き換え優先順位（ガード節 → 条件統合 → 意味のある単位でのみ抽出）をチーム規約側で明文化する。</li>
+<li>TypeScriptなら判別可能ユニオン・パース境界での型絞り込みで分岐そのものを削減する方向が、上記批判を回避できる筋の良い手段。</li>
+</ul>
+</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>ネスト制限は「傾向として読みやすさに寄与する」が「必ず上げる」保証はない。検知シグナルとして使い、修正の質は規約と型設計で担保する。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://ieeexplore.ieee.org/document/8918951/">Johnson et al., "An Empirical Study Assessing Source Code Readability in Comprehension" (ICSME 2019)</a></li>
+<li><a href="https://arxiv.org/abs/2007.12520">Muñoz Barón, Wyrich, Wagner, "An Empirical Validation of Cognitive Complexity as a Measure of Source Code Understandability" (ESEM 2020)</a></li>
+<li><a href="https://dl.acm.org/doi/10.1145/3643916.3644432">"On the comprehensibility of functional decomposition: An empirical study" (ICPC 2024)</a></li>
+<li><a href="https://www.sciencedirect.com/science/article/abs/pii/S0164121222002370">Lavazza et al., "An empirical evaluation of the 'Cognitive Complexity' measure as a predictor of code understandability" (JSS 2022)</a></li>
+<li><a href="https://arxiv.org/pdf/2309.02594">"How do Developers Improve Code Readability? An Empirical Study of Pull Requests"</a></li>
+<li><a href="https://gihyo.jp/book/pickup/2022/0063">技術評論社「可読性向上の必勝パターンは存在するのか」</a></li>
+<li><a href="https://www.ninton.co.jp/archives/8065">Ninton「リーダブルコードをさらに改良する（アンチ・アーリーリターン）」</a></li>
+<li><a href="https://www.transrecog.com/diary/2025/09/02/post-3284/">TransRecog「早期returnは善か悪か ー 海外の反応は？」</a></li>
+</ul>
+</main>
+</body>
+</html>

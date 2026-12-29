@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>state を set する操作が失敗しうるとき、結果をどう扱うか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / state</header>
+  <h1>state を set する操作が失敗しうるとき、結果をどう扱うか</h1>
+  <figure>
+    <figcaption>上限 3 件の一覧に 4 件目を追加しようとしたら、どう伝えるか？</figcaption>
+    <div class="map branch" style="--end:4">
+      <div><b>追加できない条件</b><span>現在の件数が上限に達している</span></div>
+      <div><b>押す前に知らせる</b><span><code>canAdd</code> で追加ボタンを無効にする</span></div>
+      <div><b>画面に残す</b><span>次の状態にエラーを含め、上限を表示する</span></div>
+      <div><b>拒否した瞬間に知らせる</b><span>拒否時の処理を <code>onReject</code> に渡す</span></div>
+    </div>
+    <p>ボタンの有効・無効を決めるのに必要なのは、現在の状態から計算できる見込みだ。一方、更新を依頼した直後に古い一覧を読み直しても、次の画面で追加された証拠にはならない。操作の前後で何を知らせたいかを先に決める。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>React で同期的に state を更新する操作が失敗しうるとき、<strong>その場の戻り値（<code>boolean</code> や <code>Result</code>）で成否を返すスタイルは避ける</strong>のが基本。</li>
+<li>結果は戻り値ではなく、<strong>①次レンダーの state</strong>（<code>error</code> 等）・<strong>②コールバック</strong>（<code>onReject</code> 等）・<strong>③事前クエリ</strong>（<code>canAdd</code> 等）の 3 パターンで扱う。</li>
+<li><code>setState</code> は次レンダーで確定するため、同期戻り値は React の宣言的モデルと噛み合いにくい。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>React のカスタムフックで、<strong>state を更新する操作</strong>を提供する。その操作が<strong>失敗しうる</strong>(不変条件で弾く・バリデーションで拒否する)とき、成功/失敗や失敗理由を、どう呼び出し側に伝えるかという設計問題を扱う。</p>
+<p>配列への要素追加(<code>add</code>)を例に使うが、論点は add 固有ではない。オブジェクトの一部更新、単一値の差し替え、<code>remove</code> や <code>update</code> でも、「<code>setState</code> を伴う操作が条件付きで失敗しうる」なら同じ話が当てはまる。着目すべきは「コレクション操作」ではなく「<strong>set する操作の結果の扱い方</strong>」。</p>
+<h2>出発点: 同期操作の場合をどうするか</h2>
+<p><strong>非同期</strong>の操作(fetch などサーバー通信を伴うもの)で結果を受け取る方法は、
+定石がはっきりしている。<code>await</code> で待つか、コールバックで受け取るか。失敗もその経路で自然に扱える。これはよく知られている。</p>
+<p>問題は<strong>同期的に state を set するだけ</strong>の操作。ネットワークも Promise も挟まず、その場で state を更新して終わる。こういう操作で「弾いて、結果(成功/失敗・理由)を知りたい」とき、何が定石なのかは、非同期ほど語られていない。</p>
+<p>このドキュメントが扱うのはこの<strong>同期 set のケース</strong>。そして中心的な主張は次の一点:</p>
+<blockquote>
+<p><strong>React では、同期的に state を set する操作で、その場で結果を return するスタイルはあまり取らない。</strong></p>
+</blockquote>
+<p><code>Array.push</code> が <code>length</code> を返すような「set した結果をその場で返す」発想は、
+命令的な世界のもの。React の同期 set 操作では、結果は戻り値ではなく
+<strong>次レンダーの state / コールバック / 事前クエリ</strong> のいずれかで受け取るのが基本。
+以降の3パターンは、いずれもこの「戻り値で返さない」方針の具体的な形。次節は、なぜ戻り値で返すのがうまくないのかの裏付け。</p>
+<h2>なぜ素朴に「戻り値で返す」がうまくないのか</h2>
+<p>命令的なAPIは破壊的操作の戻り値で結果を返すことがある(例: <code>Array.push</code> は新しい <code>length</code> を返す)。だが React で <code>setState</code> を伴う操作にこれを持ち込むと噛み合わない。理由:</p>
+<h3>1. 真実の源(source of truth)は次レンダーの state</h3>
+<p><code>setState</code> を呼んでも、その場で新しい state が手に入るわけではない。
+結果は再レンダー後の state に現れる。操作の戻り値で結果を返すと、「戻り値」と「次レンダーの state」の2箇所に結果が存在し、どちらを見るべきか曖昧になる(真実の源の二重化)。</p>
+<h3>2. CQS(Command Query Separation)違反</h3>
+<p>state を変える操作は「コマンド」。コマンドが値も返すと、状態変更と値返却の2責務が混ざる。ただし CQS は「1つの関数が両方やるな」であって「結果を返す関数を持つな」ではない。結果を返す責務を別経路に切り出せば守れる(後述の3パターン)。</p>
+<h3>3. setState の updater 内で結果を取り出すのはアンチパターン</h3>
+<p><code>setItems(prev =&gt; ...)</code> の updater は「現在の state から次の state を計算する
+純粋関数」であるべき。updater 内で外側変数に代入したりコールバックを呼んで結果を取り出すと:</p>
+<ul>
+<li>StrictMode の開発時二重実行で updater が複数回呼ばれ、結果が壊れる/重複発火</li>
+<li>バッチング下では <code>setState</code> 直後に updater が走る保証がなく、
+戻り値の時点で結果が未確定(<code>undefined</code>)の可能性がある</li>
+</ul>
+<p>→ <strong>判定と結果の発火は、updater の「外」で行う。</strong></p>
+<h2>結果の伝え方 — 3つのパターン</h2>
+<p>「結果がどこに、いつ現れるか」で分かれる。例は配列の add だが、set する操作なら何でも同型。</p>
+<h3>パターン1: 結果自体を state として保持する</h3>
+<p>成功分の state と並んで、<strong>失敗分も state として持つ</strong>。結果が残るので、レンダー時に「弾かれた一覧」を表示し続けられる。</p>
+<pre tabindex="0"><code class="language-ts">type RejectReason = "DUPLICATE" | "LIMIT_EXCEEDED" | "INVALID";
+
+function useItemList&lt;T&gt;(keyOf: (i: T) =&gt; string | number, max?: number) {
+  const [items, setItems] = useState&lt;T[]&gt;([]);
+  const [rejections, setRejections] =
+    useState&lt;{ item: T; reason: RejectReason }[]&gt;([]);
+
+  const add = useCallback((item: T) =&gt; {        // コマンド: 何も返さない
+    const reason = findReason(items, item, keyOf, max);
+    if (reason) {
+      setRejections((prev) =&gt; [...prev, { item, reason }]);  // 失敗も state へ
+      return;
+    }
+    setItems((prev) =&gt; [...prev, item]);
+  }, [items, keyOf, max]);
+
+  return { items, rejections, add };
+}
+</code></pre>
+<ul>
+<li>結果の置き場所: <strong>state(永続)</strong> / 観測: 操作後の再レンダーで読む</li>
+<li>向く用途: 弾かれた一覧を UI に残す、後で参照する</li>
+<li>トレードオフ: state が増える。いつクリアするか(寿命)を設計する必要</li>
+</ul>
+<h3>パターン2: コールバックを受け取って結果を流す</h3>
+<p>操作にコールバックを渡し、結果をそこへ通知する。「操作が結果を返す」のではなく「フックが起きたことを通知する」構図。state には残さず、その場で発火するだけ。</p>
+<pre tabindex="0"><code class="language-ts">type AddOutcome&lt;T&gt; =
+  | { type: "ADDED"; item: T }
+  | { type: "REJECTED"; item: T; reason: RejectReason };
+
+const add = useCallback(
+  (item: T, onResult?: (o: AddOutcome&lt;T&gt;) =&gt; void) =&gt; {
+    // 判定もコールバック発火も updater の「外」で行う
+    const reason = findReason(items, item, keyOf, max);
+    if (reason) { onResult?.({ type: "REJECTED", item, reason }); return; }
+    setItems((prev) =&gt; [...prev, item]);
+    onResult?.({ type: "ADDED", item });
+  },
+  [items, keyOf, max]
+);
+</code></pre>
+<ul>
+<li>結果の置き場所: <strong>イベント(一過性)</strong> / 観測: 操作時に発火</li>
+<li>向く用途: トースト表示・ログなど「一度反応すれば終わり」の即時反応</li>
+<li>トレードオフ: 結果が残らない。判定ロジックはフック内部に閉じる
+(カプセル化と好相性)</li>
+</ul>
+<h3>パターン3: チェックと操作を分離する</h3>
+<p>判定を副作用のないクエリ(<code>validate</code> / <code>canAdd</code>)として切り出し、コマンド(<code>add</code>)と分ける。結果は<strong>操作の前に問い合わせる</strong>。CQS的に最も明快。</p>
+<pre tabindex="0"><code class="language-ts">// クエリ: 値を返すが副作用なし
+const validate = useCallback((item: T): RejectReason | null =&gt;
+  findReason(items, item, keyOf, max), [items, keyOf, max]);
+
+// コマンド: 何も返さない。内部でも防御(無条件 set を防ぐ最終ガード)
+const add = useCallback((item: T) =&gt; {
+  setItems((prev) =&gt;
+    findReason(prev, item, keyOf, max) ? prev : [...prev, item]);
+}, [keyOf, max]);
+</code></pre>
+<pre tabindex="0"><code class="language-tsx">// 呼び出し側が順序を制御。UIの事前無効化にも使える
+const reason = validate(item);
+&lt;button disabled={!!reason} onClick={() =&gt; add(item)}&gt;追加&lt;/button&gt;
+</code></pre>
+<ul>
+<li>結果の置き場所: <strong>クエリの戻り値</strong> / 観測: 操作の前に問い合わせ</li>
+<li>向く用途: 事前バリデーション、ボタンの事前無効化</li>
+<li>トレードオフ: 不変条件の判断が「外に晒される」。
+カプセル化(フック内に閉じ込める)とは相性が悪い</li>
+</ul>
+<h2>比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th></th><th>結果の置き場所</th><th>タイミング</th><th>向く用途</th><th>カプセル化</th></tr></thead><tbody><tr><td>1. state に保持</td><td>state(永続)</td><td>操作後に観測</td><td>弾かれた一覧を残す</td><td>○</td></tr><tr><td>2. コールバック</td><td>イベント(一過性)</td><td>操作時に発火</td><td>トースト・ログ等の即時反応</td><td>◎</td></tr><tr><td>3. チェック分離</td><td>クエリの戻り値</td><td>操作前に問い合わせ</td><td>事前無効化・バリデーション</td><td>△(外に晒す)</td></tr></tbody></table></div>
+<p><strong>3つは排他ではなく組み合わせられる。</strong> 例: 3で事前に止め、すり抜けた分は
+2で通知し、1で履歴も残す。選択軸は (a) 結果の寿命(一過性か永続か)、(b) 判定が操作の前に欲しいか後でいいか、(c) カプセル化をどこまで重視するか。</p>
+<h2>共通の注意点</h2>
+<h3>判定ロジックは1箇所に一元化する</h3>
+<p><code>validate</code> と <code>add</code> 内など、判定が複数箇所に重複しがち。
+ロジックを1関数にまとめ、適用する state だけ変える(<code>items</code> か updater 内の <code>prev</code> か)。</p>
+<pre tabindex="0"><code class="language-ts">const findReason = &lt;T,&gt;(
+  list: readonly T[], item: T,
+  keyOf: (i: T) =&gt; string | number, max?: number
+): RejectReason | null =&gt; {
+  if (list.some((i) =&gt; keyOf(i) === keyOf(item))) return "DUPLICATE";
+  if (max !== undefined &amp;&amp; list.length &gt;= max) return "LIMIT_EXCEEDED";
+  return null;
+};
+</code></pre>
+<h3>失敗理由は code / message を分離して構造化する</h3>
+<p><code>react-dropzone</code> の <code>FileRejection</code> がよい手本:</p>
+<pre tabindex="0"><code class="language-ts">interface FileError { message: string; code: string; }  // 表示用 / 機械可読
+interface FileRejection { file: File; errors: FileError[]; }
+</code></pre>
+<p><code>code</code>(分岐用)と <code>message</code>(表示用)を分けると、UI とロジックが疎結合になる。</p>
+<h3>state の二重管理に注意</h3>
+<p>「フック内部の state」と「呼び出し側が別に持つ state」が二重化するとズレる。react-dropzone の既知の例: 同じファイルを削除→再追加しようとすると、内部 state にまだ残っていて受理されず、拒否コールバックも呼ばれないため再追加をハンドリングできない、という報告がある。→ state は1箇所に寄せる。分けるなら判定は常に一方を基準にする。</p>
+<h2>周辺事情</h2>
+<h3>汎用リストフックは判定を持たない</h3>
+<p><code>react-use</code> / <code>@uidotdev/usehooks</code> / <code>reactuse</code> などの <code>useList</code> 系は、
+<code>push</code> が <code>void</code> で判定も通知もない。
+「何を入れてよいか」はドメイン固有なので、汎用層は素朴な set 操作だけ提供し、不変条件は自作フック(ドメイン層)に委ねる役割分担。「汎用の add は判定しない」のは、この層分離の結果であって矛盾ではない。</p>
+<h3>react-dropzone はコールバック方式の手本</h3>
+<p><code>onDrop(acceptedFiles, fileRejections, event)</code> で受理/拒否を分けて渡し、
+<code>onDropAccepted</code> / <code>onDropRejected</code> で通知する(パターン2)。
+さらに <code>acceptedFiles</code> / <code>fileRejections</code> を state としても保持(パターン1)し、1 と 2 が併存できる実例になっている。失敗理由を構造化する設計も含め、set 操作の結果通知を設計する際の参考実装として有用。</p>
+<h2>結論</h2>
+<ul>
+<li>非同期操作は <code>await</code> / コールバックで結果を受け取る定石があるが、
+<strong>同期的に state を set するだけの操作</strong>でも、React では
+<strong>その場で結果を return しない</strong>のが基本。</li>
+<li><code>setState</code> を伴う操作の結果は、「操作の戻り値で返す」より
+<strong>state に保持(1) / コールバックで通知(2) / 事前クエリ(3)</strong> の
+いずれか、または組み合わせで伝える。これは add に限らず set する操作全般に当てはまる。</li>
+<li>戻り値で返すのは、真実の源の二重化・CQS違反・updater内アンチパターンを
+招くため避ける。</li>
+<li>選び方は「結果の寿命」「判定が操作の前に欲しいか」「カプセル化の重視度」で決まる。
+カプセル化優先ならコールバック(2)、明快さと事前UI制御なら分離(3)、履歴を残すなら保持(1)。</li>
+<li>判定は1箇所に一元化、失敗理由は code/message を分離、state は1箇所に寄せる。</li>
+<li>判定と結果の発火は必ず setState updater の「外」で行う。</li>
+</ul>
+</main>
+</body>
+</html>

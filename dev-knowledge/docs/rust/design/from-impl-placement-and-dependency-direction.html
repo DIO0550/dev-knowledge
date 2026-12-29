@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From実装の「型への紐づき」と「クレート依存の向き」は別物 — 外部DTO→ドメイン変換をどこに置くか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>From実装の「型への紐づき」と「クレート依存の向き」は別物 — 外部DTO→ドメイン変換をどこに置くか</h1>
+  <figure>
+    <figcaption><code>api.into()</code> と呼べるなら、ドメインは API を知っている？</figcaption>
+    <div class="map compare">
+      <div><b><code>api-client</code> に実装</b><span>自分の <code>ApiUser</code> と、取り込んだ <code>domain::User</code> を使う</span></div>
+      <div><b><code>domain</code> に実装</b><span>自分の <code>User</code> と、取り込んだ <code>api_client::ApiUser</code> を使う</span></div>
+    </div>
+    <p>入力が ID 7 の API 応答なら、どちらに変換を書いても ID 7 のユーザーを作れる。違いは API のフィールド名が変わったとき、どのクレートのソースを直すかだ。前者ではドメインだけをビルドするときに API の型が要らない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>impl From&lt;ApiUser&gt; for User</code> を見て「User が ApiUser に依存する（逆流）」と読むのは誤読。trait impl が型に<strong>紐づく</strong>ことと、クレートが相手の型に<strong>依存する</strong>ことは別物。</li>
+<li>依存（<code>use</code>）の向きを決めるのは「<strong>impl ブロックを物理的にどのクレートに置いたか</strong>」。型の組み合わせ <code>From&lt;ApiUser&gt; for User</code> 自体は向きを決めない。</li>
+<li>同じ <code>impl From&lt;ApiUser&gt; for User</code> でも、<code>domain</code> に置けば <code>domain → api-client</code> の逆流、<code>api-client</code> に置けば <code>api-client → domain</code> の正しい向きになる。</li>
+<li>Rust の trait impl は<strong>型定義から物理的に切り離せる</strong>（C++ のメンバ関数と決定的に違う点）。だから「User に紐づく変換」を書きつつ「domain は ApiUser を知らない」を両立できる。</li>
+<li>孤児ルール（E0117）は「impl のどこかにローカル型が1つあるか」で判定。<code>api-client</code> に置けば <code>ApiUser</code> がローカルなので合法。RFC 2451 の <code>impl From&lt;Foo&gt; for Vec&lt;i32&gt;</code> がこの形の公式例。</li>
+<li><code>Into</code> 直書きは Clippy <code>from_over_into</code> に引っかかる。<code>From</code>（失敗するなら <code>TryFrom</code>）を書くのが定石。</li>
+<li>別軸: <strong>実装は <code>From</code>、呼び出しは <code>.into()</code></strong> が両取り。<code>.into()</code> は主語が外部DTOになり「依存が逆転していないように見える」。Clippy は <code>impl Into</code> を書くのを止めるだけで <code>.into()</code> の呼び出しは妨げない。公式 API Guidelines も <code>from_</code> より <code>into_</code>/<code>.into()</code> 呼び出しを ergonomic として推奨。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>外部API境界型（DTO, 例 <code>ApiUser</code>）を内部ドメイン型（例 <code>User</code>）へ変換するとき、<code>From</code>/<code>Into</code>/<code>TryFrom</code> の実装をどこに置くべきか。とくに「<code>From</code> をドメイン型に実装すると依存が逆流するのでは？」という直感の真偽を、Rust の言語仕様（trait impl の所在）と孤児ルールに照らして確定させる。</p>
+<h2>原因（なぜ「逆流して見える」のか）</h2>
+<p><code>User::from(api)</code> という呼び出しの構文が「User が主体、ApiUser が引数」に見えるため、「User 型が ApiUser に依存している」と読みたくなる。これは C++ 的な「メソッドはクラス定義の中に属する」というメンタルモデルに由来する。</p>
+<p>C++ なら正しい。<code>User::from(api)</code> を書くには <code>User</code> クラス定義の中に <code>from</code> を書くしかなく、<code>User</code> の定義が <code>ApiUser</code> を知る＝逆流する。</p>
+<p>しかし Rust の <strong>trait impl は独立したアイテム</strong>であり、型の定義とは別ファイル・別クレートに置ける。<code>struct User { ... }</code>（型定義）と <code>impl From&lt;ApiUser&gt; for User { ... }</code>（変換ロジック）は分離できる。よって「型に紐づく」ことと「型の定義クレートが依存する」ことがイコールにならない。ここがメンタルモデルのズレの正体。</p>
+<h2>解決（置き場所で依存方向を制御する）</h2>
+<p>変換 impl を <strong>api-client クレート側</strong>に置く。こうすると <code>domain</code> は <code>ApiUser</code> を一切知らずに済む。</p>
+<pre tabindex="0"><code class="language-rust">// ══ crate: domain （Cargo.toml に api-client 依存なし）══
+// domain/src/lib.rs ── ApiUser の文字は一つも出てこない
+pub struct User {
+    pub id: u64,
+    pub name: String,
+}
+
+impl User {
+    pub fn new(id: u64, name: String) -&gt; Self {
+        User { id, name }
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-rust">// ══ crate: api-client （Cargo.toml に domain = { path = "../domain" }）══
+// api-client/src/lib.rs
+use domain::User;          // ← api-client → domain。これが唯一の依存の矢印
+
+pub struct ApiUser {
+    pub id: i64,
+    pub full_name: String,
+}
+
+// impl をこのクレートに置く。ApiUser がローカル型なので孤児ルールOK。
+impl From&lt;ApiUser&gt; for User {
+    fn from(api: ApiUser) -&gt; User {
+        User::new(api.id as u64, api.full_name)
+    }
+}
+</code></pre>
+<p>検算（依存方向）:</p>
+<ul>
+<li><code>domain/src/lib.rs</code> に <code>ApiUser</code> は出てこない。<code>domain/Cargo.toml</code> に <code>api-client</code> も書かれていない。</li>
+<li>→ <code>cargo build -p domain</code> は <code>api-client</code> 無しで通る → <strong>domain は api-client を知らない</strong>。</li>
+<li><code>User::from(api)</code> の <strong>実体</strong>（<code>fn from</code> の中身）は api-client 側にあり、<code>User</code> 型の定義には <code>from</code> は含まれない。</li>
+</ul>
+<h3>NG パターン: 同じ impl を domain に置く</h3>
+<pre tabindex="0"><code class="language-rust">// domain/src/mappers.rs （これはダメ）
+use api_client::ApiUser;   // ← domain が api-client を use ＝ domain → api-client の逆流
+impl From&lt;ApiUser&gt; for User { /* ... */ }
+</code></pre>
+<p>型の組み合わせは上の OK 例と<strong>全く同じ</strong> <code>From&lt;ApiUser&gt; for User</code>。違うのは置き場所だけ。これで依存方向が真逆になる。</p>
+<h3>孤児ルール（E0117）の判定基準</h3>
+<p><code>impl&lt;P&gt; Trait&lt;T0..Tn&gt; for P0</code> は「<code>Trait</code> 自身がローカル」または「<code>P0..Pn</code> のどこかにローカル型が1つ以上ある」なら合法。判定は <strong>impl が置かれたクレート</strong>に対して行われる（上流の impl は対象外）。</p>
+<ul>
+<li><code>api-client</code> に <code>impl From&lt;ApiUser&gt; for User</code>: <code>ApiUser</code> がローカル → 合法。</li>
+<li>RFC 2451 の公式例 <code>impl From&lt;Foo&gt; for Vec&lt;i32&gt;</code> と同型（<code>Foo</code>=ローカル の役割を <code>ApiUser</code> が果たす）。<code>i32</code> が std であることは無関係で、効いているのは「ローカル型が1つあるか」だけ。</li>
+<li>注意: ローカル型がジェネリック（<code>MyVec&lt;T&gt;</code>）だと E0210 のカバレッジ規則が追加でかかる。非ジェネリックな struct なら無関係。</li>
+</ul>
+<h3>Into ではなく From を使う（Clippy）</h3>
+<p><code>impl Into&lt;User&gt; for ApiUser</code> は Clippy <code>from_over_into</code> で警告される。<code>From</code> を実装すれば標準ライブラリのブランケット実装で <code>Into</code> が自動的に手に入る（逆は成立しない）ため、<code>From</code> 側を実装するのが定石。変換が失敗しうるなら <code>From</code> → <code>TryFrom</code> に読み替える（<code>TryFrom</code> を実装すれば <code>TryInto</code> が無料で付く）。</p>
+<h3>「実装は From、呼び出しは .into()」が両取り</h3>
+<p>これは別軸の話。実装する trait（<code>From</code>）と、変換を呼ぶときの構文（<code>.into()</code>）は分けて考えられる。</p>
+<p>呼び出し側のコードの「主語」に注目すると、見た目の自然さが変わる:</p>
+<pre tabindex="0"><code class="language-rust">// A: User::from(api) — 文の主語が User（内部ドメイン）。
+//    「内部ドメインが外部DTOを取り込む」風に読め、依存が内→外に見える錯覚を生む。
+let user = User::from(api);
+
+// B: api.into() — 文の主語が api（外部DTO）。
+//    「外部DTOが内部ドメインへ出ていく」風に読め、変換の向き（外→内）と主語が一致する。
+let user: User = api.into();
+</code></pre>
+<p>依存方向の実体はどちらも同じ impl（api-client 側、向きは api→domain で正しい）。違うのは<strong>読んだときの主語の自然さ</strong>だけ。<code>.into()</code> の方が「依存が逆転していないように見える」。</p>
+<p>重要なのは、この選択がノーコストであること。Clippy <code>from_over_into</code> は「<code>impl Into</code> を<strong>書く</strong>な」という lint であって、「<code>.into()</code> を<strong>呼ぶ</strong>な」ではない。したがって:</p>
+<ul>
+<li><strong>実装</strong>は <code>impl From&lt;ApiUser&gt; for User</code>（Clippy も満足、<code>Into</code> は自動で付く）</li>
+<li><strong>呼び出し</strong>は <code>api.into()</code>（主語が外部DTOで変換の流れと一致、読みやすい）</li>
+</ul>
+<p>の組み合わせが成立する。<code>From</code> を実装してあるから <code>.into()</code> が自動で生えており、呼ぶ側はそちらを使えばよい。</p>
+<h4>コミュニティ・公式ガイドラインの後押し</h4>
+<p>この「呼び出しは <code>.into()</code> を好む」流儀は個人の好みにとどまらず、公式の Rust API Guidelines が同方向を推奨している:</p>
+<ul>
+<li>迷ったら <code>from_</code> より <code>to_</code> / <code>as_</code> / <code>into_</code> を選べ。理由は、その方が使い勝手がよく、他のメソッドとチェインできるから（C-CONV-SPECIFIC）。</li>
+<li><code>.into()</code> のようなトレイトメソッドは import や型修飾なしに、適切な型の値さえあれば呼べる。<code>Type::from(x)</code> は型名を書く必要があるが、<code>x.into()</code> は文脈で変換先が決まる場面（関数引数など）では型注釈すら不要。</li>
+</ul>
+<pre tabindex="0"><code class="language-rust">fn save(user: User) { /* ... */ }
+
+let api: ApiUser = /* ... */;
+save(api.into());   // 引数型が User と分かるので into() で十分、型注釈も不要
+</code></pre>
+<p>ただし <code>.into()</code> は変換先が文脈から推論できないと型注釈（<code>let user: User = ...</code>）が要る。一方 <code>User::from(api)</code> は「何から何へ」が一目で分かる自己文書性がある。チェイン・引数渡しでは <code>.into()</code>、変換を強調したい単独行では <code>::from()</code>、と使い分けるのが実務的。</p>
+<h4>補足: 「より specific な型の側に変換を置く」原則との関係</h4>
+<p>API Guidelines は「2つの型のうち、より specific（不変条件や解釈を多く持つ）な型の側に変換を置け」とも述べている（例: <code>str</code> は <code>&amp;[u8]</code> より specific なので、<code>str</code> 側に <code>as_bytes</code> と <code>from_utf8</code> を置く）。</p>
+<p>これを外部DTO↔ドメインに当てはめると、不変条件を持つ<strong>ドメイン型 <code>User</code> の方が specific</strong>。原則通りなら変換は <code>User</code> 側＝domain に置きたくなる——が、それをやると依存が逆流する。ここで「specific な型の側に置く」原則と「依存は内向き」原則が衝突する。実務では後者（依存方向）を優先し、変換を api-client / acl 側に追い出すのが一般的。この衝突こそ、単純な値変換（std 内で完結）とレイヤー分割アーキテクチャ（クレート境界をまたぐ）で最適解が変わる理由。</p>
+<h3>判断マトリクス</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>書き方</th><th>置き場所</th><th>孤児ルール</th><th>依存方向</th><th>Clippy</th></tr></thead><tbody><tr><td><code>impl From&lt;ApiUser&gt; for User</code></td><td><strong>api-client</strong></td><td>✅</td><td>✅ api→domain</td><td>✅</td></tr><tr><td><code>impl From&lt;ApiUser&gt; for User</code></td><td>domain</td><td>✅</td><td>❌ 逆流</td><td>✅</td></tr><tr><td><code>impl Into&lt;User&gt; for ApiUser</code></td><td>api-client</td><td>✅</td><td>✅</td><td>⚠️ from_over_into</td></tr><tr><td>専用 acl クレートに impl</td><td>acl</td><td>❌ 全部他クレートで孤児</td><td>✅</td><td>—</td></tr></tbody></table></div>
+<ul>
+<li>結論: <strong><code>From</code>（失敗するなら <code>TryFrom</code>）を api-client 側に置く</strong>のが、孤児ルール・依存方向・Clippy の三拍子をクリアする。</li>
+<li>専用の acl 層に置きたい場合、トレイト impl は全型が他クレートで孤児ルールに阻まれるため、<strong>ただの変換関数</strong> <code>fn to_domain_user(api: ApiUser) -&gt; Result&lt;User, _&gt;</code> にする。</li>
+</ul>
+<h2>まとめ</h2>
+<ul>
+<li>trait impl は型に<strong>紐づく</strong>が、依存は impl の<strong>置き場所</strong>が背負う。型定義から impl を切り離せるのが Rust と C++ の決定的な差。</li>
+<li><code>User::from(api)</code> と呼べることは依存逆流の証拠にならない（<code>String::from(&amp;str)</code> でも <code>str</code> は <code>String</code> に依存しない、と同じ構造）。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://rust-lang.github.io/rfcs/2451-re-rebalancing-coherence.html">RFC 2451: Re-Rebalancing Coherence</a></li>
+<li><a href="https://rust-lang.github.io/rust-clippy/master/index.html#from_over_into">Clippy <code>from_over_into</code></a></li>
+<li><a href="https://www.lurklurk.org/effective-rust/casts.html">Effective Rust - Item 5: Prefer <code>From</code> over <code>Into</code></a></li>
+<li><a href="https://rust-lang.github.io/api-guidelines/naming.html">Rust API Guidelines - Naming (C-CONV-SPECIFIC)</a></li>
+</ul>
+</main>
+</body>
+</html>

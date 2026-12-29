@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot の独自設定は @ConfigurationProperties の record にまとめ @Value は単発の値だけに使う</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / config</header>
+  <h1>Spring Boot の独自設定は @ConfigurationProperties の record にまとめ @Value は単発の値だけに使う</h1>
+  <figure>
+    <figcaption>接続先と待ち時間がセットで必要なら、いつ検査するか？</figcaption>
+    <div class="map flow">
+      <div><b>設定ファイル</b><span>接続先と 2s を指定</span></div>
+      <div><b>起動時</b><span>同じ接頭辞の値を一つの record に束ねて検査</span></div>
+      <div><b>利用時</b><span>クライアントが設定一式を受け取る</span></div>
+    </div>
+    <p>例えば接続先が空なら起動を止める検証を加えておく。最初の注文が届いてから接続に失敗する場合と違い、配備直後に設定漏れが分かる。record を定義しただけで空文字まで拒否されるわけではない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>自分のコンポーネント用に設定キーを複数定義するなら <code>@ConfigurationProperties</code> にまとめる。Spring Boot 公式リファレンスがそう推奨しており、<code>@Value</code> は単発の値か SpEL が要るときに限る。</li>
+<li>Boot 4 での定石の形は「record ＋ コンストラクタバインド ＋ <code>@Validated</code> ＋ <code>@DefaultValue</code>」。コンストラクタが 1 つなら <code>@ConstructorBinding</code> は要らない。</li>
+<li>登録はアプリ本体ならメインクラスの <code>@ConfigurationPropertiesScan</code>、条件付きで有効にしたい・ライブラリ的なコードなら <code>@EnableConfigurationProperties</code>。コンストラクタバインドの型は <code>@Component</code> や <code>@Bean</code> では作れない。</li>
+<li><code>spring-boot-configuration-processor</code> を入れて IDE 補完用のメタデータを生成する。record の各項目の説明はクラスの Javadoc の <code>@param</code> に書く。</li>
+<li>OSS の実態では、大規模アプリの既存コードはまだ JavaBean（setter）型が多数派で <code>@Value</code> が大量に残る例もある。record は公式サンプル・新規コード・最近のガイドが推す形である。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Boot 4.2.0 / Spring Framework 7.1.0（2026-12-08 時点の最新）。3.x でもほぼ同じだが、4.1・4.2 での変更点は本文で明記する。</li>
+<li>扱うのは「アプリが自分で定義する設定キー」の受け取り方。プロファイルや <code>application.yml</code> の分け方は <a href="https://dio0550.github.io/dev-knowledge/docs/java/config/spring-boot-profiles-and-application-yaml">プロファイルと application.yml の分け方</a>、テストでの上書きは <a href="https://dio0550.github.io/dev-knowledge/docs/java/testing/spring-boot-test-properties-and-profiles">テスト用のプロパティとプロファイル</a> を参照。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>@Value と @ConfigurationProperties</h3>
+<p>公式リファレンスの比較表は次のとおり。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>機能</th><th><code>@ConfigurationProperties</code></th><th><code>@Value</code></th></tr></thead><tbody><tr><td>緩いバインド（relaxed binding）</td><td>あり</td><td>限定的</td></tr><tr><td>メタデータ（IDE 補完）</td><td>あり</td><td>なし</td></tr><tr><td>SpEL 評価</td><td>なし</td><td>あり</td></tr></tbody></table></div>
+<p>その上で公式は「自分のコンポーネント用に設定キーの集合を定義するなら、<code>@ConfigurationProperties</code> を付けた POJO にまとめることを推奨する」と書いている。型安全で、キーの一覧が 1 クラスで見え、検証とデフォルト値も同じ場所に置ける。</p>
+<p><code>@Value</code> を使う場合でもキーは kebab-case（<code>${demo.item-price}</code>）で書く。こう書くと <code>demo.itemPrice</code> や環境変数 <code>DEMO_ITEMPRICE</code> にもマッチするが、逆に <code>${demo.itemPrice}</code> と書くと <code>demo.item-price</code> にはマッチしない。</p>
+<h3>record かクラス（setter）か</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>record（コンストラクタバインド）</th><th>JavaBean（setter）</th></tr></thead><tbody><tr><td>不変性</td><td>不変。起動後に書き換えられない</td><td>setter が公開されるので書き換え可能</td></tr><tr><td>デフォルト値</td><td><code>@DefaultValue</code></td><td>フィールド初期化子</td></tr><tr><td>ネスト</td><td>ネストした record もコンストラクタでバインドされる</td><td>getter で返すインスタンスを用意する</td></tr><tr><td>生成方法の制約</td><td><code>@ConfigurationPropertiesScan</code> か <code>@EnableConfigurationProperties</code> で登録する必要がある</td><td><code>@Component</code> や <code>@Bean</code> でも可</td></tr><tr><td>向く場面</td><td>新規コード全般</td><td>既存コード、<code>@Bean</code> メソッドでサードパーティ型にバインドする場合</td></tr></tbody></table></div>
+<p>JetBrains の IntelliJ IDEA ブログ（Spring Boot Configuration Management Best Practices）も「ほとんどのアプリ設定では Java の record が望ましい」とし、散らばった <code>@Value</code> は「プロパティ名の発見・検証・リファクタを難しくする」と書いている。</p>
+<h3>OSS の実態（2026-12 時点、shallow clone して grep で集計）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>Boot</th><th><code>@ConfigurationProperties</code></th><th>うち record</th><th><code>@Value</code></th></tr></thead><tbody><tr><td>spring-petclinic-microservices</td><td>4.2.0</td><td>1</td><td>1</td><td>0</td></tr><tr><td>spring-modulith examples</td><td>4.2.0</td><td>1</td><td>1</td><td>0</td></tr><tr><td>halo</td><td>4.2.0</td><td>2</td><td>0</td><td>0</td></tr><tr><td>apollo</td><td>4.1.1</td><td>10</td><td>0</td><td>14</td></tr><tr><td>conductor</td><td>4.1.1</td><td>58</td><td>0</td><td>30</td></tr><tr><td>thingsboard</td><td>4.1.3</td><td>29</td><td>0</td><td>983</td></tr></tbody></table></div>
+<ul>
+<li>大規模アプリ 5 つ（halo / thingsboard / apollo / conductor / shenyu）の合計で setter 型は約 108 クラス、record は 3 クラスだった。歴史の長いコードベースは移行していない。</li>
+<li>登録方法は <code>@EnableConfigurationProperties</code> が 7 リポジトリ、<code>@ConfigurationPropertiesScan</code> は 2 リポジトリだけだった。ただし前者の多くはライブラリ的なモジュールや条件付き有効化で使われている。</li>
+<li>thingsboard は 2,800 行の設定ファイルに <code>${ENV:default}</code> 形式のプレースホルダを 1,000 個以上持ち、それを <code>@Value</code> で受けている。キーの所在を追うのが難しくなる典型例である。</li>
+</ul>
+<p>つまり「record ＋ <code>@ConfigurationProperties</code>」は公式と新規コードの主流であり、既存の大規模コードの主流ではない。新しく書くなら record を選んでよい。</p>
+<h2>指針</h2>
+<h3>1. 定石の形</h3>
+<pre tabindex="0"><code class="language-java">/**
+ * 外部サービス呼び出しの設定。
+ *
+ * @param endpoint 呼び出し先の URL
+ * @param timeout 読み取りタイムアウト
+ * @param maxPayload 送信できる最大サイズ
+ * @param security 認証設定
+ */
+@ConfigurationProperties("my.service")
+@Validated
+public record MyServiceProperties(
+        @NotNull URI endpoint,
+        @DefaultValue("30s") Duration timeout,
+        @DefaultValue("10MB") DataSize maxPayload,
+        @DefaultValue @Valid Security security) {
+
+    public record Security(
+            String username,
+            String password,
+            @DefaultValue("USER") List&lt;String&gt; roles) {
+    }
+}
+</code></pre>
+<pre tabindex="0"><code class="language-yaml">my:
+  service:
+    endpoint: "https://api.example.com"
+    timeout: 5s
+    security:
+      username: app
+</code></pre>
+<ul>
+<li><code>Duration</code> は <code>10s</code> のような表記・ISO-8601・数値（既定はミリ秒、<code>@DurationUnit</code> で変更）を受け付ける。<code>DataSize</code> は <code>10MB</code> や数値（既定はバイト）。</li>
+<li>ネストした型はプロパティが 1 つも無いと <code>null</code> になる。常にインスタンスが欲しければ空の <code>@DefaultValue</code> を付ける。4.1 からは YAML の <code>security: {}</code> のような空の値でも、デフォルト値の入ったインスタンスが作られる。</li>
+<li>4.2 から <code>@DefaultValue</code> の中でプロパティプレースホルダが解決されるようになった。</li>
+<li><code>@DefaultValue</code> の値は <code>Environment</code> には入らない。同じキーを <code>@Value</code> や <code>@ConditionalOnProperty</code> で読む箇所があれば、そちらにも別途デフォルトが要る。</li>
+<li>検証には <code>spring-boot-starter-validation</code> などで Bean Validation の実装をクラスパスに置く。ネストした型まで検証するにはフィールドに <code>@Valid</code> を付ける。</li>
+<li>公式は <code>Optional</code> をプロパティの型に使うことを推奨していない（4.1 で値なしの <code>Optional</code> は <code>null</code> ではなく <code>Optional.empty()</code> になったが、推奨ではない点は変わらない）。</li>
+<li>公式は <code>@ConfigurationProperties</code> の型が他の Bean を注入しないことも推奨している。環境から値を受け取るだけの入れ物に保つ。</li>
+</ul>
+<h3>2. 登録方法</h3>
+<pre tabindex="0"><code class="language-java">@SpringBootApplication
+@ConfigurationPropertiesScan
+public class MyApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(MyApplication.class, args);
+    }
+}
+</code></pre>
+<ul>
+<li>アプリ本体はメインクラスに <code>@ConfigurationPropertiesScan</code> を付けるのが公式の典型例である。</li>
+<li>自作のオートコンフィグや、条件付き（<code>@ConditionalOn...</code> / <code>@Profile</code>）で有効にしたい型は、その <code>@Configuration</code> に <code>@EnableConfigurationProperties(MyServiceProperties.class)</code> を付ける。</li>
+<li>サードパーティのクラスに値をバインドしたいときは、<code>@Bean</code> メソッドに <code>@ConfigurationProperties("prefix")</code> を付ける。この場合は setter 型になる。</li>
+</ul>
+<h3>3. メタデータ生成</h3>
+<pre tabindex="0"><code class="language-xml">&lt;plugin&gt;
+    &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
+    &lt;artifactId&gt;maven-compiler-plugin&lt;/artifactId&gt;
+    &lt;configuration&gt;
+        &lt;annotationProcessorPaths&gt;
+            &lt;path&gt;
+                &lt;groupId&gt;org.springframework.boot&lt;/groupId&gt;
+                &lt;artifactId&gt;spring-boot-configuration-processor&lt;/artifactId&gt;
+            &lt;/path&gt;
+        &lt;/annotationProcessorPaths&gt;
+    &lt;/configuration&gt;
+&lt;/plugin&gt;
+</code></pre>
+<pre tabindex="0"><code class="language-groovy">dependencies {
+    annotationProcessor "org.springframework.boot:spring-boot-configuration-processor"
+}
+</code></pre>
+<ul>
+<li>Lombok を併用するなら Lombok のプロセッサを先に並べる。</li>
+<li>4.0 から、別モジュールにあるネスト型や基底型にも完全なメタデータを出せる <code>@ConfigurationPropertiesSource</code> が加わった。</li>
+</ul>
+<h3>4. 環境変数との対応</h3>
+<ul>
+<li>キーは小文字 kebab-case で書くのが公式推奨である。<code>prefix</code> 属性も kebab-case でなければならない。</li>
+<li>環境変数名は「<code>.</code> を <code>_</code> に置き換え、<code>-</code> を取り除き、大文字にする」。<code>my.service.max-payload</code> は <code>MY_SERVICE_MAXPAYLOAD</code> になる。</li>
+<li>リストの添字は <code>_</code> で挟む。<code>my.service[0].other</code> は <code>MY_SERVICE_0_OTHER</code> になる。</li>
+<li>環境変数からバインドした Map のキーは常に小文字化される。</li>
+</ul>
+<h2>参考（参照日: 2026-12-08。Spring Boot 4.2.0 / Spring Framework 7.1.0 のドキュメントソースで確認）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot Reference — Externalized Configuration（@ConfigurationProperties vs. @Value、Constructor Binding、Relaxed Binding）</a></li>
+<li><a href="https://docs.spring.io/spring-boot/specification/configuration-metadata/annotation-processor.html">Spring Boot — Configuration Metadata: Generating Your Own Metadata by Using the Annotation Processor</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Release-Notes">Spring Boot 4.0 Release Notes</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.1-Release-Notes">Spring Boot 4.1 Release Notes</a></li>
+<li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes">Spring Boot 4.2 Release Notes</a></li>
+<li><a href="https://blog.jetbrains.com/idea/2026/08/spring-boot-configuration-management-best-practices/">JetBrains IntelliJ IDEA Blog — Spring Boot Configuration Management Best Practices</a></li>
+<li>OSS 実態の集計対象: <a href="https://github.com/spring-petclinic/spring-petclinic-microservices">spring-petclinic-microservices</a>、<a href="https://github.com/spring-projects/spring-modulith">spring-modulith</a>、<a href="https://github.com/halo-dev/halo">halo</a>、<a href="https://github.com/thingsboard/thingsboard">thingsboard</a>、<a href="https://github.com/apolloconfig/apollo">apollo</a>、<a href="https://github.com/conductor-oss/conductor">conductor</a>、<a href="https://github.com/apache/shenyu">shenyu</a></li>
+</ul>
+</main>
+</body>
+</html>

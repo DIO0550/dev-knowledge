@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>楽観更新の rollback は snapshot 全体復元ではなく inverse operations 方式で戻す</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / state</header>
+  <h1>楽観更新の rollback は snapshot 全体復元ではなく inverse operations 方式で戻す</h1>
+  <figure>
+    <figcaption>削除に失敗して B を戻すとき、後から届いた D は残るか？</figcaption>
+    <div class="map timeline">
+      <div><b>操作前</b><span>A、B、C</span></div>
+      <div><b>B の削除を先に反映</b><span>A、C。B と元の位置を記録</span></div>
+      <div><b>別の利用者が末尾に D を追加</b><span>A、C、D</span></div>
+      <div><b>削除失敗</b><span>現在の列に B を挿し戻し、A、B、C、D</span></div>
+    </div>
+    <p>操作前の一覧を丸ごと戻すと、削除とは無関係な D まで消える。この例で元の位置を使えるのは、D の追加が末尾で、B の前にあった A は動いていないからだ。先頭への挿入や並べ替えも起こるなら、元の位置だけで順序を復元できるかを別途検討する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>楽観更新の失敗時に「更新前の snapshot 全体で復元」する方式は、<strong>楽観更新の進行中に外部（ファイル watcher・WebSocket・別操作など）から入った変更まで巻き戻してしまう</strong>。</li>
+<li>楽観更新を操作列（operation）として表し、rollback 時は<strong>各操作の逆操作（inverse）を現在の state へ適用</strong>する。自分が触れた箇所だけを戻せるため、外部変更を保持できる。</li>
+<li><code>remove</code> の逆操作は <code>insert</code> とし、計画時に記録したインデックスへ挿し戻す。<code>apply → invert</code> で元に戻ることを round-trip テストで固定する。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<p>UI の応答性を上げるために楽観更新を行う場面で、同時に外部からの状態更新（ファイル watcher、WebSocket のプッシュ、並行する別リクエストなど）が入りうる構成を対象とする。</p>
+<p>単一のユーザー操作しか state を書き換えない閉じた画面であれば、単純な snapshot 復元でも破綻しにくい。一方、外部更新と並行する state では「楽観更新が失敗したときに何をどこまで戻すか」が設計上の分岐点になる。</p>
+<h2>判断軸・比較</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>方式</th><th>外部変更が並行したときの挙動</th><th>実装コスト</th></tr></thead><tbody><tr><td>snapshot 全体復元</td><td>更新前の状態に丸ごと戻るため、<strong>外部変更が消える</strong></td><td>低い</td></tr><tr><td><code>current == optimistic</code> 比較＋復元</td><td>外部変更が入ると一致せず <strong>rollback がスキップされる</strong>（消えるか戻せないかの二択）</td><td>低い</td></tr><tr><td><strong>inverse operations 方式</strong></td><td>現在の state に対して逆操作を当てるため、<strong>自分の変更だけを戻し外部変更を残せる</strong></td><td>中（操作定義＋逆操作が必要）</td></tr></tbody></table></div>
+<h3>NG：snapshot 全体を比較・復元する方式</h3>
+<pre tabindex="0"><code class="language-ts">// 更新前 snapshot を丸ごと戻すと、進行中に入った外部変更まで消える
+if (deepEqual(current, optimistic)) {
+  setState(snapshotBeforeOptimistic);
+}
+</code></pre>
+<p><code>current == optimistic</code> の一致を条件にしても、「外部変更が入った瞬間に rollback できなくなる」か「条件を外すと外部変更を上書きして消す」のジレンマから抜け出せない。</p>
+<h2>指針</h2>
+<p>楽観更新を「operation の列」として表現し、rollback では snapshot への置換ではなく<strong>現在の state に対する逆操作の適用</strong>で差分を巻き戻す。</p>
+<pre tabindex="0"><code class="language-ts">type Op =
+  | { kind: 'add'; path: Path; item: Item }
+  | { kind: 'remove'; path: Path; index: number; item: Item }; // 計画時に元 index を記録
+
+// 逆操作を現在の state に適用し、自分が触れた箇所だけを戻す
+function invert(op: Op): (state: State) =&gt; State {
+  switch (op.kind) {
+    case 'add':
+      return (state) =&gt; removeById(state, op.path, op.item.id);
+    case 'remove':
+      return (state) =&gt; insertAt(state, op.path, op.index, op.item);
+  }
+}
+</code></pre>
+<ul>
+<li><strong>順序の復元</strong>：<code>remove</code> の逆操作では、操作計画時に記録した数値 <code>index</code> へ要素を挿し戻すことで元の並び順を再現できる（外部更新で配列長が変わっている場合は <code>Math.min(op.index, list.length)</code> でクランプする）。</li>
+<li><strong>複数操作の巻き戻し</strong>：操作列 <code>[op1, op2, ...]</code> を適用した場合は、<strong>逆順</strong>に <code>invert(op)</code> を適用する。</li>
+<li><strong>不変条件の担保</strong>：<code>apply</code> してから <code>invert</code> を当てると元の state に一致する <strong>round-trip テスト</strong>を書いておくと、操作種別を増やした際の巻き戻し漏れを防げる。</li>
+</ul>
+</main>
+</body>
+</html>

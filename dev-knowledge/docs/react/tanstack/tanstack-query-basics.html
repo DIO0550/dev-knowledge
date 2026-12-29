@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TanStack Query の最小構成は QueryClient と Provider と useQuery と useMutation の 4 つ</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>react / tanstack</header>
+  <h1>TanStack Query の最小構成は QueryClient と Provider と useQuery と useMutation の 4 つ</h1>
+  <figure>
+    <figcaption>サーバーが 500 を返したのに、取得成功と表示されるのはなぜか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b><code>fetch</code> の完了</b><span>通信は成立し、HTTP 500 の応答が届く</span></div>
+      <div><b>本文をそのまま返す</b><span>エラー説明の JSON を正常なデータとして受け取ってしまう</span></div>
+      <div><b><code>res.ok</code> を確認する</b><span>偽ならエラーを投げ、Query に失敗を伝える</span></div>
+    </div>
+    <p><code>fetch</code> にとって応答を受け取れたことと、その内容が成功を示すことは別だ。例えばエラー本文が有効な JSON なら、JSON への変換も成功する。失敗時に再試行やエラー表示へ進めるには、取得関数がその失敗を明示する必要がある。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>QueryClient</code> がキャッシュ本体で、<code>QueryClientProvider</code> でツリーに配る。読み取りは <code>useQuery</code>、書き込み（作成・更新・削除）は <code>useMutation</code> が担当する。</li>
+<li><code>queryFn</code> は「データで resolve するか、throw / reject する Promise」を返せばよい。<code>fetch</code> は 4xx / 5xx で throw しないので <code>res.ok</code> を見て自分で throw する。</li>
+<li><code>queryFn</code> が <code>undefined</code> を resolve するのは失敗扱いになる。「データなし」を表すなら <code>null</code> を返す。</li>
+<li><code>enabled: false</code>（または <code>skipToken</code>）で自動フェッチを止められる。依存クエリ（ID が決まるまで待つ）に使う。</li>
+<li>query はデフォルトで失敗時に 3 回リトライするが、mutation はリトライしない。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象：<code>@tanstack/react-query</code> v5（確認時点の最新は 5.108.x、確認日 2026-11）</li>
+<li>React からサーバー状態（API レスポンス）を扱うための最小構成と、各部品の役割を整理する。キャッシュの鮮度やキー設計は別記事に分ける。</li>
+</ul>
+<h2>仕組み・仕様</h2>
+<h3>4 つの部品の役割</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>部品</th><th>役割</th></tr></thead><tbody><tr><td><code>QueryClient</code></td><td>キャッシュ（QueryCache / MutationCache）とデフォルトオプションを持つ本体。アプリで 1 つ作る</td></tr><tr><td><code>QueryClientProvider</code></td><td><code>QueryClient</code> を React ツリーに配る。<code>useQueryClient()</code> で取り出せる</td></tr><tr><td><code>useQuery</code></td><td><code>queryKey</code> ごとにデータを取得・キャッシュ・再取得する読み取り用フック</td></tr><tr><td><code>useMutation</code></td><td>サーバー側に副作用を起こす書き込み用フック。キャッシュには自動で入らない</td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-tsx">import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
+
+// コンポーネント外で 1 回だけ作る（レンダーごとに作るとキャッシュが消える）
+const queryClient = new QueryClient();
+
+export function App() {
+  return (
+    &lt;QueryClientProvider client={queryClient}&gt;
+      &lt;Todos /&gt;
+    &lt;/QueryClientProvider&gt;
+  );
+}
+</code></pre>
+<h3>queryFn は Promise を返し、失敗は throw で表す</h3>
+<p><code>queryFn</code> は「データで resolve する」か「throw / reject する」Promise を返す関数であればよい。TanStack Query は throw を検知して <code>status: 'error'</code> に遷移させ、<code>error</code> に格納する。</p>
+<pre tabindex="0"><code class="language-ts">async function fetchTodos({ signal }: { signal: AbortSignal }): Promise&lt;Todo[]&gt; {
+  const res = await fetch('/api/todos', { signal });
+  // fetch は HTTP エラーでは reject しないので自分で throw する
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+</code></pre>
+<ul>
+<li><code>queryFn</code> には <code>QueryFunctionContext</code>（<code>queryKey</code> / <code>signal</code> / <code>meta</code> / <code>client</code> など）が渡る。<code>signal</code> を <code>fetch</code> に渡すと、クエリのキャンセル時にリクエストも中断される。</li>
+<li>resolve 値に <code>undefined</code> は使えない（失敗扱い）。データが無いことを成功として扱うなら <code>null</code> を返す。</li>
+</ul>
+<h3>useQuery の基本</h3>
+<pre tabindex="0"><code class="language-tsx">function Todos() {
+  const { data, isPending, isError, error, isFetching } = useQuery({
+    queryKey: ['todos'],
+    queryFn: fetchTodos,
+  });
+
+  if (isPending) return &lt;p&gt;Loading...&lt;/p&gt;;
+  if (isError) return &lt;p&gt;{error.message}&lt;/p&gt;;
+  return (
+    &lt;ul&gt;
+      {data.map((t) =&gt; (
+        &lt;li key={t.id}&gt;{t.title}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+</code></pre>
+<ul>
+<li><code>status</code> は <code>pending</code>（まだ表示できるデータが無い）/ <code>error</code> / <code>success</code> の 3 つ。<code>isPending</code> 等はその派生 boolean。</li>
+<li><code>isFetching</code> は「通信中かどうか」で、データ表示中のバックグラウンド再取得でも <code>true</code> になる。v5 の <code>isLoading</code> は <code>isPending &amp;&amp; isFetching</code>（初回取得中）を意味する。</li>
+<li>v5 ではオプションはオブジェクト 1 つで渡す形に統一され、<code>useQuery</code> の <code>onSuccess</code> / <code>onError</code> / <code>onSettled</code> は廃止された（mutation 側には残っている）。</li>
+</ul>
+<h3>基本オプション</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>オプション</th><th>デフォルト</th><th>意味</th></tr></thead><tbody><tr><td><code>enabled</code></td><td><code>true</code></td><td><code>false</code> で自動フェッチ（マウント時・キー変更時）を止める。関数 <code>(query) =&gt; boolean</code> も可</td></tr><tr><td><code>staleTime</code></td><td><code>0</code></td><td>データが fresh とみなされる時間。詳細は別記事</td></tr><tr><td><code>gcTime</code></td><td>5 分</td><td>使われなくなったキャッシュを破棄するまでの時間</td></tr><tr><td><code>retry</code></td><td><code>3</code>（サーバー側は <code>0</code>）</td><td>失敗時のリトライ回数。指数バックオフで再試行される</td></tr><tr><td><code>select</code></td><td>なし</td><td>キャッシュは変えずにコンポーネントに渡す値だけ変換する</td></tr><tr><td><code>placeholderData</code></td><td>なし</td><td>取得中に仮表示する値。<code>keepPreviousData</code> を渡すとページ送りで前ページを残せる（v4 の <code>keepPreviousData</code> オプションの後継）</td></tr><tr><td><code>throwOnError</code></td><td><code>false</code></td><td>エラーを Error Boundary に投げる（v4 の <code>useErrorBoundary</code> から改名）</td></tr></tbody></table></div>
+<p>依存クエリは <code>enabled</code> で書く。型安全に止めたい場合は <code>queryFn</code> に <code>skipToken</code> を渡す方法もある（ただし <code>skipToken</code> の間は <code>refetch()</code> が動かないので、手動トリガー用途なら <code>enabled: false</code> を使う）。</p>
+<pre tabindex="0"><code class="language-ts">const { data: user } = useQuery({ queryKey: ['user', email], queryFn: () =&gt; getUser(email) });
+const userId = user?.id;
+
+const { data: projects } = useQuery({
+  queryKey: ['projects', userId],
+  queryFn: () =&gt; getProjects(userId!),
+  enabled: userId != null, // userId が決まるまで実行しない
+});
+</code></pre>
+<h3>useMutation の基本</h3>
+<pre tabindex="0"><code class="language-tsx">function AddTodo() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (title: string) =&gt; postTodo({ title }),
+    onSuccess: () =&gt; queryClient.invalidateQueries({ queryKey: ['todos'] }),
+  });
+
+  return (
+    &lt;button disabled={mutation.isPending} onClick={() =&gt; mutation.mutate('new')}&gt;
+      追加
+    &lt;/button&gt;
+  );
+}
+</code></pre>
+<ul>
+<li>状態は <code>idle</code> / <code>pending</code> / <code>error</code> / <code>success</code> の 4 つ。</li>
+<li><code>mutate()</code> は Promise を返さず、結果は state とコールバックで受け取る。<code>await</code> したいときは <code>mutateAsync()</code> を使う（失敗時は reject されるので <code>try/catch</code> が必要）。</li>
+<li>コールバックは <code>onMutate</code> → <code>onSuccess</code> / <code>onError</code> → <code>onSettled</code> の順。コールバックが Promise を返すと、それを待ってから次に進む。</li>
+<li><code>useMutation</code> に渡したコールバックは毎回呼ばれる。<code>mutate(vars, { onSuccess })</code> のように呼び出し側に渡したコールバックは、<code>useMutation</code> 側の後に実行され、完了時にコンポーネントがアンマウントされていれば呼ばれない。連続で <code>mutate</code> した場合は最後の 1 回分しか呼ばれない。</li>
+<li>mutation はデフォルトでリトライしない（<code>retry</code> で明示的に有効化する）。</li>
+</ul>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li><code>QueryClient</code> をコンポーネント本体で <code>new</code> するとレンダーごとに作り直されてキャッシュが消える。モジュールスコープか <code>useState(() =&gt; new QueryClient())</code> で 1 回だけ作る。</li>
+<li><code>fetch</code> を使う場合の <code>res.ok</code> チェック漏れはよくある落とし穴で、404 でも <code>success</code> になってしまう。</li>
+<li>mutation の結果はキャッシュに自動反映されない。<code>invalidateQueries</code> か <code>setQueryData</code> で明示的に繋ぐ（既存記事「mutation 後のキャッシュ更新は invalidate を基本にし、楽観的更新は表示箇所の数で方式を選ぶ」）。</li>
+<li>手書きの <code>useEffect</code> + <code>fetch</code> で必要だったレース対策（既存記事「fetch のレースコンディションはリクエスト ID 振りではなく AbortController で防ぐ」）や in-flight の重複排除は、TanStack Query ではキー単位で内部的に処理される。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/quick-start">Quick Start | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/query-functions">Query Functions | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/mutations">Mutations | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/v5/docs/framework/react/reference/useQuery">useQuery | TanStack Query React Docs</a></li>
+<li><a href="https://tanstack.com/query/latest/docs/framework/react/guides/migrating-to-v5">Migrating to TanStack Query v5</a></li>
+</ul>
+</main>
+</body>
+</html>

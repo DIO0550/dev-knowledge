@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brand 型を unique symbol + Mapped Type で実装し companion で生成境界を閉じる</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>typescript</header>
+  <h1>Brand 型を unique symbol + Mapped Type で実装し companion で生成境界を閉じる</h1>
+  <figure>
+    <figcaption><code>"u_1"</code> はどの時点で注文 ID と区別されるのか？</figcaption>
+    <div class="map layers">
+      <div><b>生成前</b><span>外部から読んだ値は <code>string</code></span></div>
+      <div><b>型検査時</b><span><code>UserId.from("u_1")</code> の結果は <code>UserId</code>。<code>OrderId</code> を取る関数には渡せない</span></div>
+      <div><b>実行時</b><span>値は文字列 <code>"u_1"</code> のまま。ブランドを示すデータは付かない</span></div>
+    </div>
+    <p>型を区別すれば生成後の取り違えに気付ける。一方、型を指定するだけの <code>from</code> に誤って <code>"o_1"</code> を渡しても文字列なので通る。利用者 ID の先頭を <code>u_</code> に限定するなら、ブランドを付ける前に入力を検査する。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>TypeScript で同じ構造（<code>string</code> 等）の別ドメイン型を区別するには、非公開の <code>unique symbol</code> キー ＋ Mapped Type の Brand 型を使う。</li>
+<li>文字列キーの <code>__brand</code> 形式と違い、外部プロパティ衝突や補完汚染を避けられる。<code>as</code> キャストは companion の <code>from()</code> に集約して生成境界を閉じる。</li>
+</ul></aside>
+
+<h2>遭遇した問題</h2>
+<p>同じ構造（例: <code>string</code>）を持つ<strong>異なるドメイン型</strong>を区別したい。TypeScript は構造的型付けで nominal typing が無いため、<code>UserId</code> と <code>OrderId</code> が両方 <code>string</code> だと相互代入できてしまう。Brand（幽霊型）で区別する必要がある。</p>
+<h2>原因</h2>
+<p>よくある文字列キーの <code>__brand</code> 形式には弱点がある。</p>
+<pre tabindex="0"><code class="language-ts">// NG 例1: 値型が string だと互いに代入できてしまう
+type UserIdLoose = string &amp; { __brand: string };
+type OrderIdLoose = string &amp; { __brand: string };
+
+// 例2: リテラル型にすれば一応区別できるが、文字列キーは衝突・補完汚染が起きる
+type UserId = string &amp; { readonly __brand: "UserId" };
+type OrderId = string &amp; { readonly __brand: "OrderId" };
+</code></pre>
+<p>値型を <code>string</code> にすると構造的に互換となり cross-assign を防げない。リテラル型にしても、文字列プロパティ <code>__brand</code> は別モジュールの同名プロパティと衝突しうるうえ、エディタ補完にもノイズとして露出する。</p>
+<h2>解決</h2>
+<p><strong>非公開の <code>unique symbol</code> をキーに使い、値を Mapped Type（<code>{ readonly [K in Name]: true }</code>）にする。</strong> モジュール外から参照できない <code>unique symbol</code> キーにブランド名ごとのプロパティを持たせるため、異なる <code>Name</code> の Brand 型間で代入不可を型レベルで保証でき、複数ブランドを重ねることもできる。生成（cast）は <strong>companion の <code>from()</code> に集約</strong>し、ドメイン外に <code>as</code> が漏れないようにする。</p>
+<pre tabindex="0"><code class="language-ts">declare const brand: unique symbol;
+
+// Name ごとに独立したキーを持つ Mapped Type。Name が違えば互いに代入不可
+type Brand&lt;T, Name extends string&gt; = T &amp; {
+  readonly [brand]: { readonly [K in Name]: true };
+};
+
+export type UserId = Brand&lt;string, "UserId"&gt;;
+export type OrderId = Brand&lt;string, "OrderId"&gt;;
+
+// 生成境界を companion に閉じ込める（cast はここだけ）
+export const UserId = {
+  from: (raw: string): UserId =&gt; raw as UserId,
+};
+
+const u: UserId = UserId.from("u_1");
+// const bad: OrderId = u; // ✗ 型エラー：ブランドが異なり代入不可
+</code></pre>
+<ul>
+<li><code>unique symbol</code> キーにより外部プロパティと衝突せず、補完も汚れにくい。Brand はコンパイル時だけの存在で、実行時プロパティは増えずコスト 0 で扱える。</li>
+<li><code>as</code> を使うのは <code>from()</code> の内部だけ。呼び出し側は cast を書かず、<strong>生成の境界が 1 箇所に閉じる</strong>。</li>
+</ul>
+<h3>なぜ値を Mapped Type にするのか</h3>
+<p>ブランド値を単なるリテラル（<code>{ readonly [brand]: Name }</code>）にすると、複数ブランドを重ねたときに交差型が壊れる。<code>{ readonly [brand]: "A" } &amp; { readonly [brand]: "B" }</code> は <code>[brand]: "A" &amp; "B"</code> となり <code>never</code> に潰れてしまう。</p>
+<p><code>{ readonly [K in Name]: true }</code> にしておくと、<code>{ readonly A: true } &amp; { readonly B: true }</code> と合成でき、「A かつ B のブランド」をそのまま表現できる。単一ブランドしか使わないならリテラル版でも足りるが、合成可能性を残すなら Mapped Type 版が安全。</p>
+<h3>検証を伴う生成（assertion 関数）</h3>
+<p>形式チェックとブランド付与を同時に行いたい場合は、TypeScript の assertion 関数に閉じ込める手もある。</p>
+<pre tabindex="0"><code class="language-ts">function assertUserId(raw: string): asserts raw is UserId {
+  if (!/^u_/.test(raw)) {
+    throw new Error(`invalid UserId: ${raw}`);
+  }
+}
+</code></pre>
+<h2>まとめ</h2>
+<ul>
+<li>文字列キーの <code>__brand</code> 形式は衝突や補完汚染が起きる（値型を <code>string</code> にすると cross-assign も防げない）。<code>unique symbol</code> キー ＋ Mapped Type にする。</li>
+<li>Mapped Type（<code>{ readonly [K in Name]: true }</code>）にしておくと、複数のブランドを交差型で合成しても <code>never</code> に潰れない。</li>
+<li>Brand はコンパイル時のみ（実行時コスト 0）。生成の <code>as</code> は companion の <code>from()</code> か assertion 関数に集約し、ドメイン外へ漏らさない。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://www.learningtypescript.com/articles/branded-types">Branded Types | Learning TypeScript</a></li>
+<li><a href="https://www.typescriptlang.org/play/typescript/language-extensions/nominal-typing.ts.html">TypeScript: Playground Example - Nominal Typing</a></li>
+<li><a href="https://effect.website/docs/code-style/branded-types/">Branded Types | Effect Documentation</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cdk init が作る bin と lib と cdk.json の役割</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>aws-cdk</header>
+  <h1>cdk init が作る bin と lib と cdk.json の役割</h1>
+  <figure>
+    <figcaption>cdk synth を実行すると最初にどこが読まれるか？</figcaption>
+    <div class="map flow">
+      <div><b>cdk.json</b><span>アプリの起動コマンドを指定</span></div>
+      <div><b>bin</b><span>App を作って Stack を選ぶ</span></div>
+      <div><b>lib</b><span>Stack の中身を定義</span></div>
+    </div>
+    <p>例えば lib に監視用の Stack を書き足しても、そのクラスを置いただけではテンプレートは増えない。起動されたプログラムから実際にインスタンスを作ったかを確認しよう。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>cdk init app --language typescript</code> が作る骨格は <code>bin/</code>（App のエントリポイント）・<code>lib/</code>（Stack と Construct の定義）・<code>test/</code>・<code>cdk.json</code> の 4 つが中心。</li>
+<li><code>bin/</code> には「どの Stack をどの環境にいくつ作るか」だけを書き、リソース定義は <code>lib/</code> に置く。環境変数や <code>process.env</code> を読むのも <code>bin/</code> に限定する。</li>
+<li><code>cdk.json</code> と <code>cdk.context.json</code> はどちらもアプリの状態の一部なのでコミットする。<code>cdk.out/</code> は生成物なので無視する。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<ul>
+<li>対象：AWS CDK v2（TypeScript）。<code>cdk init app --language typescript</code> で生成した直後の構成。</li>
+<li>生成される主なファイルは次のとおり（アプリ名を <code>my-app</code> とした場合）。</li>
+</ul>
+<pre tabindex="0"><code class="language-text">my-app/
+├── bin/
+│   └── my-app.ts          # App のエントリポイント（cdk.json の "app" から起動）
+├── lib/
+│   └── my-app-stack.ts    # Stack の定義
+├── test/
+│   └── my-app.test.ts     # Jest によるテンプレートのテスト
+├── cdk.json               # CLI の設定（起動コマンド・context・feature flag）
+├── cdk.context.json       # lookup 結果のキャッシュ（初回 synth 時などに生成）
+├── package.json
+├── tsconfig.json
+└── jest.config.js
+</code></pre>
+<h2>仕組み・仕様</h2>
+<h3>bin と lib の分担</h3>
+<p><code>cdk.json</code> の <code>"app"</code> に <code>npx ts-node --prefer-ts-exts bin/my-app.ts</code> のような起動コマンドが書かれており、CLI はこれを実行して Construct ツリーを組み立て、<code>cdk.out/</code> に CloudFormation テンプレートを出力する（synth）。</p>
+<ul>
+<li><code>bin/</code>：<code>new App()</code> して Stack をインスタンス化するだけの層。デプロイ単位（どの Stack を、どのアカウント・リージョンに、いくつ）を決める場所である。</li>
+<li><code>lib/</code>：Stack・Construct のクラス定義。プロパティ（props）で設定を受け取り、自分では環境変数を読まない。</li>
+</ul>
+<pre tabindex="0"><code class="language-ts">// bin/my-app.ts — デプロイの配置だけを書く
+const app = new cdk.App();
+new MyAppStack(app, "MyAppStack", {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: "ap-northeast-1" },
+});
+</code></pre>
+<p>公式ベストプラクティスでも「環境変数の参照はアプリのトップレベルに限定し、Construct や Stack にはプロパティとメソッドで設定を渡す」としている。<code>lib/</code> の中で <code>process.env</code> を読むと、同じ Construct を別環境・別アプリで再利用できなくなる。</p>
+<h3>cdk.json と cdk.context.json</h3>
+<ul>
+<li><code>cdk.json</code>：起動コマンド、<code>watch</code> の対象、<code>context</code>（feature flag や自前の設定値）を持つ。手で編集する設定ファイル。</li>
+<li><code>cdk.context.json</code>：<code>Vpc.fromLookup()</code> などの lookup 結果や AZ 一覧を CLI がキャッシュするファイル。手で編集しない。</li>
+</ul>
+<p>公式ドキュメントは両方を「アプリの状態の一部」としてコミットするよう求めている。<code>cdk.context.json</code> をコミットしないと、CI など別環境での synth が AWS へ再問い合わせし、最新 AMI の取り込みなどで意図しない差分（インスタンス置き換え等）が出る。キャッシュを更新したいときは <code>cdk context --reset &lt;KEY&gt;</code> で個別に消して再 synth する。</p>
+<h3>.gitignore</h3>
+<p>生成される <code>.gitignore</code> は <code>*.js</code>・<code>*.d.ts</code>・<code>node_modules</code>・<code>cdk.out</code> を無視する。<code>cdk.out/</code> は synth のたびに作り直される生成物なのでコミットしない。</p>
+<h2>使いどころ・注意点</h2>
+<ul>
+<li>小さいうちは <code>lib/</code> 直下に Stack と Construct を並べるだけで十分。育ってきたら論理単位ごとのフォルダに切る（<a href="https://dio0550.github.io/dev-knowledge/docs/aws-cdk/cdk-folder-by-logical-unit">論理単位ごとにフォルダを切る</a> を参照）。</li>
+<li><code>bin/</code> にリソース定義を書き始めると、テストから Stack を単体で作れなくなる。<code>bin/</code> は「配置表」に留める。</li>
+<li><code>test/</code> のテストは <code>Template.fromStack()</code> でテンプレートを検証する。Stack が props だけで組み立てられる設計にしておくとテストで環境を差し替えやすい。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/best-practices.html">Best practices for developing and deploying cloud infrastructure with the AWS CDK</a></li>
+<li><a href="https://docs.aws.amazon.com/cdk/v2/guide/context.html">Context values and the AWS CDK</a></li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot の Bean 定義は自作クラスをスキャンに任せ @Configuration は機能ごとに小さく分けてメインクラスに設定を書かない</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.branch { display:grid; grid-auto-columns:minmax(0,1fr); column-gap:.8em; row-gap:1.65em }
+.branch div:first-child { grid-column:1 / var(--end); text-align:center; background:#16524b; color:white }
+.branch div:first-child b { color:#aff4dc }
+.branch div+div::before { content:'↓'; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); color:var(--main); font-weight:700 }
+.branch div:nth-child(3) { background:var(--cool) }
+.branch div:nth-child(3) b { color:var(--other) }
+@media(max-width:540px) { .branch { display:block } .branch div+div { margin:.8em 0 0 1.6em } .branch div+div::before { content:''; left:-1em; top:-.8em; bottom:auto; transform:none; width:.95em; height:2.35em; border:solid var(--main); border-width:0 0 2px 2px; border-radius:0 0 0 .5em } .branch div:not(:first-child,:last-child)::after { content:''; position:absolute; left:-1em; top:0; bottom:0; border-left:2px solid var(--main) } }
+</style>
+</head>
+<body>
+<main>
+  <header>java / config</header>
+  <h1>Spring Boot の Bean 定義は自作クラスをスキャンに任せ @Configuration は機能ごとに小さく分けてメインクラスに設定を書かない</h1>
+  <figure>
+    <figcaption>注文処理と外部の決済クライアントはどう登録するか？</figcaption>
+    <div class="map branch" style="--end:3">
+      <div><b>起動クラス</b><span>注文と決済を含むルートから探索</span></div>
+      <div><b>自作の注文サービス</b><span>スキャンで登録し、引数で決済先を受け取る</span></div>
+      <div><b>外部の決済クライアント</b><span>決済用の設定クラス内で作って返す</span></div>
+    </div>
+    <p>決済先にタイムアウトの指定が増えたときは、クライアントを組み立てる箇所だけを直せる。起動クラスに作り方を集めると、無関係な注文機能の起動経路まで読みながら変更することになる。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>メインクラス（<code>@SpringBootApplication</code>）はルートパッケージに置き、自作クラスはコンストラクタインジェクション ＋ コンポーネントスキャンで Bean にする。ここまでは公式リファレンスの推奨そのものである。</li>
+<li><code>@Bean</code> メソッドは「自分で <code>new</code> できないもの（サードパーティの型、組み立てに設定値が要るもの）」に使い、<code>@Configuration</code> クラスは機能ごとに小さく分ける。</li>
+<li>メインクラスに <code>@EnableJpaAuditing</code> のような特定領域の設定や追加の <code>@ComponentScan</code> を書かない。テストスライス（<code>@WebMvcTest</code> など）に漏れて壊れる、と公式が警告している。</li>
+<li><code>@Configuration(proxyBeanMethods = false)</code> にして、Bean 同士の依存は <code>@Bean</code> メソッドの引数で受け取る。Spring チームのコードはほぼこの形だが、他チームのアプリでは少数派である。</li>
+<li><code>if</code> や <code>for</code> で Bean の登録数が変わるなら、Spring Framework 7 の <code>BeanRegistrar</code> を使う。1 つの <code>@Bean</code> メソッドで複数の Bean を登録しようとしない。</li>
+</ul></aside>
+
+<h2>背景・射程</h2>
+<ul>
+<li>対象: Spring Boot 4.2.0 / Spring Framework 7.1.0（2026-12-08 時点の最新）。</li>
+<li>ドメインオブジェクトを <code>new</code> するか Bean にするかは <a href="https://dio0550.github.io/dev-knowledge/docs/java/design/domain-object-new-vs-spring-bean">ドメインオブジェクトは new するか Bean にするか</a> で扱った。本記事は Bean にすると決めたものを「どこで・どう定義するか」を扱う。</li>
+</ul>
+<h2>判断軸・比較</h2>
+<h3>公式の推奨（Spring Boot Reference）</h3>
+<ul>
+<li>Structuring Your Code: 「メインのアプリケーションクラスは、他のクラスより上のルートパッケージに置くことを一般に推奨する」。例示されているパッケージ構成は機能別（<code>customer/</code>、<code>order/</code>）で、ドメイン単位の構造を強制したいなら Spring Modulith を案内している。</li>
+<li>Configuration Classes: 「主な設定源は 1 つの <code>@Configuration</code> クラスにすることを一般に推奨する。通常は <code>main</code> メソッドを持つクラスがよい候補である」。同時に「すべての <code>@Configuration</code> を 1 クラスに置く必要はない。<code>@Import</code> か <code>@ComponentScan</code> で追加の設定クラスを取り込める」とも書いている。</li>
+<li>Spring Beans and Dependency Injection: 「依存の注入にはコンストラクタインジェクションを、Bean の発見には <code>@ComponentScan</code> を使うことを一般に推奨する」。</li>
+</ul>
+<h3>スキャンか @Bean か</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>対象</th><th>定義方法</th><th>理由</th></tr></thead><tbody><tr><td>自作のサービス・リポジトリ・コントローラ</td><td><code>@Component</code> 系 ＋ コンストラクタインジェクション</td><td>公式推奨。定義と実装が 1 か所にまとまる</td></tr><tr><td>サードパーティの型（<code>Clock</code>、HTTP クライアント、<code>JsonMapper</code> のカスタマイズなど）</td><td><code>@Configuration</code> の <code>@Bean</code> メソッド</td><td>クラスにアノテーションを付けられない</td></tr><tr><td>設定値や条件で組み立てが変わるもの</td><td><code>@Bean</code> ＋ <code>@ConditionalOn...</code> / <code>@Profile</code></td><td>条件をクラス単位でまとめられる</td></tr><tr><td>登録する数や種類がループや分岐で決まるもの</td><td><code>BeanRegistrar</code>（Framework 7）</td><td><code>@Bean</code> は 1 メソッド 1 Bean</td></tr></tbody></table></div>
+<h3>proxyBeanMethods = false</h3>
+<ul>
+<li>既定（<code>true</code>）では <code>@Configuration</code> クラスは CGLIB でサブクラス化され、<code>@Bean</code> メソッド同士の呼び出しがコンテナ経由になる（同じシングルトンが返る）。</li>
+<li><code>false</code>（lite モード）ではこのプロキシが作られない。Spring Framework のリファレンスは、lite モードの <code>@Bean</code> メソッドは Bean 間の依存をメソッド呼び出しで表すべきではなく、「そうした呼び出しはすべてファクトリメソッドの引数で表現できる。副次的な利点として、実行時に CGLIB のサブクラス化が不要になり、オーバーヘッドとフットプリントが減る」と書いている。</li>
+<li>Spring Boot 自身のオートコンフィグ（<code>@AutoConfiguration</code>）は常に <code>proxyBeanMethods = false</code> であり、Boot のリファレンスのサンプルもすべて <code>@Configuration(proxyBeanMethods = false)</code> で書かれている。</li>
+<li>ただし公式は「常に <code>false</code> にせよ」とは書いていない。引数で依存を受け取る書き方を徹底するなら <code>false</code> で困ることはない、というのが実際の使われ方である。</li>
+</ul>
+<h3>メインクラスに設定を書かない理由</h3>
+<p>テストスライスは、メインクラス（<code>@SpringBootApplication</code>）を設定の起点として読み込み、そこから一部の Bean だけを有効にする。公式の「User Configuration and Slicing」は次の問題を挙げている。</p>
+<ul>
+<li>メインクラスに <code>@EnableMongoAuditing</code> のような特定領域の設定があると、その領域と無関係なスライスでも有効化が試みられて失敗する。別の <code>@Configuration</code> に移すのが公式の解決策である。</li>
+<li>メインクラスに追加の <code>@ComponentScan</code> を書くと、<code>@DataJpaTest</code> が急にコンポーネントをスキャンし始めたように見える。<code>@ComponentScan</code> を直接書くと Boot のスライス用の除外フィルタ（<code>TypeExcludeFilter</code>）も外れる。</li>
+<li>テストスライスは <code>@Configuration</code> クラスをスキャンから除外する。<code>@WebMvcTest</code> で必要な設定（セキュリティ設定など）は、機能ごとに小さく分けた <code>@Configuration</code> を <code>@Import</code> で個別に取り込む。設定クラスが大きい 1 つにまとまっていると、この <code>@Import</code> ができない。</li>
+</ul>
+<h3>OSS の実態（2026-12 時点、shallow clone して grep で集計）</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>リポジトリ</th><th>Boot</th><th><code>@Configuration</code></th><th><code>proxyBeanMethods = false</code></th><th>置き場所</th></tr></thead><tbody><tr><td>spring-petclinic</td><td>4.2.0</td><td>2</td><td>2</td><td>機能パッケージ（<code>system/</code>）</td></tr><tr><td>start.spring.io</td><td>4.2.0</td><td>34</td><td>32</td><td>機能パッケージごと</td></tr><tr><td>jhipster-sample-app</td><td>4.2.0</td><td>13</td><td>0</td><td><code>config/</code> パッケージに集約</td></tr><tr><td>halo</td><td>4.2.0</td><td>11</td><td>3</td><td>主に <code>config/</code></td></tr><tr><td>apollo</td><td>4.1.1</td><td>36</td><td>0</td><td>一部 <code>config/</code></td></tr><tr><td>thingsboard</td><td>4.1.3</td><td>41</td><td>1</td><td>一部 <code>config/</code></td></tr><tr><td>conductor</td><td>4.1.1</td><td>69</td><td>34</td><td>主に <code>config/</code></td></tr></tbody></table></div>
+<ul>
+<li><code>proxyBeanMethods = false</code> は Spring チームのコードとライブラリ的なモジュールではほぼ全面的に使われ、他チームのアプリコードでは少ない。</li>
+<li>置き場所は「<code>config/</code> パッケージに集約」（JHipster の生成規約、大規模アプリ）と「機能パッケージの横に置く」（Spring チームのサンプル）に分かれる。公式の機能別パッケージ構成と、スライスで <code>@Import</code> しやすいことを考えると、機能の横に置くほうが公式寄りである。</li>
+</ul>
+<h2>指針</h2>
+<ol>
+<li>メインクラスはルートパッケージに置き、<code>@SpringBootApplication</code> と <code>@ConfigurationPropertiesScan</code> 程度にとどめる。<code>@Enable...</code>、<code>@EntityScan</code>、追加の <code>@ComponentScan</code> は別の <code>@Configuration</code> に移す。</li>
+<li>自作クラスはスキャン ＋ コンストラクタインジェクションで Bean にする。<code>@Bean</code> メソッドはサードパーティの型や条件付きの組み立てに使う。</li>
+<li><code>@Configuration</code> は機能ごとに分け、その機能のパッケージに置く（<code>order/OrderConfiguration.java</code> など）。スライステストで必要な分だけ <code>@Import</code> できる粒度にする。</li>
+<li><code>@Configuration(proxyBeanMethods = false)</code> にし、他の Bean はメソッド引数で受け取る。</li>
+</ol>
+<pre tabindex="0"><code class="language-java">@Configuration(proxyBeanMethods = false)
+class OrderConfiguration {
+
+    @Bean
+    Clock clock() {
+        return Clock.systemDefaultZone();
+    }
+
+    @Bean
+    PaymentClient paymentClient(RestClient.Builder builder, PaymentProperties properties) {
+        // 他の Bean はメソッド呼び出しではなく引数で受け取る
+        return new PaymentClient(builder.baseUrl(properties.baseUrl().toString()).build());
+    }
+}
+</code></pre>
+<ol start="5">
+<li>分岐やループで Bean を登録するなら <code>BeanRegistrar</code> を <code>@Import</code> する。AOT・ネイティブイメージにも対応している。</li>
+</ol>
+<pre tabindex="0"><code class="language-java">@Configuration(proxyBeanMethods = false)
+@Import(NotifierRegistrar.class)
+class NotificationConfiguration {
+}
+
+class NotifierRegistrar implements BeanRegistrar {
+    @Override
+    public void register(BeanRegistry registry, Environment env) {
+        registry.registerBean("emailNotifier", EmailNotifier.class);
+        if (env.matchesProfiles("slack")) {
+            registry.registerBean(SlackNotifier.class);
+        }
+    }
+}
+</code></pre>
+<ol start="6">
+<li>HTTP Service Client（<code>@HttpExchange</code> のインタフェース）は Framework 7 の <code>@ImportHttpServices</code> で登録し、URL は <code>spring.http.serviceclient.&lt;group&gt;.base-url</code> で設定する。公式は <code>@HttpExchange</code> に絶対 URL を直書きしないよう勧めている。</li>
+</ol>
+<h2>参考（参照日: 2026-12-08。Spring Boot 4.2.0 / Spring Framework 7.1.0 のドキュメントソースで確認）</h2>
+<ul>
+<li><a href="https://docs.spring.io/spring-boot/reference/using/structuring-your-code.html">Spring Boot Reference — Structuring Your Code</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/using/configuration-classes.html">Spring Boot Reference — Configuration Classes</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/using/spring-beans-and-dependency-injection.html">Spring Boot Reference — Spring Beans and Dependency Injection</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html">Spring Boot Reference — Testing Spring Boot Applications（User Configuration and Slicing）</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/java/basic-concepts.html">Spring Framework Reference — Basic Concepts: @Bean and @Configuration</a></li>
+<li><a href="https://docs.spring.io/spring-framework/reference/core/beans/java/programmatic-bean-registration.html">Spring Framework Reference — Programmatic Bean Registration</a></li>
+<li><a href="https://docs.spring.io/spring-boot/reference/io/rest-client.html">Spring Boot Reference — REST Clients（HTTP Service Clients）</a></li>
+<li>OSS 実態の集計対象: <a href="https://github.com/spring-projects/spring-petclinic">spring-petclinic</a>、<a href="https://github.com/spring-io/start.spring.io">start.spring.io</a>、<a href="https://github.com/jhipster/jhipster-sample-app">jhipster-sample-app</a>、<a href="https://github.com/halo-dev/halo">halo</a>、<a href="https://github.com/apolloconfig/apollo">apollo</a>、<a href="https://github.com/thingsboard/thingsboard">thingsboard</a>、<a href="https://github.com/conductor-oss/conductor">conductor</a></li>
+</ul>
+</main>
+</body>
+</html>

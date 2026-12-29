@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>async fn のステートマシン変換と Pin が必要になる理由</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.timeline { border-left:2px solid var(--main); padding-left:1.3em; margin-left:.5em }
+.timeline div { display:grid; grid-template-columns:32% 1fr; gap:.75em; background:var(--faint) }
+.timeline div:last-child { background:var(--tint) }
+.timeline div+div { margin-top:.7em }
+.timeline div::before { content:''; position:absolute; top:1.3em; right:calc(100% + .8em + 1px); width:1em; height:1em; background:var(--main); border-radius:50%; box-shadow:0 0 0 3px var(--paper) }
+@media(max-width:500px) { .timeline div { display:block } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / concurrency</header>
+  <h1>async fn のステートマシン変換と Pin が必要になる理由</h1>
+  <figure>
+    <figcaption>待っている間に何が動くと困るのか？</figcaption>
+    <div class="map timeline">
+      <div><b>初回の <code>poll</code></b><span>内部の配列の先頭を参照する</span></div>
+      <div><b>通信待ち</b><span>配列とその参照を一緒に保持する</span></div>
+      <div><b>再開</b><span>保存した参照から先頭の値を読む</span></div>
+    </div>
+    <p>配列の先頭が仮に番地 100 にあり、待機中に Future 本体を番地 500 へ移したとする。保存した参照の値は 100 のままなので、再開時に元の場所を読んでしまう。<code>Pin&lt;Box&lt;_&gt;&gt;</code> の場合、手元の箱の持ち手を移しても、中にある Future の位置は変わらない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>async fn</code> はコンパイラによって<strong>匿名のステートマシン構造体</strong>に変換される。<code>.await</code> ごとに「中断ポイント」になる enum バリアントが作られる。</li>
+<li><code>.await</code> を跨いでローカル変数への参照を保持すると、生成された構造体は<strong>自己参照</strong>（self-referential）になる。</li>
+<li>自己参照構造体は<strong>ムーブされるとポインタがダングリングする</strong>。これを防ぐために <code>Pin&lt;&amp;mut Self&gt;</code> を <code>poll</code> の受け取り型に強制している。</li>
+<li>ほぼ全ての普通の型は <code>Unpin</code> で、Pin の中でも動かせる。動かせないのは <code>async fn</code> 由来のステートマシンなど一部だけ。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p>「<code>Pin</code> という型がなぜ存在するのか」を、async/await の表面構文ではなく<strong>コンパイラが生成する中間表現</strong>から理解するための知見。<code>poll</code> のシグネチャが <code>self: Pin&lt;&amp;mut Self&gt;</code> になっている理由がここに集約される。</p>
+<h2>原因 ― async fn は実は enum を生成している</h2>
+<p>次のような単純な async fn を考える。</p>
+<pre tabindex="0"><code class="language-rust">async fn fetch_and_save(url: &amp;str) -&gt; Result&lt;(), Error&gt; {
+    let body = http_get(url).await?;        // 中断ポイント ①
+    let path = format_path(url);
+    write_file(&amp;path, &amp;body).await?;        // 中断ポイント ②
+    Ok(())
+}
+</code></pre>
+<p>コンパイラはこれを、各 <code>.await</code> で状態を区切った enum へ概念的に書き換える。</p>
+<pre tabindex="0"><code class="language-rust">// 概念図（実際には匿名・名前なし）
+enum FetchAndSaveState&lt;'a&gt; {
+    Start { url: &amp;'a str },
+    AwaitingGet {
+        url: &amp;'a str,
+        fut: HttpGetFut&lt;'a&gt;,          // 待っている内側の Future
+    },
+    AwaitingWrite {
+        body: Vec&lt;u8&gt;,
+        path: String,
+        fut: WriteFileFut,
+    },
+    Done,
+}
+</code></pre>
+<p>各バリアントは「その時点で生存しているローカル変数」と「待機中の内側の Future」をフィールドとして持つ。<code>poll</code> が呼ばれるたびに、内側の <code>fut</code> を <code>poll</code> し、<code>Ready</code> になったら次のバリアントへ遷移する ― これがステートマシンの実体。</p>
+<h3>自己参照が生まれる瞬間</h3>
+<p>問題は、<code>.await</code> を跨いでローカル変数への参照を保持するケースだ。</p>
+<pre tabindex="0"><code class="language-rust">async fn example() {
+    let data = vec![1u8, 2, 3];
+    let slice = &amp;data[..];              // data を借りる
+    some_future(slice).await;           // ← 中断ポイント（slice を跨ぐ）
+    println!("{:?}", slice);
+}
+</code></pre>
+<p>生成される構造体は <code>data</code> と <code>slice</code> の<strong>両方</strong>を同じバリアント内に持つ。<code>slice</code> は <code>data</code> のメモリ位置を指すポインタ ― つまり<strong>構造体が自分自身の内部を指している</strong>。</p>
+<pre tabindex="0"><code class="language-text">[ data: Vec @ 0x100 ][ slice: &amp;[u8] → 0x100 ]
+         ↑___________________________↓ 自己参照
+</code></pre>
+<p>もしこの構造体がメモリ上でムーブされて別アドレス（例: <code>0x200</code>）に移ると、<code>data</code> のバイト列は新アドレスへコピーされるが、<code>slice</code> の中のポインタは <strong><code>0x100</code> を指したまま</strong> になる。これはダングリングポインタであり、Rust の安全性が崩壊する。</p>
+<pre tabindex="0"><code class="language-text">ムーブ後:
+[ data: Vec @ 0x200 ][ slice: &amp;[u8] → 0x100 ]  ← 0x100 はもう無効
+</code></pre>
+<h2>解決 ― Pin で「動かせない」ことを型で保証する</h2>
+<p>そこで Rust は <code>Pin&lt;P&gt;</code> を導入した。<code>Pin&lt;&amp;mut T&gt;</code> は「<strong>この参照を経由している間、T はメモリ上で動かないことを約束する</strong>」というラッパ。<code>Future::poll</code> のシグネチャを <code>self: Pin&lt;&amp;mut Self&gt;</code> にすることで、「ステートマシンが poll されるときには既にピン留めされている」とランタイム側に要求している。</p>
+<h3>Unpin が「動かしてもOK」の例外マーカー</h3>
+<p>すべての型を動かせなくしてしまうと、<code>i32</code> や <code>String</code> のような自己参照を持たない型まで Pin の制約に縛られて困る。そこでマーカートレイト <code>Unpin</code> が用意されている。</p>
+<ul>
+<li><code>Unpin</code> を実装している型は、<code>Pin</code> の中でも自由にムーブできる（Pin の意味がない）。</li>
+<li>ほとんどの型は <strong>auto trait</strong> として自動的に <code>Unpin</code> を実装する。</li>
+<li>自己参照を含み得る型（<code>async</code> ブロック由来のステートマシン、<code>Generator</code> など）だけが <code>!Unpin</code> になる。</li>
+</ul>
+<pre tabindex="0"><code class="language-rust">// String は Unpin。Pin に包んでも普通に動く
+let mut s = Box::pin(String::from("hello"));
+*s = String::from("world");   // ← OK（Unpin なのでムーブ可能）
+
+// async ブロック由来の Future は !Unpin の可能性。
+// Pin したら原則動かせない（中の自己参照を守るため）
+let mut fut = Box::pin(async { /* 自己参照を含むかも */ });
+// *fut = ...; ← ❌ コンパイルエラー
+</code></pre>
+<h3>Pin はあくまで「契約」、力ずくの保護ではない</h3>
+<p><code>Pin</code> は型システム上の契約であって、メモリ管理のハードウェア機構ではない。安全な Rust の範囲では、<code>Pin&lt;&amp;mut T&gt;</code> から <code>&amp;mut T</code> を取り出して <code>mem::replace</code> するような抜け道が塞がれている、というだけ。<code>unsafe</code> を使えば破れるが、その瞬間に契約違反になり未定義動作になる。</p>
+<h2>まとめ</h2>
+<p><code>async fn</code> → コンパイラが enum ステートマシンへ変換 → <code>.await</code> 跨ぎの借用で自己参照が生まれる → ムーブされたら死ぬ → Pin でメモリ位置を固定する型契約を導入、という一連の因果連鎖が <code>Pin&lt;&amp;mut Self&gt;</code> の正体。<code>Unpin</code> でないのは特殊な型だけ、と覚えておけば普段は怖がる必要はない。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/pin/"><code>std::pin</code> ― Rust Standard Library</a></li>
+<li><a href="https://doc.rust-lang.org/std/marker/trait.Unpin.html"><code>std::marker::Unpin</code> ― Rust Standard Library</a></li>
+<li><a href="https://rust-lang.github.io/async-book/04_pinning/01_chapter.html">Async Book ― Pinning</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2349-pin.html">RFC 2349: Pin</a></li>
+<li><a href="https://rust-lang.github.io/rfcs/2394-async_await.html">RFC 2394: async/await</a></li>
+</ul>
+</main>
+</body>
+</html>

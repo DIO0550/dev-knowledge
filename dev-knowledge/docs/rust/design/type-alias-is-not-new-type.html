@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust の type は新しい型ではなく「別名」 — 型エイリアスの正体と使う場面・使わない場面</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.flow { display:flex; gap:2em }
+.flow div { flex:1; min-width:0 }
+.flow div+div::before { content:'→'; position:absolute; right:100%; width:2rem; top:50%; transform:translateY(-50%); text-align:center; color:var(--main); font-weight:700 }
+@media(max-width:600px) { .flow { display:grid; gap:1.65em } .flow div+div::before { content:'↓'; top:auto; bottom:100%; right:calc(50% - 1rem); transform:none } }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / design</header>
+  <h1>Rust の type は新しい型ではなく「別名」 — 型エイリアスの正体と使う場面・使わない場面</h1>
+  <figure>
+    <figcaption><code>io::Result&lt;String&gt;</code> にはエラー型がない？</figcaption>
+    <div class="map flow">
+      <div><b>呼び出し側の表記</b><span><code>std::io::Result&lt;String&gt;</code></span></div>
+      <div><b>別名の定義</b><span>成功時の型だけを <code>T</code> として受け取る</span></div>
+      <div><b>展開した型</b><span><code>std::result::Result&lt;String, std::io::Error&gt;</code></span></div>
+    </div>
+    <p>ファイルが見つからなければ通常どおり <code>Err</code> が返る。エラー型は定義側で既に選ばれているため、毎回書かずに済む。両端の型は同一なので、一方の値をもう一方に代入する変換処理も要らない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>モジュール直下や関数内に書く <code>type Name = 既存の型;</code> は <strong>型エイリアス</strong>。既存の型に別名を付けるだけで、<strong>新しい型は作らない</strong>（<code>type Kilometers = i32;</code> の <code>Kilometers</code> と <code>i32</code> は完全に同じ型）。</li>
+<li>使う場面は主に 2 つ。
+<ol>
+<li><strong>長い型の繰り返しを減らす</strong>（<code>type Thunk = Box&lt;dyn Fn() + Send + 'static&gt;;</code>）。Clippy の <code>type_complexity</code> もエイリアスへの切り出しを勧めてくる。</li>
+<li><strong>ジェネリクスの一部を固定する</strong>（<code>std::io::Result&lt;T&gt;</code> = <code>Result&lt;T, io::Error&gt;</code>）。</li>
+</ol>
+</li>
+<li><strong>型安全（取り違え防止）が欲しいならエイリアスではなく newtype</strong>（<code>struct Meters(u32);</code>）。エイリアス同士は取り違えてもコンパイルが通る。</li>
+<li>落とし穴: ① タプル構造体のコンストラクタとしては使えない ② ジェネリクス引数の境界（<code>T: Send</code>）は<strong>検査されない</strong> ③ 外部クレートの型への別名に inherent <code>impl</code> は書けない。</li>
+<li>トレイトの中の <code>type Item;</code> は同じキーワードでも「関連型」で役割が違う → 別記事 <a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/associated-type-vs-generic-parameter">関連型とジェネリクス引数の使い分け</a>。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<ul>
+<li><strong>対象</strong>: アイテムとしての <code>type</code>（モジュール直下・ブロック内の <code>type X = ...;</code>）。何者なのか、いつ使うか、いつ使わないか。</li>
+<li><strong>対象外</strong>: トレイト / impl 内の <code>type</code>（関連型・GAT）→ 別記事 <a href="https://dio0550.github.io/dev-knowledge/docs/rust/design/associated-type-vs-generic-parameter">関連型とジェネリクス引数の使い分け</a>。<code>type X = impl Trait;</code>（TAIT）は 2026-09 時点で unstable（<code>#![feature(type_alias_impl_trait)]</code>）なので扱わない。</li>
+<li><strong>確認方法</strong>: 仕様は Rust Reference / The Rust Programming Language / Rust By Example / std ドキュメントで確認。コード例は rustc 1.75.0（edition 2021）で実際にコンパイルして確認（エラーメッセージの文言は新しい rustc では多少異なる）。</li>
+</ul>
+<h2>原因</h2>
+<h3><code>type</code> は「名前を 1 つ増やす」だけ</h3>
+<ul>
+<li>Rust Reference の定義: 型エイリアスは、それが置かれたモジュールやブロックの <strong>型名前空間</strong> に、既存の型の新しい名前を定義するもの。</li>
+<li>The Book も「<code>Kilometers</code> は <code>i32</code> の <strong>シノニム（同義語）</strong> であり、別の新しい型ではない」と明言している。</li>
+<li>つまりコンパイラから見ればエイリアスは「書き換え前の型そのもの」。エイリアス独自のアイデンティティは無い。</li>
+</ul>
+<h3>だから以下がすべて「元の型」で決まる</h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>何が</th><th>どうなる</th></tr></thead><tbody><tr><td>型検査</td><td>同じ型扱い。<code>Meters</code> と <code>Seconds</code>（どちらも <code>u32</code>）を取り違えても通る</td></tr><tr><td>メソッド・演算子・<code>?</code></td><td>元の型のものがそのまま使える（<code>io::Result</code> は単なる <code>Result</code> なので <code>?</code> も <code>map</code> も使える）</td></tr><tr><td>トレイト実装・orphan rule</td><td>元の型で判定される。Reference の用語集でも「型エイリアスはローカル性に影響しない」</td></tr><tr><td>実行時</td><td>何も残らない（コストゼロ）</td></tr></tbody></table></div>
+<pre tabindex="0"><code class="language-rust">type Meters = u32;
+type Seconds = u32;
+
+fn speed(m: Meters, s: Seconds) -&gt; u32 { m / s }
+
+fn main() {
+    let m: Meters = 10;
+    let s: Seconds = 2;
+    let _ = speed(s, m); // 引数を取り違えてもコンパイルが通る（どちらも u32 だから）
+}
+</code></pre>
+<h2>解決</h2>
+<h3>使う場面 1: 長い型の繰り返しを減らす</h3>
+<p>The Book の例。同じ長い型が関数シグネチャや型注釈に何度も出るなら、意味のある名前でまとめる（<em>thunk</em> = 後で評価されるコード、なので保存されるクロージャに合う名前）。</p>
+<pre tabindex="0"><code class="language-rust">type Thunk = Box&lt;dyn Fn() + Send + 'static&gt;;
+
+fn takes_long_type(f: Thunk) { f() }
+fn returns_long_type() -&gt; Thunk { Box::new(|| ()) }
+</code></pre>
+<p>ジェネリクス付きのエイリアスも書ける（std の <code>keyword.type</code> ドキュメントの例と同形）。</p>
+<pre tabindex="0"><code class="language-rust">use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+type Cache&lt;V&gt; = Arc&lt;Mutex&lt;HashMap&lt;String, V&gt;&gt;&gt;;
+
+fn new_cache() -&gt; Cache&lt;u32&gt; {
+    Arc::new(Mutex::new(HashMap::new()))
+}
+</code></pre>
+<p>Clippy の <code>type_complexity</code>（既定で warn、しきい値 <code>type-complexity-threshold</code> の既定値 250）は、複雑すぎる型に対して「<code>type</code> 定義に切り出せ」と警告する。この警告が出たら型エイリアスの出番。</p>
+<h3>使う場面 2: ジェネリクスの一部を固定する（モジュール専用 <code>Result</code>）</h3>
+<p><code>std::io</code> の多くの関数は <code>Result&lt;T, io::Error&gt;</code> を返すので、<code>std::io</code> は <code>type Result&lt;T&gt; = std::result::Result&lt;T, std::io::Error&gt;;</code> を定義している（<code>std::fmt::Result</code> も同じ発想で <code>Result&lt;(), fmt::Error&gt;</code>）。自分のクレートでも同じことができる。</p>
+<pre tabindex="0"><code class="language-rust">#[derive(Debug)]
+pub enum AppError { NotFound }
+
+pub type Result&lt;T&gt; = std::result::Result&lt;T, AppError&gt;;
+
+fn find(key: &amp;str) -&gt; Result&lt;u32&gt; {
+    if key == "a" { Ok(1) } else { Err(AppError::NotFound) }
+}
+</code></pre>
+<p>注意: 上のように引数 1 個で定義すると、そのモジュール内で <code>Result&lt;u32, ParseIntError&gt;</code> と 2 引数で書けなくなる（E0107: type alias takes 1 generic argument but 2 generic arguments were supplied）。<strong>デフォルト型引数</strong>を付けると両方書ける。<code>anyhow::Result</code> がこの形（<code>pub type Result&lt;T, E = Error&gt; = core::result::Result&lt;T, E&gt;;</code>）。</p>
+<pre tabindex="0"><code class="language-rust">use std::num::ParseIntError;
+
+#[derive(Debug)]
+pub enum AppError { NotFound }
+
+type Result&lt;T, E = AppError&gt; = std::result::Result&lt;T, E&gt;;
+
+fn find(key: &amp;str) -&gt; Result&lt;u32&gt; { /* ... */ Ok(1) }                 // E = AppError
+fn parse(s: &amp;str) -&gt; Result&lt;u32, ParseIntError&gt; { s.parse() }         // E を上書き
+</code></pre>
+<h3>おまけ: enum のバリアントはエイリアス経由で使える（Rust 1.37+）</h3>
+<pre tabindex="0"><code class="language-rust">type ByteOption = Option&lt;u8&gt;;
+
+fn increment_or_zero(x: ByteOption) -&gt; u8 {
+    match x {
+        ByteOption::Some(y) =&gt; y + 1,
+        ByteOption::None =&gt; 0,
+    }
+}
+</code></pre>
+<p>impl ブロック内の <code>Self</code> もエイリアスのように振る舞うので、<code>Self::Variant</code> と書けるのはこの仕組みによる。</p>
+<h3>使わない場面: 型安全が欲しいとき → newtype</h3>
+<p>「単位を取り違えたくない」「不変条件を持たせたい」「外部トレイトを外部型に実装したい」ならエイリアスでは実現できない。newtype を使う。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>型エイリアス <code>type Meters = u32;</code></th><th>newtype <code>struct Meters(u32);</code></th></tr></thead><tbody><tr><td>新しい型か</td><td>いいえ（<code>u32</code> と同一）</td><td>はい</td></tr><tr><td>取り違えの検出</td><td>できない</td><td>できる（コンパイルエラー）</td></tr><tr><td>元の型のメソッド</td><td>そのまま使える</td><td>自分で委譲が必要</td></tr><tr><td>外部トレイトの実装（orphan rule）</td><td>元の型で判定されるので回避できない</td><td>ローカル型なので実装できる</td></tr><tr><td>実行時コスト</td><td>なし</td><td>なし（The Book: ラッパーはコンパイル時に消える）</td></tr></tbody></table></div>
+<h3>落とし穴</h3>
+<p><strong>1. タプル構造体・ユニット構造体のコンストラクタとしては使えない</strong>（Reference に明記）。名前付きフィールドの struct と enum バリアントは OK。<code>use ... as ...</code> の別名なら OK。</p>
+<pre tabindex="0"><code class="language-rust">struct MyStruct(u32);
+type TypeAlias = MyStruct;
+
+fn main() {
+    let _ = TypeAlias(5); // NG: E0423 expected function, tuple struct or tuple variant, found type alias
+}
+</code></pre>
+<p><strong>2. ジェネリクス引数の境界は検査されない</strong>（<code>type_alias_bounds</code> lint、既定で warn）。rustc のドキュメントは「使用箇所で検査されず、定義箇所でも十分に検査されない。誤解を招くので強く非推奨」としている。境界は関数や <code>impl</code> 側に書く。</p>
+<pre tabindex="0"><code class="language-rust">use std::rc::Rc;
+
+type SendVec&lt;T: Send&gt; = Vec&lt;T&gt;; // warning: bounds on generic parameters are not enforced in type aliases
+
+fn main() {
+    let mut v: SendVec&lt;Rc&lt;i32&gt;&gt; = Vec::new(); // Rc は Send ではないのに通ってしまう
+    v.push(Rc::new(1));
+}
+</code></pre>
+<p><strong>3. 外部クレートの型への別名に inherent <code>impl</code> は書けない</strong>。エイリアスは元の型なので、<code>Vec&lt;String&gt;</code> にメソッドを足そうとしているのと同じになる。自クレートの型への別名なら <code>impl Alias { ... }</code> は書けるが、実体は元の型への <code>impl</code>。</p>
+<pre tabindex="0"><code class="language-rust">type Names = Vec&lt;String&gt;;
+impl Names { fn first_name(&amp;self) -&gt; &amp;str { &amp;self[0] } }
+// NG: E0116 cannot define inherent `impl` for a type outside of the crate where the type is defined
+</code></pre>
+<h3>判断フロー</h3>
+<ol>
+<li>取り違えを防ぎたい / 不変条件を持たせたい / 外部トレイトを実装したい → <strong>newtype</strong></li>
+<li>同じ長い型を何度も書いている / Clippy <code>type_complexity</code> が出た → <strong>型エイリアス</strong></li>
+<li>型引数の一部がモジュール全体で常に同じ（エラー型など） → <strong>型エイリアス</strong>（必要ならデフォルト型引数付き）</li>
+<li>どれでもない（1 回しか出てこない型） → そのまま書く。Rust By Example が言うとおりエイリアスの主目的はボイラープレート削減なので、繰り返しが無いなら付ける動機が薄い。</li>
+</ol>
+<h2>まとめ</h2>
+<ul>
+<li><code>type X = Y;</code> は「<code>Y</code> に <code>X</code> という名前を足す」だけ。型は増えない。繰り返し削減とジェネリクスの部分固定に使い、型安全が欲しいときは newtype を使う。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/reference/items/type-aliases.html">The Rust Reference — Type aliases</a></li>
+<li><a href="https://doc.rust-lang.org/reference/glossary.html">The Rust Reference — Glossary（Local type: "Type aliases do not affect locality"）</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch20-03-advanced-types.html">The Rust Programming Language — Advanced Types（Type Synonyms and Type Aliases / Newtype）</a></li>
+<li><a href="https://doc.rust-lang.org/book/ch20-02-advanced-traits.html">The Rust Programming Language — Advanced Traits（Newtype で外部トレイトを実装）</a></li>
+<li><a href="https://doc.rust-lang.org/rust-by-example/types/alias.html">Rust By Example — Aliasing</a></li>
+<li><a href="https://doc.rust-lang.org/std/keyword.type.html">std — Keyword <code>type</code></a></li>
+<li><a href="https://doc.rust-lang.org/nightly/nightly-rustc/rustc_lint/builtin/static.TYPE_ALIAS_BOUNDS.html">rustc lint <code>type_alias_bounds</code></a></li>
+<li><a href="https://rust-lang.github.io/rust-clippy/master/index.html#type_complexity">Clippy <code>type_complexity</code></a></li>
+<li><a href="https://blog.rust-lang.org/2019/08/15/Rust-1.37.0/">Announcing Rust 1.37.0（enum バリアントをエイリアス経由で参照）</a></li>
+<li><a href="https://docs.rs/anyhow/latest/anyhow/type.Result.html">anyhow::Result（デフォルト型引数付きエイリアスの実例）</a></li>
+</ul>
+</main>
+</body>
+</html>

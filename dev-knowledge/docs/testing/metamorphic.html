@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>メタモルフィックテストは入力を変えた前後の出力関係を検査する</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>testing</header>
+  <h1>メタモルフィックテストは入力を変えた前後の出力関係を検査する</h1>
+  <figure>
+    <figcaption>見積額が正しいか分からなくても、順番による誤りを見抜けるか？</figcaption>
+    <div class="map compare">
+      <div><b>A から並べる</b><span>800 円、200 円。先頭だけ 10% 引くと 920 円</span></div>
+      <div><b>B から並べる</b><span>200 円、800 円。先頭だけ 10% 引くと 980 円</span></div>
+    </div>
+    <p>並べ替えで価格を変えない約束なら、正解の金額が未計算でも 60 円の差だけで矛盾が分かる。どちらも 500 円の商品なら誤った処理でも同額になるので、価格の異なる明細を選ぶ。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>メタモルフィックテストは、入力に決まった変換を施し、前後の出力が満たすべき関係を検査する。</li>
+<li>変換してもその関係が成り立つ条件を先に定義する。誤った関係は正常な実装を失敗させる。</li>
+</ul></aside>
+
+<h2>概要・対象</h2>
+<p>複雑なキャンペーンを含む請求額を手で計算しづらい。ただし、同じ明細の表示順は料金に影響しないと仕様で決まっている。</p>
+<h2>仕組み・仕様</h2>
+<p>元の注文と、行だけを反転した注文を同じ料金表・日時で見積もる。<code>quote</code> は入力を変更しない関数とする。</p>
+<pre tabindex="0"><code class="language-ts">const lines = [{ sku: 'A', qty: 1 }, { sku: 'B', qty: 2 }]
+const first = quote(lines)
+const second = quote([...lines].reverse())
+assert.equal(first.total, second.total)
+</code></pre>
+<p>1 行目だけに割引を適用する誤りなら商品順によって金額が変わり得る。価格の違う商品を含めて試す。1 行だけの注文や同じ行の反転では実質同じ入力になる。</p>
+<h2>使いどころ・注意点</h2>
+<p>先着順に割引する仕様にはこの関係を使えない。また常に 0 円を返す実装も通るため、正解が分かる例を併用する。</p>
+<p>この方法が決めるのは合否の判定方法だ。元の明細をプロパティベーステストで生成することもできる。別の実装と同じ入力の出力を比べる方法は差分テストに当たる。</p>
+<p><a href="https://dio0550.github.io/dev-knowledge/docs/testing/testing-guide">テストの種類と使い分け一覧</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/property">プロパティベーステスト</a> ｜ <a href="https://dio0550.github.io/dev-knowledge/docs/testing/differential">差分テスト</a></p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://idus.us.es/items/a8835a99-987a-4841-8f14-a4a824507ebd">Segura ほか — A Survey on Metamorphic Testing</a></li>
+<li><a href="https://fast-check.dev/docs/introduction/what-is-property-based-testing/">fast-check — What is Property-Based Testing?</a></li>
+</ul>
+</main>
+</body>
+</html>

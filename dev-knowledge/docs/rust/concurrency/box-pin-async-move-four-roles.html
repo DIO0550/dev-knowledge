@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Box::pin(async move { ... }) の4つの役割 ― なぜこの1行で済むのか</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.layers { display:grid; gap:.55em }
+.layers div { border-inline-start:4px solid var(--main); border-radius:0 8px 8px 0 }
+.layers div+div { margin-left:5%; background:var(--faint) }
+.layers div:nth-child(3) { margin-left:10% }
+.layers div:nth-child(4) { margin-left:15% }
+</style>
+</head>
+<body>
+<main>
+  <header>rust / concurrency</header>
+  <h1>Box::pin(async move { ... }) の4つの役割 ― なぜこの1行で済むのか</h1>
+  <figure>
+    <figcaption>違う二つの非同期処理をどうやって同じ配列に入れる？</figcaption>
+    <div class="map layers">
+      <div><b>外から見た要素</b><span><code>Pin&lt;Box&lt;dyn Future&lt;Output = u32&gt;&gt;&gt;</code></span></div>
+      <div><b><code>Pin</code> と <code>Box</code></b><span>各要素がヒープ上の決まった位置を指す</span></div>
+      <div><b>中の実体</b><span>一方は 3 を返し、もう一方は合計を計算して 3 を返す</span></div>
+    </div>
+    <p>別々に書いた <code>async move</code> ブロックは、結果が同じ <code>u32</code> でも Future の型が異なる。<code>Box::pin</code> だけを個別に呼んでもその違いは残る。図の型を配列の要素型に指定すると、各 Future を共通のインターフェースで扱える。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li><code>Box::pin(async move { ... })</code> という1行のイディオムには <strong>4つの独立した役割</strong>が同時に詰まっている。</li>
+<li>① <code>async move { ... }</code> で匿名 Future を生成、② <code>Box</code> でヒープに置きサイズ不定(DST)を解消、③ <code>Pin</code> で位置固定し自己参照を保護、④ trait オブジェクト境界で <code>dyn Future</code> として型消去。</li>
+<li>AFIT / RPITIT が安定化した現代でも、<strong>trait オブジェクト（<code>Box&lt;dyn Plugin&gt;</code>）として格納したい文脈</strong>では今もこの形が必要。</li>
+<li>普通の <code>async fn</code> を <code>.await</code> するだけなら <code>Box::pin</code> は不要。要るのは「型を統一したいとき」(trait object, <code>Vec</code> に詰める, 再帰 async fn)。</li>
+</ul></aside>
+
+<h2>このドキュメントの射程</h2>
+<p><code>trait</code> で非同期メソッドを定義し、その実装を <code>Box&lt;dyn Plugin&gt;</code> のようにトレイトオブジェクトとして保持するアーキテクチャ(プラグイン管理、ハンドラ登録、ミドルウェアチェーンなど)で頻出するイディオムの分解。</p>
+<h2>原因 ― なぜそのまま <code>async fn</code> を trait に書けないことがあるのか</h2>
+<p>まず、現代の Rust では trait 内で直接 <code>async fn</code> を書くこと自体は可能になっている(AFIT: Async Fn In Trait)。</p>
+<pre tabindex="0"><code class="language-rust">// AFIT: 通常の trait なら問題なく書ける
+trait Plugin {
+    async fn on_event(&amp;self, ev: Event) -&gt; Result&lt;(), Error&gt;;
+}
+</code></pre>
+<p>しかし<strong>これを <code>dyn Plugin</code> として持ちたい瞬間に壁にぶつかる</strong>。AFIT は戻り型が impl ごとに違う匿名 Future になるため、現状そのままではオブジェクト安全(dyn-safe)ではない。</p>
+<pre tabindex="0"><code class="language-rust">// ❌ dyn Plugin として保持できない
+let plugins: Vec&lt;Box&lt;dyn Plugin&gt;&gt; = vec![...];
+//                   ^^^^^^^^^^ async fn を持つ trait はオブジェクト安全でない
+</code></pre>
+<p>プラグイン管理のように<strong>異なる実装を統一インタフェースで扱いたい</strong>場面では、戻り型を<strong>手動で型消去</strong>してそろえる必要がある。これが <code>BoxFuture</code> パターンの存在理由。</p>
+<pre tabindex="0"><code class="language-rust">type BoxFuture&lt;'a, T&gt; = Pin&lt;Box&lt;dyn Future&lt;Output = T&gt; + Send + 'a&gt;&gt;;
+
+trait Plugin {
+    fn on_event(&amp;self, ev: Event) -&gt; BoxFuture&lt;'_, Result&lt;(), Error&gt;&gt;;
+}
+
+impl Plugin for LoggerPlugin {
+    fn on_event(&amp;self, ev: Event) -&gt; BoxFuture&lt;'_, Result&lt;(), Error&gt;&gt; {
+        Box::pin(async move {
+            log_to_disk(&amp;ev).await?;
+            Ok(())
+        })
+    }
+}
+</code></pre>
+<p>このとき書く <code>Box::pin(async move { ... })</code> には4つの問題が同時に乗っている。</p>
+<h2>解決 ― 4役を1行に圧縮する仕組み</h2>
+<h3>① <code>async move { ... }</code> ― 匿名 Future の生成</h3>
+<p><code>async</code> ブロックは関数境界なしに、その場で <code>impl Future</code> を生成する。<code>move</code> を付けると外側の変数(ここでは引数 <code>ev</code>)を<strong>所有権ごとキャプチャ</strong>する。<code>move</code> が無いと参照キャプチャになり、関数戻り後にスコープが終わって参照が無効になる ― 戻り値として返す Future では <code>move</code> が事実上必須。</p>
+<h3>② <code>Box</code> ― ヒープに置いてサイズを確定させる</h3>
+<p>各 impl が生成する Future は<strong>全部異なる匿名型</strong>になる。<code>dyn Future</code> というトレイトオブジェクトでまとめたいが、<code>dyn Future</code> は <strong>DST</strong>（Dynamically Sized Type）でサイズ不定。値として直接スタックに置けず、関数からそのまま返せない。</p>
+<p><code>Box::new</code> でヒープにアロケートすると、戻り値はポインタ＋メタデータ(fat pointer)として<strong>サイズが固定</strong>される。これで関数戻り値や <code>Vec</code> の要素にできるようになる。</p>
+<h3>③ <code>Pin</code> ― ヒープ上のメモリ位置を固定</h3>
+<p><code>async</code> ブロック由来のステートマシンは、<code>.await</code> を跨いで内部参照を持ち得るため <code>!Unpin</code> の可能性がある。ヒープに置いただけでは、ヒープ上のオブジェクトを別の場所へムーブされる余地が残る。<code>Pin</code> で包むことで「この <code>Box</code> が指すヒープ上のアドレスから動かない」ことを型レベルで宣言する。</p>
+<p><code>Box::pin(x)</code> は <code>Pin::from(Box::new(x))</code>（<code>Box::into_pin(Box::new(x))</code>）相当の便利コンストラクタ。<code>Box</code> 越しのピン留めは、ヒープに置けばオブジェクトのアドレスは外から動かしようがないので、<code>!Unpin</code> な型でも安全に成立する。</p>
+<h3>④ <code>dyn Future + Send + 'a</code> ― 型消去</h3>
+<p>最後の <code>dyn Future</code> は、戻り型の位置で書く側の責任。<code>BoxFuture</code> 型エイリアスがこれを担う。<code>+ Send</code> は <code>tokio::spawn</code> で使うため、<code>'a</code> は引数の参照を Future がキャプチャするため。</p>
+<pre tabindex="0"><code class="language-rust">type BoxFuture&lt;'a, T&gt; = Pin&lt;Box&lt;dyn Future&lt;Output = T&gt; + Send + 'a&gt;&gt;;
+//                      ^^^     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+//                      ③      ④(dyn Future + 境界 + lifetime)
+//                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+//                          ②(Box)
+</code></pre>
+<p>構築フローで見ると、内側から外側へ:</p>
+<pre tabindex="0"><code class="language-text">async move { ... }                   // ① 匿名 Future を作る
+        ↓
+Box::new(...)                        // ② ヒープへ。サイズ確定
+        ↓
+Pin::from(box)                       // ③ 位置固定。!Unpin な中身を守る
+        ↓
+as Pin&lt;Box&lt;dyn Future&lt;Output = T&gt;&gt;&gt;  // ④ 型消去。trait object 戻り型に合わせる
+</code></pre>
+<h2>いつ <code>Box::pin</code> が要らないか</h2>
+<p><code>Box::pin</code> が必要なのは<strong>型を統一したいとき</strong>だけ。次のケースでは不要。</p>
+<ul>
+<li>普通の <code>async fn</code> を別の async から <code>.await</code> するだけ → コンパイラがすべて推論する。</li>
+<li>AFIT が使える場面で、trait オブジェクト化を必要としない → AFIT のまま書く。</li>
+<li>スタックに置いた Future を pin するだけで良い → <code>tokio::pin!</code> や <code>std::pin::pin!</code> マクロでスタックピンする方が軽い。</li>
+</ul>
+<p>逆に必要なケース:</p>
+<ul>
+<li><code>Vec&lt;Box&lt;dyn Future&lt;Output = T&gt;&gt;&gt;</code> のように動的なコレクションに詰める。</li>
+<li><code>trait</code> の戻り型を統一して <code>Box&lt;dyn Plugin&gt;</code> で受ける。</li>
+<li>再帰 async fn(自分自身を <code>.await</code> する。サイズが無限になるため明示的にヒープ化が必須)。</li>
+</ul>
+<h2>まとめ</h2>
+<p><code>Box::pin(async move { ... })</code> は「<strong>匿名 Future 生成・ヒープ化・位置固定・型消去</strong>」の4役を1行で果たすイディオム。trait オブジェクトでプラグインを束ねたい場面では、AFIT が安定化した現代でも依然として主役。各役割を分解できれば、型エイリアス <code>BoxFuture&lt;'a, T&gt;</code> の中身を見ても怖くなくなる。</p>
+<h2>参考</h2>
+<ul>
+<li><a href="https://doc.rust-lang.org/std/pin/struct.Pin.html"><code>std::pin::Pin</code> ― <code>Pin::new</code> / <code>Box::pin</code></a></li>
+<li><a href="https://rust-lang.github.io/async-book/07_workarounds/02_err_in_async_blocks.html">Async Book ― Returning from async fn</a></li>
+<li><a href="https://blog.rust-lang.org/inside-rust/2022/11/17/async-fn-in-trait-nightly.html">Inside Rust Blog ― Async fn in trait</a></li>
+<li><a href="https://docs.rs/futures/latest/futures/future/type.BoxFuture.html"><code>futures::future::BoxFuture</code> 型エイリアスの定義</a></li>
+<li><a href="https://doc.rust-lang.org/reference/items/traits.html#object-safety">Rust Reference ― Object safety</a></li>
+</ul>
+</main>
+</body>
+</html>

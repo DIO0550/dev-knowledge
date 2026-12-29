@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useState と useReducer の使い分け</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink:#1b333c; --sub:#476271; --rule:#c8dadb; --paper:#fff; --faint:#f3f7f8;
+  --main:#006253; --tint:#e3f6ef; --other:#344e98; --cool:#edf2ff;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --ink:#e7f1f1; --sub:#b3c9cf; --rule:#42565d; --paper:#142329; --faint:#1d3139;
+    --main:#8fe7c9; --tint:#173e38; --other:#b8caff; --cool:#253450;
+  }
+}
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.85 system-ui,sans-serif }
+main { margin:auto; max-width:52rem; padding:clamp(14px,4vw,34px); overflow-wrap:anywhere }
+header { color:var(--main); font-size:.84rem; font-weight:700 }
+h1,h2,h3,h4 { line-height:1.5; text-wrap:pretty }
+h1 { font-size:clamp(1.35rem,4vw,1.8rem); margin:.35em 0 1em }
+h2 { font-size:1.26rem; margin:2em 0 .6em; border-top:1px solid var(--rule); padding-top:1.2em }
+h3 { font-size:1.1rem; margin:1.7em 0 .5em }
+p { margin:.75em 0 }
+a,summary { color:var(--main); text-underline-offset:.18em }
+details { padding:.75em 1em; border:1px solid var(--rule); border-radius:8px; margin:1em 0 }
+summary { cursor:pointer; font-weight:650 }
+ol,ul { padding-left:1.45em }
+li+li { margin-top:.55em }
+blockquote,.points { margin:1.4em 0; padding:.3em 1em; border-left:4px solid var(--main); background:var(--faint) }
+.points h2 { font-size:1.05rem; border:0; padding:0; margin:.55em 0; color:var(--main) }
+.points ul { margin:.4em 0 .7em }
+code { font: .91em/1.65 ui-monospace,monospace; background:var(--faint); padding:.1em .24em; border-radius:4px }
+pre { background:#142832; color:#e2f6ee; padding:1em; border-radius:8px; overflow:auto; line-height:1.6; tab-size:2 }
+pre code { background:none; padding:0; font-size:.88rem }
+.table { overflow:auto; margin:1em 0 }
+table { border-collapse:collapse; width:100%; font-size:.91rem }
+td,th { text-align:left; padding:.6em .75em; border:1px solid var(--rule); min-width:7.5em; vertical-align:top }
+th { color:var(--main); background:var(--tint) }
+tbody tr:nth-child(even) { background:var(--faint) }
+hr { border:0; border-top:1px solid var(--rule) }
+figure { margin:1.5rem 0 }
+figcaption { font-size:1.16rem; font-weight:700; line-height:1.55; margin:0 0 1em }
+figure b { display:block; color:var(--main); margin-bottom:.25em }
+figure code { background:transparent; padding:0 }
+.map { font-size:.94rem; line-height:1.65; margin:1em 0 }
+.map div { padding:.85em 1em; border-radius:8px; background:var(--tint); position:relative }
+@media(max-width:500px) { body { font-size:15px } .map div { padding:.7em .85em } }
+.compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px }
+.compare div { border-top:3px solid var(--main) }
+.compare div:nth-child(2) { background:var(--cool); border-color:var(--other) }
+.compare div:nth-child(2) b { color:var(--other) }
+.compare div:nth-child(3) { background:var(--faint); border-color:var(--sub) }
+</style>
+</head>
+<body>
+<main>
+  <header>react / hooks</header>
+  <h1>useState と useReducer の使い分け</h1>
+  <figure>
+    <figcaption>フォームの状態が増えたら、どの部分から reducer に移すか？</figcaption>
+    <div class="map compare">
+      <div><b>補足説明の開閉</b><span>押すたびに 1 個の真偽値を反転する。<code>useState</code> で足りる</span></div>
+      <div><b>再送信の開始</b><span>前回のエラーを消し、送信中に切り替える。1 個の action にまとめる</span></div>
+    </div>
+    <p>初回送信ではエラーを消し、再送信では消し忘れると、処理中なのに古い失敗が見えてしまう。同じ遷移を 2 か所から起こすなら、どちらも「送信開始」を通知し、reducer に更新を集める。連動しない補足説明まで移す必要はない。</p>
+  </figure>
+<aside class="points"><h2>要点</h2><ul>
+<li>まず <code>useState</code> が前提。<strong>state 更新のバグに頻繁に遭遇する／コードに構造を入れたい</strong>ときに <code>useReducer</code> を検討する（react.dev の明言）。</li>
+<li><code>useReducer</code> の本質は「state の更新ロジックをコンポーネント外の純粋関数（reducer）に集約し、<strong>変更を action 経由に縛る</strong>」こと。直接 set するのではなく「何が起きたか（action）」を dispatch する。</li>
+<li>利点: 更新ロジックの集約／「how（reducer）と what happened（action）」の分離／純粋関数なので単体テストしやすい／<code>console.log</code> で全更新とその原因を追える。</li>
+<li>欠点（公式も明記）: reducer と dispatch の<strong>両方を書くボイラープレートが増える</strong>／単純な state には過剰／デバッグ時にステップ数が増える／間接的になる。</li>
+<li>どちらが正解ということはない。<strong>好みの問題</strong>で、同一コンポーネント内で <code>useState</code> と <code>useReducer</code> を併用してもよい。</li>
+</ul><hr></aside>
+
+
+<h2>背景：何に悩むのか</h2>
+<p><code>useState</code> は手軽だが、state 更新ロジックが多数のイベントハンドラに散らばると、</p>
+<ul>
+<li>どこで・どういう更新が起きるのか追いにくい</li>
+<li>不正な状態（ありえない組み合わせ）を作ってしまうバグが出る</li>
+</ul>
+<p>という辛さが出てくる。「変更方法を縛りたい（決まった操作からしか state を変えられないようにしたい）」というのが <code>useReducer</code> を検討する動機になる。</p>
+<hr>
+<h2>useReducer の「変更を縛れる」とはどういうことか</h2>
+<p><code>useState</code> は呼び出し側がどんな値でも自由に <code>setState</code> できる。一方 <code>useReducer</code> では、</p>
+<ul>
+<li>コンポーネント側にできるのは <code>dispatch(action)</code>、つまり「<strong>何が起きたか</strong>を通知する」ことだけ。</li>
+<li>実際にどう state が変わるかは reducer が一手に決める。</li>
+</ul>
+<pre tabindex="0"><code class="language-tsx">// useState: 呼び出し側が好きに値を入れられる
+setStatus('loading');
+setStatus('badValue'); // これも通ってしまう
+
+// useReducer: 許された action しか起こせない。遷移ルールは reducer 内に閉じる
+dispatch({ type: 'fetch' });    // idle/error → loading
+dispatch({ type: 'resolved' }); // loading → success
+// 不正な遷移は reducer 側で弾ける／そもそも該当 action を用意しない
+</code></pre>
+<p>これにより「取りうる状態」と「許される遷移」を reducer に集約でき、ステートマシン的に状態を管理できる。これが「変更方法を縛れる」の中身。</p>
+<hr>
+<h2>公式が示す使い分けの目安</h2>
+<p>react.dev は「どちらが絶対」とは言わず、次の基準を示している。</p>
+<blockquote>
+<p>誤った状態更新によるバグに頻繁に遭遇し、コードにより多くの構造を導入したい場合は reducer の利用を推奨する。すべてに reducer を使う必要はなく、自由に組み合わせてよい。</p>
+</blockquote>
+<p><strong>useReducer に切り替えるサイン:</strong></p>
+<ul>
+<li>誤った state 更新のバグに<strong>頻繁に</strong>遭遇する</li>
+<li>コードに<strong>より多くの構造</strong>を入れて見通しを良くしたい</li>
+<li>多くのイベントハンドラが<strong>似た方法で</strong>state を更新している</li>
+</ul>
+<p><strong>useState のままでよいケース:</strong></p>
+<ul>
+<li>state 更新が単純で、<code>useState</code> の方が読みやすいとき（無理に reducer 化しない）</li>
+</ul>
+<hr>
+<h2>useState と useReducer の比較（公式の4観点）</h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table" tabindex="0" role="region" aria-label="表（横にスクロールできます）"><table><thead><tr><th>観点</th><th>useState</th><th>useReducer</th></tr></thead><tbody><tr><td><strong>コードサイズ</strong></td><td>前もって書く量が少ない</td><td>reducer + dispatch で多め。ただし<strong>似た更新が多いほど</strong>全体のコードは減る</td></tr><tr><td><strong>可読性</strong></td><td>単純な更新では読みやすい</td><td>複雑な更新で「how（reducer）／ what happened（action）」を分離でき読みやすい</td></tr><tr><td><strong>デバッグ</strong></td><td>どこで・なぜ誤ったか追いにくい</td><td>reducer に <code>console.log</code> を仕込めば<strong>全更新とその原因</strong>（action）を追える。ただしステップ数は増える</td></tr><tr><td><strong>テスト</strong></td><td>コンポーネントごとに実環境でテスト</td><td>reducer は純粋関数なので<strong>単独で export してテスト</strong>できる</td></tr></tbody></table></div>
+<hr>
+<h2>それぞれのメリット・デメリット</h2>
+<h3>useState</h3>
+<p><strong>メリット</strong></p>
+<ul>
+<li><strong>学習・記述コストが低い</strong>：<code>const [x, setX] = useState(初期値)</code> だけで始められる。前もって書くコードが少ない。</li>
+<li><strong>単純な更新では読みやすい</strong>：「この値をこう変える」が <code>setX(...)</code> に直接表れ、処理が一直線で追いやすい。</li>
+<li><strong>局所的</strong>：1 つの値ごとに独立して持てるので、無関係な state を無理に 1 箇所へまとめる必要がない。</li>
+</ul>
+<p><strong>デメリット</strong></p>
+<ul>
+<li><strong>更新ロジックが散らばる</strong>：同じ state を複数のイベントハンドラで更新すると、ロジックがコンポーネント中に点在し、全体像を掴みにくい。</li>
+<li><strong>不正な state を作りやすい</strong>：呼び出し側がどんな値でも <code>setState</code> できるため、「ありえない状態の組み合わせ」を防げず、バグの温床になりやすい。</li>
+<li><strong>関連 state の同期が手作業</strong>：相互に依存する複数の値（例：<code>status</code> と <code>data</code> と <code>error</code>）を別々の <code>useState</code> で持つと、更新漏れ・不整合が起きやすい。</li>
+<li><strong>デバッグの手がかりが少ない</strong>：どこで・なぜその値になったのかを追う共通の入口がない。</li>
+</ul>
+<h3>useReducer</h3>
+<p><strong>メリット</strong></p>
+<ul>
+<li><strong>更新ロジックを 1 箇所に集約</strong>：state の変え方が reducer に集まり、「どの操作でどう変わるか」を一覧できる。</li>
+<li><strong>変更を action に縛れる</strong>：コンポーネント側は dispatch しかできず、実際の更新は reducer が決める。不正な状態遷移を弾け、状態をステートマシン的に管理できる。</li>
+<li><strong>how と what happened の分離</strong>：「何が起きたか（action）」と「どう変えるか（reducer）」が分かれ、複雑な更新でも見通しが良い。</li>
+<li><strong>テストしやすい</strong>：reducer はコンポーネントに依存しない純粋関数なので、単独で export して「この state＋この action → この結果」を直接アサートできる。</li>
+<li><strong>デバッグしやすい</strong>：reducer に <code>console.log</code> を仕込めば、すべての更新とその原因（どの action か）を一括で追える。</li>
+</ul>
+<p><strong>デメリット</strong></p>
+<ul>
+<li><strong>ボイラープレートが増える</strong>：reducer 関数と dispatch の両方を書く必要がある。</li>
+<li><strong>単純なケースでは過剰</strong>：<code>useState</code> の方が読みやすい場面で reducer を入れると、かえって複雑になる。</li>
+<li><strong>デバッグのステップ数が増える</strong>：dispatch → reducer と処理を経由するぶん、<code>useState</code> より多くのコードを追う必要がある。</li>
+<li><strong>間接的になる</strong>：「what happened（dispatch）」と「how（reducer）」が分離されるぶん、処理が一直線でなくなる（可読性の利点の裏返し）。</li>
+</ul>
+<hr>
+<h2>判断フロー（実用上の目安）</h2>
+<ol>
+<li>まず <code>useState</code> で書く。</li>
+<li>「相互に関連する複数 state」「決まった状態遷移」「同種の更新ハンドラが増えてきた」「不正な state のバグが出る」のいずれかに当てはまったら <code>useReducer</code> を検討。</li>
+<li>それでも state が単純なら <code>useState</code> のままでよい。<strong>好みの問題</strong>であり、同一コンポーネントで併用してもよい。</li>
+</ol>
+<blockquote>
+<p>具体的なシグネチャ・書き換え手順・action 設計・TypeScript での型付けは
+<a href="https://dio0550.github.io/dev-knowledge/docs/react/hooks/useReducer%E3%81%AE%E5%9F%BA%E6%9C%AC%E3%81%A8%E4%BD%BF%E3%81%84%E3%81%A9%E3%81%93%E3%82%8D">useReducer の基本・パターン</a> を参照。</p>
+</blockquote>
+<hr>
+<h2>まとめ</h2>
+<ul>
+<li><code>useReducer</code> は「state 更新を action に縛り、ロジックを純粋関数に集約する」ための hook。状態遷移を厳格に管理したいときに効く。</li>
+<li>切り替えのサインは「更新バグの頻発」「構造を入れたい」「似た更新ハンドラが多い」。単純な state なら <code>useState</code> のままでよい。</li>
+<li>デメリットはボイラープレート増・単純ケースでの過剰・デバッグのステップ増・間接化。利点（集約・分離・テスト容易・追跡容易）とのトレードオフで選ぶ。</li>
+<li>最終的には好みの問題で、両者は併用・相互変換が自由。</li>
+</ul>
+<h2>参考</h2>
+<ul>
+<li><a href="https://react.dev/learn/extracting-state-logic-into-a-reducer">React 公式「Extracting State Logic into a Reducer」内 "Comparing useState and useReducer"（コードサイズ／可読性／デバッグ／テストの4観点比較、切り替えのサイン）</a></li>
+<li><a href="https://react.dev/reference/react/useReducer">React 公式 useReducer リファレンス（シグネチャ・dispatch・action の慣習）</a></li>
+</ul>
+<p>（出典は react.dev・React 19 系の最新ドキュメント、2026-06-22 時点で確認）</p>
+</main>
+</body>
+</html>
