@@ -25,8 +25,12 @@
 }
 
 .controls button[aria-pressed="true"] {
-  color: var(--ifm-background-color);
+  color: #fff;
   background: var(--ifm-color-primary);
+}
+
+:global([data-theme="dark"]) .controls button[aria-pressed="true"] {
+  color: #102925;
 }
 
 .controls button:focus-visible {

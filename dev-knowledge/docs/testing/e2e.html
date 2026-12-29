@@ -22,6 +22,7 @@
     .path span, small { display: block; font-size: 13px; color: #496562 }
     svg { display: block; width: 100%; height: 32px; stroke: #59827b; fill: none; stroke-width: 1.6 }
     .order { background: #fff3d8; border: 1px solid #e4c587; color: #71480d }
+    .order span { white-space: nowrap }
     .order small { color: inherit }
     .next { display: flex; gap: 12px; align-items: center; font-size: 13px; padding: 6px 16px }
     .next svg { width: 14px; height: 36px }
@@ -58,7 +59,7 @@
       <path d="M100 0 V13 H300 V0 M200 13 V30 M195 24 L200 30 L205 24"/>
     </svg>
     <div class="order">
-      <b>02　受付済み　#1042 ・ 3,200 円</b>
+      <b>02　受付済み　<span>#1042 ・ 3,200 円</span></b>
       <small>注文番号を控える。ここで終えると、保存に失敗しても気づけない。</small>
     </div>
     <div class="next">
@@ -68,7 +69,7 @@
     <div class="history">
       <div class="step">03　注文履歴で照合する</div>
       <div class="receipt"><b>#1042</b><span>3,200 円</span><b>✓ 確定</b></div>
-      <p>控えた番号で注文を探し、金額と状態が期待どおりなら成功。別の人の注文や、単に最新の行を見て判定しない。</p>
+      <p>控えた番号で注文を探し、金額と状態が期待どおりなら成功。最新の行だけを見ると、同時に出した別の注文と取り違える。</p>
     </div>
     <p>非同期で反映される場合は、制限時間を決めて該当の注文が表示されるまで待つ。</p>
   </main>
