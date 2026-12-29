@@ -54,8 +54,24 @@ const config: Config = {
     ],
   ],
 
-  // AI 向けの探索用 JSON（/api/ 配下）をビルド時に出力する
-  plugins: ["./plugins/json-api.ts"],
+  plugins: [
+    "./plugins/json-api.ts",
+    ({ siteDir }) => ({
+      name: "article-views",
+      configureWebpack: () => ({
+        module: {
+          rules: [
+            {
+              test: /\.md$/,
+              include: `${siteDir}/docs`,
+              enforce: "pre",
+              loader: require.resolve("./plugins/article-views.cjs"),
+            },
+          ],
+        },
+      }),
+    }),
+  ],
 
   themeConfig: {
     // Replace with your project's social card

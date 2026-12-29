@@ -20,6 +20,16 @@
 
 詳細なルールは [CLAUDE.md](./CLAUDE.md) を参照。
 
+### 記事に図解を添える
+
+Markdown と同じフォルダに、拡張子だけを `.html` に変えたファイルを置く。たとえば [E2E テストの記事](dev-knowledge/docs/testing/e2e.md) に [購入の流れを示す図](dev-knowledge/docs/testing/e2e.html) を添える。記事側への追記や一覧への登録は不要。
+
+- 初めに通常の本文を表示し、「図解（HTML）」で図に切り替える。「Markdown」に戻すと見出しや目次を使える。「Markdown 原文」を開くと frontmatter を含む元のファイルを確認できる。
+- 図解は単独で読める HTML にし、CSS と SVG を同じファイルに含める。記事内の sandbox 付き iframe に表示するため、JavaScript や親ページのスタイル、相対パスの画像に依存しない。狭い画面でも読めるか確認する。
+- HTML がなければ従来どおり本文だけが表示される。公開 JSON の本文も従来どおり Markdown から生成する。
+
+`dev-knowledge/` で `pnpm start` を実行して表示を確認する。本番用の出力は `pnpm build` の後に `node --test scripts/article-views.test.mjs` で検査できる。
+
 ## AI 向け JSON エンドポイント
 
 ベクタ検索を用意しなくても AI がこのナレッジベースを引けるように、ビルド時に静的な JSON を生成しています。全記事の目次が 1 ファイル（約 60KB）に収まるので、「目次を丸ごと読む → 関係ある記事の本文だけ取る」で完結します。

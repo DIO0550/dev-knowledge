@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>購入の E2E テストで何を確かめるか</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      background: #f5f8f7;
+      color: #183a38;
+      font: 15px/1.65 system-ui, sans-serif;
+    }
+    main { max-width: 760px; margin: auto; padding: clamp(14px, 4vw, 32px) }
+    h1 { margin: 4px 0 18px; font-size: clamp(19px, 4.2vw, 26px); line-height: 1.4 }
+    .step { color: #146b59; font-size: 12px; font-weight: 700; letter-spacing: .08em }
+    .paths { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+    .path, .order, .history { border-radius: 12px; padding: 14px 16px }
+    .path { background: white; border: 1px solid #cededb }
+    .path b { display: block; margin-bottom: 4px }
+    .path span, small { display: block; font-size: 13px; color: #496562 }
+    svg { display: block; width: 100%; height: 32px; stroke: #59827b; fill: none; stroke-width: 1.6 }
+    .order { background: #fff3d8; border: 1px solid #e4c587; color: #71480d }
+    .order small { color: inherit }
+    .next { display: flex; gap: 12px; align-items: center; font-size: 13px; padding: 6px 16px }
+    .next svg { width: 14px; height: 36px }
+    .history { background: #143f3b; color: white }
+    .history .step { color: #9be6cd }
+    .receipt { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center;
+      padding: 10px 0; border-bottom: 1px dashed #728e8c; font-variant-numeric: tabular-nums }
+    .receipt b:last-child { margin-left: auto; color: #aaf0d6 }
+    p { margin: 10px 0 0; font-size: 14px }
+    @media (max-width: 420px) {
+      .path { padding: 10px; font-size: 14px }
+      .path span { font-size: 12px }
+      .receipt { gap: 4px 8px; font-size: 13px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="step">01　入口をどちらか選ぶ</div>
+    <h1>注文した商品は、あとから履歴で確認できるか？</h1>
+    <div class="paths">
+      <div class="path">
+        <b>ブラウザから</b>
+        カート → 購入ボタン
+        <span>画面から注文が送られるか</span>
+      </div>
+      <div class="path">
+        <b>公開 API から</b>
+        注文 API を呼ぶ
+        <span>画面を通さず処理を追う</span>
+      </div>
+    </div>
+    <svg aria-hidden="true" viewBox="0 0 400 32" preserveAspectRatio="none">
+      <path d="M100 0 V13 H300 V0 M200 13 V30 M195 24 L200 30 L205 24"/>
+    </svg>
+    <div class="order">
+      <b>02　受付済み　#1042 ・ 3,200 円</b>
+      <small>注文番号を控える。ここで終えると、保存に失敗しても気づけない。</small>
+    </div>
+    <div class="next">
+      <svg aria-hidden="true" viewBox="0 0 14 36"><path d="M7 0 V34 M1 28 L7 34 L13 28"/></svg>
+      同じ利用者で再ログインし、履歴を取得
+    </div>
+    <div class="history">
+      <div class="step">03　注文履歴で照合する</div>
+      <div class="receipt"><b>#1042</b><span>3,200 円</span><b>✓ 確定</b></div>
+      <p>控えた番号で注文を探し、金額と状態が期待どおりなら成功。別の人の注文や、単に最新の行を見て判定しない。</p>
+    </div>
+    <p>非同期で反映される場合は、制限時間を決めて該当の注文が表示されるまで待つ。</p>
+  </main>
+</body>
+</html>
