@@ -8,28 +8,29 @@ type Props = {
 };
 
 export default function ArticleViews({ html, markdown, children }: Props): ReactNode {
-  const [diagram, setDiagram] = useState(false);
+  const [showHtml, setShowHtml] = useState(false);
 
   return (
     <>
       <div className={styles.controls} role="group" aria-label="記事の表示形式">
-        <button type="button" onClick={() => setDiagram(false)} aria-pressed={!diagram}>
+        <button type="button" onClick={() => setShowHtml(false)} aria-pressed={!showHtml}>
           Markdown
         </button>
-        <button type="button" onClick={() => setDiagram(true)} aria-pressed={diagram}>
-          図解（HTML）
+        <button type="button" onClick={() => setShowHtml(true)} aria-pressed={showHtml}>
+          詳しい解説（HTML）
         </button>
       </div>
-      {diagram && (
+      <div hidden={!showHtml}>
         <iframe
-          className={styles.diagram}
-          title="記事の図解"
+          className={styles.explanation}
+          loading="lazy"
+          title="詳しい解説（HTML）"
           sandbox=""
           referrerPolicy="no-referrer"
           srcDoc={html}
         />
-      )}
-      <div hidden={diagram}>
+      </div>
+      <div hidden={showHtml}>
         <details className={styles.source}>
           <summary>Markdown 原文</summary>
           <pre><code>{markdown}</code></pre>

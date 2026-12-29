@@ -12,7 +12,7 @@
   cursor: pointer;
   border: 0;
   border-radius: 0.55rem;
-  padding: 0.6rem 0.9rem;
+  padding: 0.6rem clamp(0.4rem, 2vw, 0.9rem);
   color: var(--ifm-font-color-base);
   background: transparent;
   font: inherit;
@@ -55,7 +55,7 @@
   overflow-wrap: anywhere;
 }
 
-.diagram {
+.explanation {
   display: block;
   width: 100%;
   height: 78vh;
@@ -64,8 +64,8 @@
   background: white;
 }
 
-/* 図解中は非表示の見出しを指す目次を出さない。 */
-:global(.row):has(.diagram) :global(.theme-doc-toc-desktop),
-:global(article):has(.diagram) :global(.theme-doc-toc-mobile) {
+/* HTML 表示中は非表示の見出しを指す目次を出さない。 */
+:global(.row):has(div:not([hidden]) > .explanation) :global(.theme-doc-toc-desktop),
+:global(article):has(div:not([hidden]) > .explanation) :global(.theme-doc-toc-mobile) {
   display: none;
 }

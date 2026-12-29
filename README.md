@@ -20,13 +20,15 @@
 
 詳細なルールは [CLAUDE.md](./CLAUDE.md) を参照。
 
-### 記事に図解を添える
+### Markdown と詳しい解説（HTML）を切り替える
 
-Markdown と同じフォルダに、拡張子だけを `.html` に変えたファイルを置く。たとえば [E2E テストの記事](dev-knowledge/docs/testing/e2e.md) に [購入の流れを示す図](dev-knowledge/docs/testing/e2e.html) を添える。記事側への追記や一覧への登録は不要。
+要点を確認するときは Markdown、具体例を追って仕組みや判断の理由を理解するときは「詳しい解説（HTML）」を選ぶ。初期表示は Markdown で、「Markdown 原文」を開くと frontmatter を含むファイルの内容も確認できる。
 
-- 初めに通常の本文を表示し、「図解（HTML）」で図に切り替える。「Markdown」に戻すと見出しや目次を使える。「Markdown 原文」を開くと frontmatter を含む元のファイルを確認できる。
-- 図解は単独で読める HTML にし、CSS と SVG を同じファイルに含める。記事内の sandbox 付き iframe に表示するため、JavaScript や親ページのスタイル、相対パスの画像に依存しない。狭い画面でも読めるか確認する。
-- HTML がなければ従来どおり本文だけが表示される。公開 JSON の本文も従来どおり Markdown から生成する。
+HTML 版を用意するときは、Markdown と同じフォルダに同じ名前の `.html` を置く。例として [E2E テストの要点](dev-knowledge/docs/testing/e2e.md) と [注文履歴を使った詳しい解説](dev-knowledge/docs/testing/e2e.html) がある。Markdown 側への追記や一覧への登録は不要。HTML がなければ従来どおり本文だけを表示し、公開 JSON の本文には Markdown を使う。
+
+- HTML 版だけで話が通じるよう、冒頭に読者が困る場面と前提を書く。Markdown と章立てを揃える必要はない。
+- 図の前に問いを置き、図の後で結果が変わる理由を説明する。選択肢がある場合は、具体的な失敗例や比較を添えて判断の違いを示す。
+- 長い補足や練習問題の答えには `details` を使える。CSS と SVG は同じ HTML ファイルに含め、JavaScript、親ページのスタイル、相対パスの画像には依存しない。記事内の sandbox 付き iframe で狭い画面でも読めるか確認する。
 
 `dev-knowledge/` で `pnpm start` を実行して表示を確認する。本番用の出力は `pnpm build` の後に `node --test scripts/article-views.test.mjs` で検査できる。
 
