@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>注文履歴から考える E2E テストの設計</title>
+  <style>
+    * { box-sizing: border-box }
+    :root {
+      color-scheme: light dark;
+      --paper: #f7faf9; --ink: #183a38; --sub: #48625f; --rule: #c9dcd7;
+      --accent: #096450; --panel: #fff; --tint: #def3eb; --warn: #fff0d5; --amber: #7b420b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #16201f; --ink: #e2eeea; --sub: #b2c9c4; --rule: #415955;
+        --accent: #87e5c8; --panel: #1f302e; --tint: #214439; --warn: #432f1a; --amber: #ffcf87;
+      }
+    }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.8 system-ui, sans-serif }
+    main { max-width: 750px; margin: auto; padding: clamp(14px, 4vw, 32px); overflow-wrap: anywhere }
+    h1, h2, h3 { line-height: 1.45; text-wrap: pretty }
+    h1 { font-size: clamp(22px, 4.3vw, 30px); margin: 6px 0 12px }
+    h2 { font-size: 1.23rem; margin: 0 0 12px }
+    h3 { font-size: 1rem; margin: 20px 0 4px }
+    p { margin: 8px 0 14px }
+    header b, h2 span, figcaption { color: var(--accent); font-size: .84rem; font-weight: 700 }
+    h2 span { display: block; letter-spacing: .1em; margin-bottom: 4px }
+    section { border-top: 1px solid var(--rule); margin-top: 26px; padding-top: 22px }
+    figure { margin: 18px 0 }
+    figcaption { margin-bottom: 8px }
+    .flow, .branches { display: grid; gap: 10px }
+    .flow { grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center }
+    .flow div, .branches div, .timeline div, details { border-radius: 10px; background: var(--panel); padding: 12px; border: 1px solid var(--rule) }
+    .flow div { height: 100%; font-size: .88rem }
+    .flow .pending, .miss { background: var(--warn); color: var(--amber) }
+    .flow .done, .match { background: var(--tint); color: var(--accent) }
+    .flow b, .branches b { display: block; margin-bottom: 4px }
+    .flow i { color: var(--accent); font: bold 20px system-ui }
+    .branches { grid-template-columns: 1fr 1fr }
+    .branches div { font-size: .91rem }
+    .branches b { color: var(--accent) }
+    .join { width: 100%; height: 30px; display: block; stroke: var(--accent); fill: none; stroke-width: 1.6 }
+    .core { background: #134a40; color: white; border-radius: 10px; text-align: center; padding: 14px }
+    .core small { color: #b8eddc; display: block }
+    .timeline { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; font-size: .9rem; font-variant-numeric: tabular-nums }
+    .timeline span { align-self: center; color: var(--sub) }
+    .timeline .match { background: var(--tint) }
+    .timeline .miss { background: var(--warn) }
+    aside { padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--tint) }
+    details { margin-top: 12px }
+    summary { cursor: pointer; font-weight: 650; color: var(--accent) }
+    details p:last-child { margin-bottom: 0 }
+    ol { padding-left: 1.5em }
+    li { margin-bottom: 8px }
+    @media (max-width: 520px) {
+      body { font-size: 15px }
+      .flow { grid-template-columns: 1fr; gap: 3px }
+      .flow i { justify-self: center; transform: rotate(90deg) }
+      .flow div { padding: 9px 12px }
+      .branches { gap: 6px }
+      .branches div { padding: 9px; font-size: .85rem }
+      .timeline { gap: 6px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <b>購入を例に学ぶ E2E テスト</b>
+      <h1>「受付済み」と出たのに、注文履歴が空だったら？</h1>
+      <p>3,200 円の商品を購入し、注文番号 #1042 が表示された。翌日ログインすると、注文が見つからない。購入ボタンと受付メッセージだけを調べるテストなら、この不具合があっても成功してしまう。</p>
+      <p>E2E（end-to-end）テストでは、利用者が操作を始める地点から、目的を達成したと判断できる地点までをつないで試す。今回は「購入した商品を後から確認できる」ことをゴールにする。</p>
+    </header>
+
+    <figure>
+      <figcaption>図 1　受付と注文の確定に時間差がある仕組み</figcaption>
+      <div class="flow">
+        <div class="pending"><b>① 受付済み</b>番号 #1042 を発行し、処理をキューに入れる</div>
+        <i aria-hidden="true">→</i>
+        <div><b>② 保存・反映</b>裏側の処理が注文を確定し、履歴を更新する</div>
+        <i aria-hidden="true">→</i>
+        <div class="done"><b>③ 再ログイン</b>履歴に #1042 があり、金額も状態も合う</div>
+      </div>
+    </figure>
+    <aside>① の直後に処理が止まっても、受付画面には番号が残る。③ で改めて読み直すと、② の失敗を利用者と同じ視点で検出できる。</aside>
+
+    <section>
+      <h2><span>01　入口</span>ブラウザと公開 API、どちらから試す？</h2>
+      <p>注文を受け付けるサービスが同じでも、テストを始める場所で見つかる不具合が変わる。まず、今回壊れてほしくない操作を一つ書き出す。</p>
+      <figure>
+        <figcaption>図 2　どちらかの入口から同じ注文処理を通す</figcaption>
+        <div class="branches">
+          <div><b>ブラウザから</b>カートを開く<br>↓<br>購入ボタンを押す</div>
+          <div><b>公開 API から</b>商品と数量を指定<br>↓<br>注文を直接送る</div>
+        </div>
+        <svg aria-hidden="true" class="join" viewBox="0 0 400 32" preserveAspectRatio="none">
+          <path d="M100 0 V13 H300 V0 M200 13 V30 M195 24 L200 30 L205 24"/>
+        </svg>
+        <div class="core"><small>共通の処理</small>注文 API → キュー → 保存 → 履歴 API</div>
+        <svg aria-hidden="true" class="join" viewBox="0 0 400 32" preserveAspectRatio="none">
+          <path d="M200 0 V13 M100 30 V13 H300 V30 M95 24 L100 30 L105 24 M295 24 L300 30 L305 24"/>
+        </svg>
+        <div class="branches">
+          <div><b>画面で照合</b>購入者が見る履歴の行を確認する</div>
+          <div><b>応答で照合</b>履歴 API の応答から注文を探す</div>
+        </div>
+      </figure>
+      <h3>購入ボタンを押しても注文が送られない</h3>
+      <p>ブラウザから試す。ボタンに処理を結び付け忘れた場合でも、API を直接呼ぶテストは正常に注文を作れてしまう。画面の送信漏れや、金額の表示ミスを拾うには左側の経路が必要だ。</p>
+      <h3>注文がキューから先へ進まない</h3>
+      <p>公開 API からでも、実際のキューと保存処理を通して履歴を読み直せば検出できる。注文 API の成功応答だけで終えると、どちらの入口でも見逃す。</p>
+    </section>
+
+    <section>
+      <h2><span>02　判定</span>履歴が 1 件増えれば成功と言える？</h2>
+      <p>同じ利用者で別のテストも動いているとする。今回の注文は #1042 だが、後から送った #1043 が先に確定した。しかも、どちらも同じ金額だった。</p>
+      <figure>
+        <figcaption>図 3　同じ履歴を 3 回読み直した例</figcaption>
+        <div class="timeline">
+          <span>受付直後</span><div>履歴は空。まだ処理中かもしれない。</div>
+          <span>0.4 秒後</span><div class="miss"><b>#1043　3,200 円　確定</b><br>金額は合うが、別の注文。待ち続ける。</div>
+          <span>1.2 秒後</span><div class="match"><b>#1042　3,200 円　確定</b><br>控えた番号と一致。今回の注文を確認できた。</div>
+        </div>
+      </figure>
+      <p>0.4 秒の時点で最新行の金額だけを見れば、#1042 が永遠に保存されなくても成功する。注文番号は対象を特定するために使い、金額と状態はその注文の中身を確かめるために使う。</p>
+      <h3>テストの手順に落とす</h3>
+      <ol>
+        <li>専用の購入者を用意し、単価 1,600 円の商品を 2 個カートに入れる。送料と割引は 0 円に固定する。</li>
+        <li>購入操作は 1 回だけ行い、受付画面から今回発行された番号を控える。例の #1042 をテストに固定しない。</li>
+        <li>同じ購入者で再ログインする。履歴を読み直し、控えた番号の行を探す。見つかっても処理中なら再確認する。</li>
+        <li>確定した行の合計が 3,200 円か照合する。期待額は用意した条件から求める。受付画面と履歴が同じ計算ミスをしても検出できる。</li>
+      </ol>
+      <details>
+        <summary>毎回 2 秒待ってから確認すれば十分？</summary>
+        <p>普段 0.4 秒で反映されても必ず 2 秒かかり、混雑時に 2.1 秒かかれば失敗する。反映時間の要件が「5 秒以内」なら、その期限まで履歴の読み取りだけを繰り返し、確定したらすぐに判定する。購入操作まで繰り返すと二重注文になる。</p>
+        <p>期限切れなら注文番号、経過時間、最後に見えた状態を残す。「一度も現れなかった」と「処理中のままだった」を区別できる。取り消しなど確定に進めない状態が返った場合は、その場で失敗とする。</p>
+      </details>
+    </section>
+
+    <section>
+      <h2><span>03　終点</span>配送まで保証したいときは、どこまで通す？</h2>
+      <p>注文が確定しても、配送サービスへの依頼が届かない場合がある。何を実際に動かし、どこに代役を置くかで、テストの成功から言えることが変わる。</p>
+      <figure>
+        <figcaption>図 4　配送サービスを代役に置き換えた例</figcaption>
+        <div class="flow">
+          <div><b>注文確定</b>履歴に #1042 を記録</div>
+          <i aria-hidden="true">→</i>
+          <div class="done"><b>代役が受信</b>#1042 の配送依頼を記録。ここで終了</div>
+          <i aria-hidden="true">×</i>
+          <div class="pending"><b>実際の発送</b>実サービスによる発送処理は対象外</div>
+        </div>
+      </figure>
+      <p>この構成ならテスト名は「注文確定後、同じ注文番号の配送依頼が代役に届く」と書ける。発送済みまで確かめるには、配送側の検証環境とつないで発送結果が戻るところまで観測する必要がある。</p>
+      <details>
+        <summary>割引の組み合わせもすべて E2E で試す？</summary>
+        <p>たとえば割引の対象が「合計 3,000 円以上」なら、2,999 円・3,000 円・3,001 円の境界は金額計算のテストで確かめる。ブラウザでは代表的な 1 件を選び、割引後の金額がカートから確定履歴まで引き継がれるかを見る。失敗したときに計算と画面連携を切り分けやすい。</p>
+      </details>
+    </section>
+
+    <section>
+      <h2><span>04　練習</span>履歴 API は正しいのに、画面には古い金額が出る。どのテストで気づける？</h2>
+      <details>
+        <summary>答えと判断理由を見る</summary>
+        <p><strong>ブラウザで購入し、再ログイン後の履歴画面で金額を照合するテスト。</strong>履歴 API が正しい時点で API の検証は通る。画面が古いデータを使い続ける不具合を検出するには、購入者に表示される行を終点にする。</p>
+      </details>
+      <p>自分のテストでも「誰が、どこから操作し、何が確認できたら完了か」を一文にしてみよう。その一文に含まれる処理のうち、代役で済ませた部分を明記すると、確認した範囲が伝わる。</p>
+    </section>
+  </main>
+</body>
+</html>

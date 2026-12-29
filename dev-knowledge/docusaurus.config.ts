@@ -1,3 +1,4 @@
+import path from "node:path";
 import { themes as prismThemes } from "prism-react-renderer";
 import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
@@ -54,8 +55,24 @@ const config: Config = {
     ],
   ],
 
-  // AI 向けの探索用 JSON（/api/ 配下）をビルド時に出力する
-  plugins: ["./plugins/json-api.ts"],
+  plugins: [
+    "./plugins/json-api.ts",
+    ({ siteDir }) => ({
+      name: "article-views",
+      configureWebpack: () => ({
+        module: {
+          rules: [
+            {
+              test: /\.md$/,
+              include: path.join(siteDir, "docs") + path.sep,
+              enforce: "pre",
+              loader: require.resolve("./plugins/article-views.cjs"),
+            },
+          ],
+        },
+      }),
+    }),
+  ],
 
   themeConfig: {
     // Replace with your project's social card
