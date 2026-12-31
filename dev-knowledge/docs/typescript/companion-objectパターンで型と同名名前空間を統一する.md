@@ -1,5 +1,6 @@
 ---
 title: companion object パターンで型 + 同名名前空間を統一する
+sidebar_label: companion object パターン
 tags: [typescript, companion-object, domain-type, naming, design-pattern, declaration-merging]
 ---
 

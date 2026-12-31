@@ -1,5 +1,6 @@
 ---
-title: Brand 型を unique symbol + Mapped Type で実装し companion で生成境界を閉じる
+title: Brand 型は unique symbol + Mapped Type と companion で閉じる
+sidebar_label: Brand 型の実装と生成境界
 tags: [typescript, brand-type, unique-symbol, nominal-typing, companion-pattern, type-safety]
 ---
 

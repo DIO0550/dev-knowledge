@@ -1,5 +1,6 @@
 ---
 title: Rust の matches! マクロ — match 式への糖衣で bool を返すパターン判定
+sidebar_label: matches! マクロの仕組みと用途
 tags: [rust, macro, matches, pattern-matching, macro-rules, std]
 ---
 

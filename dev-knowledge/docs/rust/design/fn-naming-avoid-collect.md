@@ -1,5 +1,6 @@
 ---
 title: Rust で自作関数に collect と名付けない（Iterator::collect との衝突）
+sidebar_label: 自作関数に collect と名付けない
 tags: [rust, naming, api-guidelines, iterator, collect, method-resolution, clippy]
 ---
 

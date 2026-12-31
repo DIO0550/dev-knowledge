@@ -1,5 +1,6 @@
 ---
 title: Rust で依存を差し替えるには「trait で注入」か「注入せず sans-IO」の2択
+sidebar_label: trait 注入 vs sans-IO
 tags: [rust, dependency-injection, trait, generics, sans-io, functional-core-imperative-shell, hexagonal-architecture, testing, design, struct-impl, free-function, closure]
 ---
 

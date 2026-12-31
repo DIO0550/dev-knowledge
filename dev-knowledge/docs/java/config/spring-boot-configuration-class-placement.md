@@ -1,5 +1,6 @@
 ---
-title: Spring Boot の Bean 定義は自作クラスをスキャンに任せ @Configuration は機能ごとに小さく分けてメインクラスに設定を書かない
+title: Spring の Bean 定義はスキャン主体、@Configuration は機能別に分ける
+sidebar_label: Bean 定義と @Configuration 分割
 tags: [java, spring-boot, configuration, dependency-injection, project-structure]
 ---
 

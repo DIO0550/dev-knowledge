@@ -1,5 +1,6 @@
 ---
 title: impl ヘッダーの '_ は「それぞれ別の新しいライフタイム」になる
+sidebar_label: impl ヘッダーの匿名ライフタイム '_
 tags: [rust, lifetime, anonymous-lifetime, lifetime-elision, impl, impl-header, variance, rust-2018, rust-1.31, e0726]
 ---
 

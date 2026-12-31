@@ -1,5 +1,6 @@
 ---
 title: Lean 4 は証明を機械検査する言語で AI 時代の検証基盤になっている
+sidebar_label: Lean 4 の概要と注目の理由
 tags: [lean, formal-verification, theorem-proving, ai, functional-programming]
 ---
 

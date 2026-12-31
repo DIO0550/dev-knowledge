@@ -1,5 +1,6 @@
 ---
-title: Spring の @Service と @Component に機能差はなく、挙動が変わるのは @Repository と @Controller だけ
+title: "@Service と @Component に機能差はなく挙動差は @Repository 等のみ"
+sidebar_label: ステレオタイプアノテーションの差
 tags: [java, spring-boot, dependency-injection, annotation, service-layer, jpa]
 ---
 

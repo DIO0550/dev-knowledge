@@ -1,5 +1,6 @@
 ---
-title: useSuspenseQuery はローディングを Suspense に、初回エラーを ErrorBoundary に任せて data を必ず定義済みにする
+title: useSuspenseQuery は境界に任せて data を必ず定義済みにする
+sidebar_label: useSuspenseQuery と境界設計
 tags: [react, tanstack-query, suspense, error-handling, error-boundary]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: wire 型と domain 型の adapter boundary パターン（Tauri IPC の実例）
+title: wire 型と domain 型は adapter 境界で分離する（Tauri IPC 実例）
+sidebar_label: wire 型と domain 型の境界分離
 tags: [typescript, ddd, adapter, wire-type, domain-type, brand-type, tauri]
 ---
 

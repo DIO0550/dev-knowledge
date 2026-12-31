@@ -1,5 +1,6 @@
 ---
 title: ライフタイム注釈 'a は寿命を決めていない — 制約の宣言と NLL
+sidebar_label: ライフタイム注釈の本質と NLL
 tags: [rust, lifetime, borrow-checker, nll, generics, lifetime-elision]
 ---
 

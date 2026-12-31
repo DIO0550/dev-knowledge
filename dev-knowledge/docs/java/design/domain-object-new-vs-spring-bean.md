@@ -1,5 +1,6 @@
 ---
-title: Spring のドメインオブジェクトは new するか Bean にするかを状態と外部依存の有無で決める
+title: Spring のドメインオブジェクトは状態と外部依存で new か Bean かを決める
+sidebar_label: ドメインは new か Bean か
 tags: [java, spring-boot, ddd, parse-dont-validate, thread-safety, testing]
 ---
 

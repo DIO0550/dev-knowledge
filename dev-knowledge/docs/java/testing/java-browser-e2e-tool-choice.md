@@ -1,5 +1,6 @@
 ---
-title: Java プロジェクトのブラウザ E2E は新規ならフロント側の Playwright を第一候補にする
+title: Java プロジェクトの新規ブラウザ E2E はフロント側の Playwright が第一候補
+sidebar_label: ブラウザ E2E のツール選定
 tags: [java, testing, e2e-testing, playwright, selenium, selenide]
 ---
 

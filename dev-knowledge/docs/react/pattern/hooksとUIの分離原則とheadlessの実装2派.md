@@ -1,5 +1,6 @@
 ---
 title: 'hooks と UI の分離原則 - "headless" の 2 つの実装と英語圏ライブラリの慣行'
+sidebar_label: hooks と UI の分離・headless
 tags: [react, headless-ui, custom-hooks, design-principle, separation-of-concerns, react-aria, tanstack]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: Rust で trait を定義すべきか — ポリモーフィズム 4 分類と open/closed set による判断
+title: Rust で trait を定義する判断はポリモーフィズム 4 分類と開閉性で決める
+sidebar_label: trait を定義する判断基準
 tags: [rust, trait, polymorphism, enum, dyn-trait, generics, dyn-compatibility, sealed-trait, deref-polymorphism, anti-pattern, api-design, rust-design-patterns]
 ---
 

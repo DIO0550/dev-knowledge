@@ -1,5 +1,6 @@
 ---
-title: 層の分割は mod で始め、境界の強制やビルド時間が必要になったら workspace の crate に切り出す
+title: 層の分割は mod で始め境界強制やビルド時間が必要になったら crate に切る
+sidebar_label: "層分割: mod vs crate"
 tags: [rust, cargo-workspace, module-system, architecture, compile-time, project-structure]
 ---
 

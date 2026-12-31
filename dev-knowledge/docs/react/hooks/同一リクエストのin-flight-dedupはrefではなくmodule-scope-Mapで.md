@@ -1,5 +1,6 @@
 ---
-title: 同一 API リクエストの重複排除（in-flight dedup）は useRef ではなくモジュールスコープの Map で管理する
+title: 同一 API リクエストの重複排除は ref ではなくモジュールスコープの Map で行う
+sidebar_label: in-flight 重複排除と Map 管理
 tags: [react, typescript, use-ref, anti-pattern, request-deduplication, in-flight, swr, tanstack-query, module-scope, fetch, custom-hooks]
 ---
 

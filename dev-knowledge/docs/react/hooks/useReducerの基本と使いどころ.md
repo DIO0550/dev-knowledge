@@ -1,5 +1,6 @@
 ---
 title: useReducer の基本・パターン・useState からの書き換え
+sidebar_label: useReducer の基本と書き換え
 tags: [react, hooks, use-reducer, use-state, reducer, dispatch, typescript, discriminated-union, state-machine, form]
 ---
 

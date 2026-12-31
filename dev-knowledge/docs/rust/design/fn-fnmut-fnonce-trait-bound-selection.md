@@ -1,5 +1,6 @@
 ---
 title: Rust のクロージャトレイト Fn / FnMut / FnOnce の使い分け
+sidebar_label: Fn / FnMut / FnOnce の使い分け
 tags: [rust, closure, trait, fn, fnmut, fnonce, trait-bound, api-design, function-pointer, dyn-trait]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: Rust のアプリはロジックを lib.rs に置き main.rs は起動処理だけにする
+sidebar_label: lib.rs と薄い main.rs の分離
 tags: [rust, project-structure, cargo, module-system, testing]
 ---
 

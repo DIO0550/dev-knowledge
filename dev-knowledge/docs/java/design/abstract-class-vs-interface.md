@@ -1,5 +1,6 @@
 ---
-title: Java では型を interface で定義し、abstract class は状態や骨格実装が要るときの実装補助に使う
+title: Java の型は interface で定義し abstract class は骨格実装の補助に使う
+sidebar_label: interface と abstract class
 tags: [java, interface, abstract-class, sealed-interface, api-design, polymorphism]
 ---
 

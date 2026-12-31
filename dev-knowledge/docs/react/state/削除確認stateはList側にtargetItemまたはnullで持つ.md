@@ -1,5 +1,6 @@
 ---
-title: "List → Item 構造での削除確認 state は List 側に target: Item | null で持つ"
+title: List → Item の削除確認 state は List 側に target で持つ
+sidebar_label: 削除確認 state を List 側で持つ
 tags: [react, state-management, list-pattern, dialog, ui-pattern, state-structure]
 ---
 

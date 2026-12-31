@@ -1,5 +1,6 @@
 ---
-title: else を排除する早期 return（guard clause）と宣言的イテレータチェーンの使い分け
+title: else を排除する早期 return と宣言的イテレータチェーンの使い分け
+sidebar_label: 早期 return とイテレータチェーン
 tags: [rust, control-flow, early-return, guard-clause, iterator, coding-style]
 ---
 

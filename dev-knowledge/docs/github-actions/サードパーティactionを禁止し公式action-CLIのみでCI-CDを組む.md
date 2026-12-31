@@ -1,5 +1,6 @@
 ---
 title: サードパーティ action を禁止し、公式 action + CLI のみで CI/CD を組む
+sidebar_label: 公式 action と CLI のみで組む
 tags: [github-actions, ci-cd, security, supply-chain, actions, pinning]
 ---
 

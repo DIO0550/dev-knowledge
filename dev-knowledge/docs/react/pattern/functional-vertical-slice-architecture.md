@@ -1,5 +1,6 @@
 ---
-title: Functional Vertical Slice Architecture は機能で置き層で依存させ副作用を Shell に寄せる構成
+title: Functional Vertical Slice は機能配置・層依存・Shell 集約で構成する
+sidebar_label: Vertical Slice 構成
 tags: [react, frontend-architecture, project-structure, functional-core-imperative-shell, vertical-slice]
 ---
 

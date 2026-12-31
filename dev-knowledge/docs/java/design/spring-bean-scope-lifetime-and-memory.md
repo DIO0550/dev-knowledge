@@ -1,5 +1,6 @@
 ---
-title: Spring でメモリを気にするべきなのは Bean の数ではなく参照を持ち続ける場所で、スコープは寿命で選ぶ
+title: Spring のメモリは Bean 数より参照保持に注意しスコープは寿命で選ぶ
+sidebar_label: Bean スコープの寿命とメモリ
 tags: [java, spring-boot, scope, memory, cache, thread-safety]
 ---
 

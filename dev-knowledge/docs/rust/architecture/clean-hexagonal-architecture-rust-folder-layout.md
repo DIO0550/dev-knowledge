@@ -1,5 +1,6 @@
 ---
-title: Rust のクリーンアーキテクチャやヘキサゴナルは domain に trait を置き外側で実装する同じ形に収束する
+title: Rust のクリーン/ヘキサゴナルは domain に trait を置き外側で実装する形に収束する
+sidebar_label: クリーン/ヘキサゴナルのフォルダ構成
 tags: [rust, clean-architecture, hexagonal-architecture, ddd, project-structure, axum]
 ---
 

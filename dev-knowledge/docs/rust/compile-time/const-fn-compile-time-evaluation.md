@@ -1,5 +1,6 @@
 ---
 title: const fn でコンパイル時に評価可能な関数を定義する
+sidebar_label: const fn とコンパイル時評価
 tags: [rust, const-fn, const, compile-time, ctfe, performance]
 ---
 

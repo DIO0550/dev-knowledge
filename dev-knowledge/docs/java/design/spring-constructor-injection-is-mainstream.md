@@ -1,5 +1,6 @@
 ---
 title: Spring の DI は必須依存をコンストラクタインジェクションで受けるのが公式推奨かつ主流
+sidebar_label: コンストラクタインジェクション
 tags: [java, spring-boot, dependency-injection, lombok, kotlin, testing]
 ---
 

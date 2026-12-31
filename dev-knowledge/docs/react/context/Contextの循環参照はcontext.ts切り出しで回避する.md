@@ -1,5 +1,6 @@
 ---
 title: Context の循環参照は context.ts への切り出しで回避する
+sidebar_label: context.ts 切り出しで循環参照回避
 tags: [react, context, circular-dependency, module-structure, architecture]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: Spring の Transactional の定石チェックリスト
+sidebar_label: "@Transactional 定石チェックリスト"
 tags: [java, spring-boot, transaction, best-practices, service-layer]
 ---
 

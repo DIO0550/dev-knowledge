@@ -1,5 +1,6 @@
 ---
-title: React の条件レンダリングは switch と if をどう使い分けるか（render 関数方式は避ける）
+title: React の条件レンダリングは switch と if を使い分け render 関数を避ける
+sidebar_label: 条件レンダリングの switch / if
 tags: [react, typescript, conditional-rendering, switch, discriminated-union, react-memo, rules-of-react, react-compiler]
 ---
 

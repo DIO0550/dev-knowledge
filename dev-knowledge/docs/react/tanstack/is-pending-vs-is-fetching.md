@@ -1,5 +1,6 @@
 ---
-title: TanStack Query の isPending と isFetching は status と fetchStatus という別の軸を表す
+title: TanStack Query の isPending と isFetching は別軸の状態
+sidebar_label: isPending と isFetching の違い
 tags: [react, tanstack-query, state-management, loading-state]
 ---
 

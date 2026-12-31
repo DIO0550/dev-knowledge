@@ -1,5 +1,6 @@
 ---
-title: Storybook のコンポーネントテストは addon-vitest が標準で test-runner は 11 で廃止された
+title: Storybook のコンポーネントテストは addon-vitest が標準
+sidebar_label: addon-vitest によるテスト
 tags: [storybook, vitest, testing, accessibility, visual-regression]
 ---
 

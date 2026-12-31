@@ -1,5 +1,6 @@
 ---
 title: Java のドメイン型は不変条件を持つのが流派を問わない合意で、分かれるのは振る舞いの置き場所だけ
+sidebar_label: ドメイン型の不変条件と振る舞い
 tags: [java, spring-boot, ddd, domain-modeling, parse-dont-validate, anti-pattern]
 ---
 

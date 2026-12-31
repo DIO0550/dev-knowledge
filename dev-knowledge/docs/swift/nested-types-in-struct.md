@@ -1,5 +1,6 @@
 ---
 title: Swift のネスト型（struct の中の enum / struct）の挙動と注意点
+sidebar_label: struct 内のネスト型と注意点
 tags: [swift, nested-types, struct, enum, namespace, generics, access-control, codable, value-semantics, memory-layout]
 ---
 

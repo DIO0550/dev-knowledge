@@ -1,5 +1,6 @@
 ---
-title: CDK で Construct をフォルダ整理や Stack 移動で動かすと論理 ID が変わりリソースが作り直される
+title: CDK で Construct を移動すると論理 ID が変わりリソースが作り直される
+sidebar_label: Construct 移動と論理 ID 変更
 tags: [aws-cdk, typescript, refactoring, cloudformation, logical-id]
 ---
 

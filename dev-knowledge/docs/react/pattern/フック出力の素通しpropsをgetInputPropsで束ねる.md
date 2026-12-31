@@ -1,5 +1,6 @@
 ---
 title: フック出力の素通し props を getInputProps() で束ねる
+sidebar_label: getInputProps() で props 束ね
 tags: [react, props, composition, hooks, get-input-props, design-pattern]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: ライブラリをラップしたら下層を fake にできなくなった — 薄い差し替え口と翻訳する port に分ける
+title: ライブラリラップは薄い差し替え口と翻訳する port に分ける
+sidebar_label: 薄い差し替え口と翻訳 port 分離
 tags: [typescript, testing, test-double, nullables, embedded-stub, thin-wrapper, adapter-pattern, tauri, vitest]
 ---
 

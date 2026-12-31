@@ -1,5 +1,6 @@
 ---
-title: Storybook の Story 説明は parameters ではなく JSDoc で「なぜ使うか」を書く
+title: Storybook の説明は parameters ではなく JSDoc で「なぜ使うか」を書く
+sidebar_label: Story 説明は JSDoc で書く
 tags: [storybook, documentation, jsdoc, ai-agent]
 ---
 

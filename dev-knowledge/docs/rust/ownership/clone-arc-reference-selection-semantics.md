@@ -1,5 +1,6 @@
 ---
 title: Rust で Clone / Arc / 参照渡しを選ぶ軸はコストではなくセマンティクス
+sidebar_label: Clone / Arc / 参照の選択軸
 tags: [rust, ownership, arc, rc, clone, borrowing, performance, api-design, false-sharing]
 ---
 

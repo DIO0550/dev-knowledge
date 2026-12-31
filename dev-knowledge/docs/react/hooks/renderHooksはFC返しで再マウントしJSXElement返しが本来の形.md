@@ -1,5 +1,6 @@
 ---
-title: render hooks パターン - FC 返しは再マウント、JSX.Element 返しが本来の形
+title: render hooks は FC 返しだと再マウントするため JSX.Element を返す
+sidebar_label: render hooks と JSX 返し
 tags: [react, render-hooks, custom-hooks, anti-pattern, performance, reconciliation, uhyo]
 ---
 

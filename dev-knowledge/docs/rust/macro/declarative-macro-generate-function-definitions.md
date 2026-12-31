@@ -1,5 +1,6 @@
 ---
 title: 宣言マクロで似た関数定義そのものを共通化する
+sidebar_label: 宣言マクロによる関数定義の共通化
 tags: [rust, macro, declarative-macro, macro-rules, dry, code-generation]
 ---
 

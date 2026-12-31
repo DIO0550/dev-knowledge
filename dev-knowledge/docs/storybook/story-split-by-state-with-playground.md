@@ -1,5 +1,6 @@
 ---
-title: Story は状態ごとの固定 Story と Controls 付き Playground を併用して分ける
+title: Story は状態別の固定 Story と Controls 付き Playground を併用する
+sidebar_label: 固定 Story と Playground の併用
 tags: [storybook, story-design, controls, design-system]
 ---
 

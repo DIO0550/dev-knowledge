@@ -1,5 +1,6 @@
 ---
-title: 楽観更新の rollback は snapshot 全体復元ではなく inverse operations 方式で戻す
+title: 楽観更新の rollback は全体復元ではなく inverse operations で戻す
+sidebar_label: 楽観更新の inverse rollback
 tags: [react, state-management, optimistic-update, rollback, inverse-operations]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: useEffectEvent の使い分けは「呼び出し側 Effect の同期意図」で決まる
+sidebar_label: useEffectEvent の使い分け
 tags: [react, react-19.2, use-effect-event, use-effect, hooks, reactivity, anti-pattern, dependency-array]
 ---
 

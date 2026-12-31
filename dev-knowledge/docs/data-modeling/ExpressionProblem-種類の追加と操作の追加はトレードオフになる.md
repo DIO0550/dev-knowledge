@@ -1,5 +1,6 @@
 ---
 title: Expression Problem — 「種類の追加」と「操作の追加」はトレードオフになる
+sidebar_label: Expression Problem のトレードオフ
 tags: [typescript, expression-problem, discriminated-union, interface, polymorphism, domain-modeling, design, oop, fp, object-algebra, visitor-pattern]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: Spring の Service に interface と Impl を分ける必要はなく、分けるのは実装の差し替えか境界がある場合だけ
+title: Spring の Service は差し替えや境界があるときだけ interface を分ける
+sidebar_label: Service の interface 分離
 tags: [java, spring-boot, interface, service-layer, spring-aop, hexagonal-architecture]
 ---
 

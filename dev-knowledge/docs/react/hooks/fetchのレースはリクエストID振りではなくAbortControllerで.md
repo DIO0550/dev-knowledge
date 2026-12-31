@@ -1,5 +1,6 @@
 ---
-title: fetch のレースコンディションはリクエスト ID 振りではなく AbortController で防ぐ
+title: fetch のレースコンディションは AbortController で防ぐ
+sidebar_label: fetch 競合と AbortController
 tags: [react, typescript, use-ref, anti-pattern, race-condition, abort-controller, use-effect, cleanup, fetch, tanstack-query, custom-hooks]
 ---
 

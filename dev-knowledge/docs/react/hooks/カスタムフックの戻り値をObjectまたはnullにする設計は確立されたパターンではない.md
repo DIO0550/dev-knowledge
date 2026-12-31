@@ -1,5 +1,6 @@
 ---
-title: カスタムフックの戻り値を Object | null にする設計はReactコミュニティで確立されたパターンではない
+title: カスタムフックの戻り値を Object | null にする設計は一般的ではない
+sidebar_label: 戻り値 Object | null 設計の是非
 tags: [react, custom-hooks, typescript, hook-design, nullable, discriminated-union]
 ---
 

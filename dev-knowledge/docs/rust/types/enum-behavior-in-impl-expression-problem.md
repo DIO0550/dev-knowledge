@@ -1,5 +1,6 @@
 ---
 title: enumの振る舞いはimplに閉じ込める — バリアント追加の影響範囲と式の問題
+sidebar_label: enum の振る舞いを impl に閉じる
 tags: [rust, enum, match, impl, expression-problem, exhaustiveness, non-exhaustive, clippy, api-design]
 ---
 

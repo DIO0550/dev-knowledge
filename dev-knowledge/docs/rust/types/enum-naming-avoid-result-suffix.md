@@ -1,5 +1,6 @@
 ---
-title: 結末・分岐を表す enum の命名 — Result サフィックスと汎用サフィックスを避け、概念名そのものを使う
+title: 分岐を表す enum は Result 等の汎用サフィックスを避け概念名を使う
+sidebar_label: 結末・分岐 enum の命名
 tags: [rust, naming, enum, api-design, result, naming-convention, std]
 ---
 

@@ -1,5 +1,6 @@
 ---
-title: Rust の Web アプリは単一 crate で始め、機能別と層別を組み合わせたモジュール構成にする
+title: Rust の Web アプリは単一 crate で始め機能別と層別を組み合わせる
+sidebar_label: 機能別と層別のモジュール構成
 tags: [rust, project-structure, vertical-slice, feature-based-architecture, architecture]
 ---
 

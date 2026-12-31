@@ -1,5 +1,6 @@
 ---
-title: From実装の「型への紐づき」と「クレート依存の向き」は別物 — 外部DTO→ドメイン変換をどこに置くか
+title: From 実装の型への紐づきとクレート依存の向きは別物（DTO 変換の配置）
+sidebar_label: From 実装配置とクレート依存
 tags: [rust, orphan-rule, coherence, from-trait, into-trait, clean-architecture, ddd, acl, dependency-direction, clippy, from-over-into]
 ---
 

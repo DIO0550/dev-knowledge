@@ -1,5 +1,6 @@
 ---
-title: ページ内スクロール（ジャンプ）の設計判断軸 — ref命令 / state依存 / context購読
+title: ページ内スクロールの設計判断軸（ref / state / context）
+sidebar_label: ページ内スクロールの設計判断軸
 tags: [react, scroll, scroll-into-view, use-ref, use-effect, use-layout-effect, context, design-pattern, anti-pattern]
 ---
 

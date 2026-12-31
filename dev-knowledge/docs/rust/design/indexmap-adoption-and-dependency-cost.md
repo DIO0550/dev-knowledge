@@ -1,5 +1,6 @@
 ---
 title: indexmap を入れるか — 挿入順保持マップの標準ライブラリ代替と依存コストの評価
+sidebar_label: indexmap 採用と依存コスト評価
 tags: [rust, indexmap, hashmap, dependency-management, cargo]
 ---
 

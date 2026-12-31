@@ -1,5 +1,6 @@
 ---
 title: Rc と Arc の違いは参照カウントがアトミックかどうかの一点
+sidebar_label: Rc と Arc の違い
 tags: [rust, rc, arc, smart-pointer, send, sync, concurrency, weak, refcell, interior-mutability]
 ---
 

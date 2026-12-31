@@ -1,5 +1,6 @@
 ---
 title: Linterのネスト制限は可読性を「必ず」上げるわけではない
+sidebar_label: Linter のネスト制限と可読性
 tags: [linter, readability, nesting, cognitive-complexity, refactoring, early-return, code-review, eslint, sonarqube, empirical-software-engineering]
 ---
 

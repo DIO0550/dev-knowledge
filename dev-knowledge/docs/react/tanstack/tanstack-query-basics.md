@@ -1,5 +1,6 @@
 ---
-title: TanStack Query の最小構成は QueryClient と Provider と useQuery と useMutation の 4 つ
+title: TanStack Query の最小構成は Client・Provider と 2 つのフック
+sidebar_label: Query の最小構成と基本
 tags: [react, tanstack-query, fetch, cache, error-handling]
 ---
 

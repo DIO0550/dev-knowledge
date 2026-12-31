@@ -1,5 +1,6 @@
 ---
 title: Context の value を memo 化して不要な再レンダーを防ぐ
+sidebar_label: value の memo 化と再レンダー
 tags: [react, context, use-context, use-memo, performance, rerender]
 ---
 

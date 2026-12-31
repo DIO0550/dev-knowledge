@@ -1,5 +1,6 @@
 ---
 title: mod.rs を使わない Rust 2018+ 新スタイルのモジュール構成
+sidebar_label: mod.rs を使わないモジュール構成
 tags: [rust, module-system, rust-2018, project-structure]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: Linux の cp と install の使い分け（パーミッション・所有者の扱い）
+sidebar_label: cp と install の使い分け
 tags: [linux, command, cp, install, coreutils, permission, mode, owner, umask, makefile, shell]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: DTO の型名に Dto サフィックスを付けるべきか
+sidebar_label: DTO 型名のサフィックス判断
 tags: [naming-convention, dto, architecture, typescript, java, dotnet, nestjs, ddd, cqrs, hexagonal-architecture]
 ---
 

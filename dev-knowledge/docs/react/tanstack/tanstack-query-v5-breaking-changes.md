@@ -1,5 +1,6 @@
 ---
 title: TanStack Query v4 から v5 への移行で押さえる破壊的変更
+sidebar_label: Query v4 → v5 の破壊的変更
 tags: [react, tanstack-query, migration, typescript]
 ---
 

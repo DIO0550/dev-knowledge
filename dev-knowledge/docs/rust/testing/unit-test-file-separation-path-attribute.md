@@ -1,5 +1,6 @@
 ---
 title: Rust でユニットテストを実装ファイルから別ファイルに分離する（#[path] 属性）
+sidebar_label: "#[path] でのテストファイル分離"
 tags: [rust, testing, unit-test, module, cfg-test, path-attribute, file-organization, cargo]
 ---
 

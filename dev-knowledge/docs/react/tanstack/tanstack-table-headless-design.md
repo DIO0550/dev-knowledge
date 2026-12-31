@@ -1,5 +1,6 @@
 ---
-title: TanStack Table は行モデルと状態だけを返す headless テーブルで描画は利用者が組む
+title: TanStack Table は行モデルと状態だけを返す headless 設計
+sidebar_label: Table の headless 設計
 tags: [react, tanstack-table, headless-ui, state-management, typescript]
 ---
 

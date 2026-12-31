@@ -1,5 +1,6 @@
 ---
-title: TypeScriptで共通部分を持つ型を組む — &合成 / interface extends / ジェネリクスの使い分け
+title: TypeScript で共通部分を持つ型は交差型・extends・ジェネリクスで使い分ける
+sidebar_label: 共通部分を持つ型の合成比較
 tags: [typescript, intersection-type, interface, extends, generics, discriminated-union, type-design, tsc-performance]
 ---
 

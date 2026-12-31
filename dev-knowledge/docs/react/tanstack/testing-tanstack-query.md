@@ -1,5 +1,6 @@
 ---
-title: TanStack Query を使うコードのテストはテストごとに QueryClient を作り retry を切る
+title: TanStack Query のテストは毎回 QueryClient を作り retry を切る
+sidebar_label: Query 利用コードのテスト
 tags: [react, tanstack-query, testing, msw, vitest]
 ---
 

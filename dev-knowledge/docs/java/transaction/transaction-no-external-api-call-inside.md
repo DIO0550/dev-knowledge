@@ -1,5 +1,6 @@
 ---
 title: 外部 API の呼び出しはトランザクションの外に出す
+sidebar_label: 外部 API はトランザクション外へ
 tags: [java, spring-boot, transaction, connection-pool, outbox-pattern, service-layer]
 ---
 

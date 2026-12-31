@@ -1,5 +1,6 @@
 ---
 title: Rust で関数内部に struct / enum を定義するのは避けるべきか
+sidebar_label: 関数内部での struct/enum 定義
 tags: [rust, design, struct, enum, scope, item-declaration, non-local-definitions, rustdoc, rust-analyzer, clippy, coding-style, typescript, go, java]
 ---
 

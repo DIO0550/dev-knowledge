@@ -1,5 +1,6 @@
 ---
 title: API 成功後の画面遷移にガードは必要か（useEffect / イベントハンドラ別の判断）
+sidebar_label: API 成功後の画面遷移ガード
 tags: [react, react-router, nextjs, tanstack-query, use-effect, navigation, race-condition, abort-controller, use-ref, custom-hooks]
 ---
 

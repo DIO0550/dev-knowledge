@@ -1,5 +1,6 @@
 ---
-title: useEffect内でsetStateを呼ぶルール（set-state-in-effect）の実際の適用範囲とパターン別NG/OK
+title: set-state-in-effect ルールの適用範囲とパターン別 NG/OK
+sidebar_label: set-state-in-effect の適用範囲
 tags: [react, use-effect, use-state, anti-pattern, eslint-plugin-react-hooks, set-state-in-effect, rendering, performance]
 ---
 

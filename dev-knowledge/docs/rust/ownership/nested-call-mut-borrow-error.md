@@ -1,5 +1,6 @@
 ---
-title: ネストした関数呼び出しで &mut を渡すと borrow エラーになる理由 — 10パターン実験つき
+title: ネストした関数呼び出しで &mut を渡すと borrow エラーになる理由
+sidebar_label: ネスト呼び出しと &mut 借用エラー
 tags: [rust, ownership, borrow-checker, mutable-reference, e0502, e0499, nested-call, argument-evaluation, nll]
 ---
 

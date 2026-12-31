@@ -1,5 +1,6 @@
 ---
-title: TanStack のライブラリは Query・Router・Table・Form・Virtual・Start が stable でそれ以外は発展途上
+title: TanStack の stable は Query・Router・Table・Form 等 6 製品
+sidebar_label: TanStack エコシステム全体像
 tags: [react, tanstack, tanstack-start, tanstack-virtual, library-selection]
 ---
 

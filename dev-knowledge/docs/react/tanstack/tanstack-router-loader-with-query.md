@@ -1,5 +1,6 @@
 ---
-title: TanStack Router の loader は TanStack Query のキャッシュを温める役に徹させる
+title: TanStack Router の loader は Query のキャッシュを温める役に徹させる
+sidebar_label: Router loader と Query 連携
 tags: [react, tanstack-router, tanstack-query, cache, suspense]
 ---
 

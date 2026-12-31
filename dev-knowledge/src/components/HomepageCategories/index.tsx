@@ -23,7 +23,7 @@ const CategoryList: CategoryItem[] = [
     title: "Rust",
     to: "/docs/category/rust",
     description: (
-      <>Rust に関する知見・遭遇した問題と解決策（所有権・非同期・設計など）。</>
+      <>Rust に関する知見・遭遇した問題と解決策（所有権・非同期・型設計・構成など）。</>
     ),
   },
   {
@@ -34,10 +34,31 @@ const CategoryList: CategoryItem[] = [
     ),
   },
   {
+    title: "Java",
+    to: "/docs/category/java",
+    description: (
+      <>Java / Spring Boot に関する知見・トランザクション・テスト戦略など。</>
+    ),
+  },
+  {
     title: "Data Modeling",
     to: "/docs/category/data-modeling",
     description: (
       <>データモデリング・ドメインモデリング・境界型の命名に関する知見。</>
+    ),
+  },
+  {
+    title: "AWS CDK",
+    to: "/docs/category/aws-cdk",
+    description: (
+      <>AWS CDK の構成・Stack 分割・環境設定・論理 ID の扱いに関する知見。</>
+    ),
+  },
+  {
+    title: "Storybook",
+    to: "/docs/category/storybook",
+    description: (
+      <>Storybook の Story 設計・Controls・addon-vitest テストに関する知見。</>
     ),
   },
   {
@@ -48,10 +69,10 @@ const CategoryList: CategoryItem[] = [
     ),
   },
   {
-    title: "Java",
-    to: "/docs/category/java",
+    title: "Vitest",
+    to: "/docs/category/vitest",
     description: (
-      <>Java / Spring Boot に関する知見・テスト戦略など。</>
+      <>Vitest の設定・テスト運用に関する知見。</>
     ),
   },
   {
@@ -87,6 +108,13 @@ const CategoryList: CategoryItem[] = [
     to: "/docs/category/github-actions",
     description: (
       <>GitHub Actions・CI/CD のセキュリティや運用に関する知見。</>
+    ),
+  },
+  {
+    title: "Lean",
+    to: "/docs/category/lean",
+    description: (
+      <>Lean 4・形式検証に関する知見。</>
     ),
   },
 ];

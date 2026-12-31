@@ -1,5 +1,6 @@
 ---
 title: フロントエンドの feature 間 import は全面禁止すべきか
+sidebar_label: feature 間 import の扱い
 tags: [frontend, react, architecture, directory-structure, feature-sliced-design, bulletproof-react, eslint, module-boundary, ddd]
 ---
 

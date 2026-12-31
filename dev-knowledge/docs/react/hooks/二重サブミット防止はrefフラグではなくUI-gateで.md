@@ -1,5 +1,6 @@
 ---
 title: 二重サブミット防止は useRef フラグではなく UI 状態（disabled）で防ぐ
+sidebar_label: 二重サブミット防止と UI 状態
 tags: [react, typescript, use-ref, anti-pattern, double-submission, useactionstate, usetransition, react-19, disabled, form, custom-hooks]
 ---
 

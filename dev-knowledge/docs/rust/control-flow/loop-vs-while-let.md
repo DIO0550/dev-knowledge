@@ -1,5 +1,6 @@
 ---
 title: Rust の loop と while let の使い分け
+sidebar_label: loop と while let の使い分け
 tags: [rust, control-flow, loop, while-let, clippy, while-let-loop, idiom, pattern-matching]
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: 手動発火hookを呼び出し側で順番に繋ぐとuseEffect連鎖（地獄）になる
+sidebar_label: 手動発火 hook と useEffect 連鎖
 tags: [react, hooks, use-effect, data-fetching, anti-pattern, event-handler, promise-all, async-await, design]
 ---
 

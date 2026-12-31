@@ -1,5 +1,6 @@
 ---
 title: Rust で Mutex のロック範囲を狭めるためのブロックスコープは正しいか
+sidebar_label: Mutex ロック範囲のスコープ縮小
 tags: [rust, concurrency, mutex, mutex-guard, raii, drop, deadlock, async, await, tokio, clippy, significant-drop-tightening, edition-2024]
 ---
 

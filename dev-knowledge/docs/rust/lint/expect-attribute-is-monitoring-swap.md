@@ -1,5 +1,6 @@
 ---
 title: Rust の #[expect(lint)] は「無効化」ではなく「監視の入れ替え」
+sidebar_label: "#[expect(lint)] は監視の入れ替え"
 tags: [rust, lint, attribute, expect, allow, cfg-attr, dead-code, rust-1.81]
 ---
 

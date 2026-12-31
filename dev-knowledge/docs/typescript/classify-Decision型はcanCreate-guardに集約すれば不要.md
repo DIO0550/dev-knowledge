@@ -1,5 +1,6 @@
 ---
 title: classify/Decision 型は guard (canCreate) に集約すれば不要
+sidebar_label: Decision 型と guard 集約
 tags: [typescript, domain-design, simplification, guard-pattern]
 ---
 

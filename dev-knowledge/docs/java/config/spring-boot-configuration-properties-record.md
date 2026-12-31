@@ -1,5 +1,6 @@
 ---
-title: Spring Boot の独自設定は @ConfigurationProperties の record にまとめ @Value は単発の値だけに使う
+title: Spring 設定は @ConfigurationProperties の record にまとめる
+sidebar_label: "@ConfigurationProperties"
 tags: [java, spring-boot, configuration, configuration-properties, validation]
 ---
 
