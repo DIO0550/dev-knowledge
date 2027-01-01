@@ -181,6 +181,7 @@ export const DocumentMapper = {
 
 ## 続けて読む
 
+- [空欄の代替表示と表示用モデルの置き場所](./ui-display-models.md)
 - [保存形式を移行してからドメインモデルを作る理由](./document-domain-and-file-model.md)
 - [V1 から V2 への移行と再保存の実装例](./document-file-migration.md)
 - [TypeScript で型と同名のコンパニオンを作る](../typescript/companion-objectパターンで型と同名名前空間を統一する.md)
