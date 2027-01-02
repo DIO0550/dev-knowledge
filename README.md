@@ -23,13 +23,13 @@
 
 ### Markdown と詳しい解説（HTML）を切り替える
 
-要点を確認するときは Markdown、具体例を追って仕組みや判断の理由を理解するときは「詳しい解説（HTML）」を選ぶ。初期表示は Markdown で、「Markdown 原文」を開くと frontmatter を含むファイルの内容も確認できる。
+要点を確認するときは Markdown、具体例を追って仕組みや判断の理由を理解するときは記事上部の「HTML」を選ぶ。左のサイドバーを残し、右側の本文と目次の領域を使って HTML を表示する。初期表示は Markdown で、「Markdown 原文」を開くと frontmatter を含むファイルの内容も確認できる。
 
 HTML 版を用意するときは、Markdown と同じフォルダに同じ名前の `.html` を置く。例として [E2E テストの要点](dev-knowledge/docs/testing/e2e.md) と [注文履歴を使った詳しい解説](dev-knowledge/docs/testing/e2e.html) がある。Markdown 側への追記や一覧への登録は不要。HTML がなければ従来どおり本文だけを表示し、公開 JSON の本文には Markdown を使う。
 
 - HTML 版だけで話が通じるよう、冒頭に読者が困る場面と前提を書く。Markdown と章立てを揃える必要はない。
 - 図の前に問いを置き、図の後で結果が変わる理由を説明する。選択肢がある場合は、具体的な失敗例や比較を添えて判断の違いを示す。
-- 長い補足や練習問題の答えには `details` を使える。CSS と SVG は同じ HTML ファイルに含め、JavaScript、親ページのスタイル、相対パスの画像には依存しない。記事内の sandbox 付き iframe で狭い画面でも読めるか確認する。
+- 長い補足や練習問題の答えには `details` を使える。CSS と SVG は同じ HTML ファイルに含め、JavaScript、親ページのスタイル、相対パスの画像には依存しない。サイトでは sandbox 付き iframe 内の `body > main` の最大幅を解除する。図や表の横幅は表示領域に合わせ、広い画面と狭い画面の両方で確認する。
 
 `dev-knowledge/` で `pnpm start` を実行して表示を確認する。本番用の出力は `pnpm build` の後に `node --test scripts/article-views.test.mjs` で検査できる。
 
