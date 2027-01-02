@@ -10,9 +10,22 @@ function page(article) {
 test("同名の HTML 版がある記事では、最初から本文が読めて表示を選べる", () => {
   const html = page("e2e");
   assert.match(html, /同じ購入でも入口を選べる/);
-  assert.match(html, /aria-pressed="true"[^>]*>Markdown<\/button>/);
-  assert.match(html, /aria-pressed="false"[^>]*>詳しい解説（HTML）<\/button>/);
+  const buttons = html.replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/g, "");
+  assert.match(buttons, /aria-pressed="true"[^>]*>Markdown<\/button>/);
+  assert.match(buttons, /aria-pressed="false"[^>]*>HTML<\/button>/);
   assert.match(html, /Markdown 原文/);
+});
+
+test("表示切り替えと HTML を Markdown の記事や目次の外に置く", () => {
+  const main = page("e2e").match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
+  assert.ok(main);
+  const [controls, markdown] = main.split("</iframe>");
+  assert.match(controls, /aria-label="記事の表示形式"/);
+  assert.match(controls, /<iframe\b[^>]*\bhidden=""/);
+  assert.doesNotMatch(controls, /<article\b|class="row"/);
+  assert.match(markdown, /<article\b/);
+  assert.match(markdown, /theme-doc-toc-desktop/);
+  assert.match(markdown, /pagination-nav/);
 });
 
 test("HTML 版がまだない記事は Markdown をそのまま表示し、HTML の追加を監視する", () => {
@@ -32,9 +45,10 @@ test("すべての HTML 解説に同名の記事があり、公開ページで�
     const id = file.slice(0, -5);
     assert.ok(existsSync(`docs/${id}.md`), file);
     const html = readFileSync(`build/docs/${id}/index.html`, "utf8");
-    assert.match(html, /詳しい解説（HTML）<\/button>/, file);
+    assert.match(html, /HTML<\/button>/, file);
     const frame = html.match(/<iframe\b[^>]*>/i)?.[0];
     assert.ok(frame?.includes('sandbox=""'), file);
+    assert.match(frame, /body &gt; main\s*\{\s*max-width: none;/, file);
     assert.match(frame, /&lt;figure(?:\s|&gt;)/, file);
   }
 });
